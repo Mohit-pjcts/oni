@@ -6,7 +6,7 @@ write to an Obsidian-style note vault, drive Codex for images and coding, and us
 ElevenLabs and RunPod as tools, with a dashboard, an iPhone client and a terminal CLI
 on top.
 
-> Status: early build (v2). The LangGraph-based v1 lives in
+> Status: early build (v2); see "What works" below for exactly what is verified. The LangGraph-based v1 lives in
 > [`Mohit-pjcts/assistant`](https://github.com/Mohit-pjcts/assistant). See `PLAN.md`
 > for the architecture and phase list and `STEPS.md` for the build log.
 
@@ -34,7 +34,21 @@ claude auth status            # must show authMethod claude.ai
 oni-tools                     # tool server on 127.0.0.1
 oni-server                    # backend API
 oni chat                      # terminal client
+oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
+cd dashboard && npm install && npm run dev    # web dashboard on :5173
 ```
+
+## What works (and how it was checked)
+
+| Capability | State |
+|---|---|
+| Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`) |
+| Vault: hybrid search with cited paths, write-back, authorship rules | unit-tested; live search verified |
+| Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
+| Backend API + `oni chat` / `oni launch` | tested; chat path live-verified, `oni launch` flags checked against `claude --help` only |
+| Dashboard | client + reducer live-verified against the backend; page not yet viewed in a browser |
+| ElevenLabs, RunPod tools | mocked-HTTP tests only; no live provider calls yet |
+| Not built yet | life-admin (Gmail/Calendar), Mac/Stage, iPhone app, automations, proactive brief, Codex failover engine |
 
 ## Safety model in one paragraph
 
