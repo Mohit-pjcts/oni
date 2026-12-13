@@ -1,0 +1,39 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+token*.json
+
+# python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# local state (SQLite stores, caches, media)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.npz
+data/
+workspace/
+.oni/
+
+# private vault benchmark (personal questions + expected answers)
+evals/private/
+
+# node / tauri (dashboard port)
+node_modules/
+dashboard/dist/
+dashboard/src-tauri/target/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
