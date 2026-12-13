@@ -371,3 +371,15 @@ Vault question with a cited path, and did not use the web itself. The deny hook 
 was simply absent from that session's tools); it is unit-tested.
 18.5 Lint: safe autofixes applied; 25 style findings remain in ported code (subprocess `check=`, unused unpacked
 variables). 202 Python + 12 dashboard tests pass.
+
+## 19. RunPod network-volume storage (2026-12-14)
+
+19.1 RunPod's S3-compatible storage is a separate credential set from the API key (access key id `user_...`,
+secret `rps_...`, datacenter, volume id as the bucket). Added placeholders and `tools/runpod_volume_tools.py`:
+`runpod_volume_ls/get/put` (boto3, now in the `runpod` extra). Downloads land in the Media Library (kind by
+extension, `.safetensors` = model) with the S3 source in the sidecar; uploads are confined to the Media Library and
+Oni's scratch folder; keys reject `..`; transfers over `RUNPOD_S3_MAX_MB` (500) are refused. Storage is billed by
+RunPod on the volume, not per call, so no Ledger entry; `runpod_` names still ask on a tainted turn.
+19.2 Fake-S3 tests only (206 pass). Never run against a real volume: no S3 keys yet. Datacenter/endpoint format
+follows RunPod's docs (`https://s3api-<datacenter>.runpod.io`, region = datacenter id) and is unverified here.
+Not yet done: attaching the volume to pods created by `runpod_create_pod`.
