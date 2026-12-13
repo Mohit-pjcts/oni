@@ -39,6 +39,8 @@ UNTRUSTED_ONI_TOOLS = (
     "read_whatsapp",
     "fetch_web",
     "browse_",
+    # Stage returns whatever is on a screen or page (an open email, a web form): untrusted text.
+    "backstage", "onstage", "iphone", "form_", "stage_status",
 )
 
 ONI_PREFIX = "mcp__oni__"
@@ -59,6 +61,7 @@ ALWAYS_ASK_ONI = (
     "gmail_modify_labels", "gmail_create_filter", "gmail_delete_filter",
     "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event",
     "calendar_create_event", "calendar_update_event", "run_shortcut",
+    "iphone_confirm",  # the one hard stop kept from v1: the iPhone's final order/pay tap
 )
 
 # Ask only when the turn is tainted: money, deletion, anything leaving the machine.

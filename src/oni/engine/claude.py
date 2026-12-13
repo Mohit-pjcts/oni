@@ -40,6 +40,7 @@ from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest
 from oni.events import Event
+from oni.tools.stage_tools import final_screen_input
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker, is_rate_limit_error
@@ -129,6 +130,12 @@ class ClaudeEngine:
                 return PermissionResultAllow()
             if decision.kind == "deny":
                 return PermissionResultDeny(message=decision.reason)
+            if tool_name.endswith("iphone_confirm"):
+                # Show what Stage itself says the final screen is, and pin the approval to that exact screen.
+                try:
+                    tool_input = await final_screen_input(tool_input)
+                except Exception as exc:
+                    return PermissionResultDeny(message=f"Cannot confirm: {exc}")
             approved = await self.approvals.request(
                 state.thread_id,
                 tool_name,
@@ -138,7 +145,7 @@ class ClaudeEngine:
                 voice_approvable=decision.voice_approvable,
             )
             if approved:
-                return PermissionResultAllow()
+                return PermissionResultAllow(updated_input=tool_input)
             return PermissionResultDeny(message="Mohit declined this action.")
 
         return ClaudeAgentOptions(

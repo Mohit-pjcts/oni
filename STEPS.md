@@ -296,3 +296,27 @@ the new `deny` kind (would have allowed); a bare-string `to` was iterated into c
 self-corrected its argument names), B an uncovered recipient asked, timed out and was denied, C a read-only job
 was refused both Bash and send. NOT verified live: the brief against real Gmail/Calendar (tokens expired), the
 scheduler for a real morning, a real iMessage. 177 Python tests, dashboard Background tab builds (not viewed).
+
+## 15. Stage client (2026-12-14)
+
+15.1 `tools/stage_tools.py` is a port of v1's `assistant/stage.py` as MCP tools over Stage's local HTTP API
+(the TS service in `PA/stage` stays unchanged and is NOT copied; v2 finds it through
+`~/Library/Application Support/Stage/server.json` or `STAGE_URL`): `backstage`, `stage_status`,
+`stop_backstage`, `backstage_look`, `backstage_screenshot`, `onstage`, `iphone`, `iphone_confirm`,
+`stop_iphone`, `form_open/read/fill/press/login`. Screenshots come back as real MCP image blocks.
+15.2 Kept from v1, as Mohit decided (STEPS 156, and the saved feedback "no new safety features in Stage"):
+Backstage/Onstage/iPhone/forms are NOT approval-gated; accepted risk recorded in the module docstring.
+New and deliberate: everything Stage returns is screen content, so those tools TAINT the turn (a screen can
+show an attacker's email). Taint does not restrict Stage itself, only spend/shell/writes/sends afterwards.
+15.3 The iPhone final tap needed a redesign: v1 used `interrupt()` inside the tool, which an MCP tool cannot do.
+Now `iphone` stops at the final screen and returns "needs approval"; `iphone_confirm` is ALWAYS-ASK; before the
+card is shown the engine asks Stage itself what the final screen is and pins `approvalSeq` into the call
+(`final_screen_input`, `PermissionResultAllow(updated_input=...)`), so the card shows Stage's state, not the
+model's claim, and the approved call can only confirm that exact screen (Stage rejects a stale seq). Decline =
+`stop_iphone`. The card shows the button text and details, not the screenshot (v1 showed one): a follow-up.
+15.4 Dropped: v1's phone-channel branches (no waiting limits for the Shortcut; the phone app uses the same turn API)
+and `clientRunId` replay-dedupe (an MCP call has no stable id; a model retry after a timeout could start a second run).
+15.5 Live against the REAL Stage running on this Mac: `stage_status`, `backstage_look` error path with suggestions,
+and one real Backstage run (Calculator, 15% of 80) that returned 12 in 14.8 s through the new tool. NOT verified:
+screenshots/failure pictures, `onstage`, `iphone` (needs iPhone Mirroring), forms, and the approval card in the UI.
+190 tests.
