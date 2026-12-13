@@ -44,8 +44,11 @@ def body(voice_id: str) -> dict:
         "conversation_config": {
             "agent": {"first_message": "Hey Mohit, Oni here. What do you need?", "language": "en",
                       "prompt": {"prompt": PROMPT, "llm": LLM, "tools": [TOOL]}},
-            "tts": {"voice_id": voice_id, "model_id": "eleven_flash_v2"},
+            # 44.1 kHz output: the default (16 kHz) sounds thin/uncrisp. speed 1.1: the default pace felt slow to Mohit.
+            "tts": {"voice_id": voice_id, "model_id": "eleven_flash_v2", "speed": 1.1, "agent_output_audio_format": "pcm_44100"},
             "conversation": {"max_duration_seconds": 600},
+            # Respond sooner: "normal" eagerness plus no speculative generation felt slow.
+            "turn": {"turn_eagerness": "eager", "speculative_turn": True},
         },
         "platform_settings": {"auth": {"enable_auth": True}},
     }

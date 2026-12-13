@@ -603,3 +603,23 @@ keyword-trained reranker. Not done.
   in what ships. Not "fixed" because the fix is a vitest major upgrade for no runtime benefit.
 28.5 Claude in Chrome was requested but the extension reported "not connected", so every visual check this session used
   headless Chrome with a throwaway profile (CDP), not Mohit's real browser.
+
+## 29. Voice feedback from the first real call (2026-12-14)
+
+29.1 Mohit's report: voice "kinda slow", "not crisp", and it said he is taking AI in the Humanities this semester.
+29.2 THE AI-IN-THE-HUMANITIES ANSWER WAS FAITHFUL TO THE VAULT, not a hallucination: the History trace shows Oni searched, read
+  `Semester 3 — End-of-Term Status (Dec 2026).md` (which lists AILT9009 "AI in the Humanities" among the five courses and says it
+  has no exam) and answered from that. No note says he dropped it. Whether the NOTE is wrong is Mohit's to say; nothing changed.
+29.3 SLOWNESS, measured from the traces (not guessed): Oni's side took 7-8.5 s per voice turn, with a wasted failed tool call
+  (bare `read_vault_note`, "No such tool") in EVERY traced turn, plus other argument-name guesses (`file_path`, `also` as a
+  string). Fixes: (a) prompt now states the full `mcp__oni__` name rule, (b) `read_vault_note` accepts `path`/`file_path`,
+  `search_vault` accepts a lone string for `also`, (c) the agent's turn-taking is set eager + speculative. Haiku vs Sonnet for
+  voice turns was benchmarked and made NO difference (10.4/5.3/7.3 s vs 10.4/4.9/7.3 s on fresh threads), so Sonnet stays;
+  `ONI_VOICE_MODEL` can override. Result: fresh start 7.4 s (was 8.5-10.4), follow-ups 4.7-5.2 s, 0 failed calls.
+29.4 A BENCHMARK TRAP: the first comparison showed ~3 s because the long-lived Voice thread resumed its session and answered
+  with ZERO tool calls from earlier in the conversation. That is also a correctness risk (tomorrow's date repeated a day later),
+  so voice requests now say: look facts up fresh, do not repeat earlier answers, at most one search and one read.
+29.5 NOT CRISP: the agent's audio defaulted to 16 kHz; now `pcm_44100`, and speech `speed` 1.1 (both set in
+  `scripts/create_voice_agent.py`, applied to the live agent, a browser session with the new format connects cleanly).
+  Audio QUALITY itself cannot be judged by me (no ears); if still not crisp, next try is TTS model `eleven_turbo_v2`
+  (higher quality than flash, slightly slower) or the stability/similarity settings.

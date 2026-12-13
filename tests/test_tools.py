@@ -110,3 +110,11 @@ async def test_read_vault_note_accepts_path_as_a_synonym_for_note(tmp_path):
     by_note = await call(server, "read_vault_note", note="Colours")
     assert "teal" in by_note and await call(server, "read_vault_note", path="Colours") == by_note
     assert (await call(server, "read_vault_note")).startswith("Error: pass the note's relative path")
+
+
+async def test_vault_tools_forgive_the_argument_names_models_actually_send(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    ctx.vault.create("Colours", "Mohit's favourite colour is teal.")
+    server = build_server(ctx)
+    assert "teal" in await call(server, "read_vault_note", file_path="Colours")  # seen in a live voice turn
+    assert "Colours" in await call(server, "search_vault", query="favourite colour", also="teal")  # a lone string, not a list

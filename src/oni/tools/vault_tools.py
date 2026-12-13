@@ -15,7 +15,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     vault = ctx.vault
 
     @server.tool()
-    def search_vault(query: str, also: list[str] | None = None) -> str:
+    def search_vault(query: str, also: list[str] | str | None = None) -> str:
         """Search Mohit's Vault (his Markdown notes and Oni's long-term memory) with keyword and
         meaning together. Each result starts with the note's relative PATH and the heading the
         passage sits under: cite that path when you rely on it. Pass `query` as Mohit's own
@@ -25,20 +25,20 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         misses, retry once with different words. Use before answering anything about Mohit, his
         people, courses, projects, preferences or past decisions. Do not use for live data
         (weather, prices, today's schedule)."""
-        queries = [query, *(also or [])]
+        queries = [query, *([also] if isinstance(also, str) else (also or []))]  # a lone string is one phrasing (models send it)
         hits = vault.search_many(queries)
         if ctx.usage:
             ctx.usage.record_search(query, also, [h.path for h in hits], any(h.confident for h in hits))
         return vault.format_hits(query, hits)
 
     @server.tool()
-    def read_vault_note(note: str = "", section: str = "", query: str = "", path: str = "") -> str:
+    def read_vault_note(note: str = "", section: str = "", query: str = "", path: str = "", file_path: str = "") -> str:
         """Read one Vault note by relative path (e.g. 'Projects/Oni.md') or exact title. To avoid
         loading a long note, pass `section` (a heading) or `query` (what you are looking for) and
         only those passages come back. A long note read without either is cut with an outline.
-        `path` is accepted as a synonym for `note`: search results are labelled PATH, and models
-        reasonably pass it under that name (seen in a live turn: STEPS 25)."""
-        note = note or path
+        `path` and `file_path` are accepted as synonyms for `note`: search results are labelled PATH,
+        and models reasonably pass it under those names (seen in live turns: STEPS 25, 29)."""
+        note = note or path or file_path
         if not note:
             return "Error: pass the note's relative path or exact title as `note`."
         if ctx.usage and (found := vault.resolve(note)) is not None:

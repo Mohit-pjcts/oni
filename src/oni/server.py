@@ -91,7 +91,11 @@ class AutomationPatch(BaseModel):
 
 
 # Appended to what the voice agent passes on: the answer is read aloud, so no markdown and no long lists.
-VOICE_HINT = "\n\n(This will be read aloud: answer in at most three plain spoken sentences, no markdown, no lists.)"
+VOICE_HINT = (
+    "\n\n(This will be read aloud: answer in at most three plain spoken sentences, no markdown, no lists. "
+    "Look facts about Mohit up fresh in the Vault, do not repeat earlier answers from this conversation, they may be "
+    "out of date. Use at most one search and one read so you answer quickly.)"
+)
 
 
 class VoiceAsk(BaseModel):
@@ -306,7 +310,7 @@ def create_app(
         """The agent's ``ask_oni`` client tool: run the request as a normal Oni turn and hand back a short spoken answer."""
         tid = voice_thread()
         try:
-            run = turns.start(TurnRequest(tid, body.request.strip() + VOICE_HINT))
+            run = turns.start(TurnRequest(tid, body.request.strip() + VOICE_HINT, os.environ.get("ONI_VOICE_MODEL") or None))
         except Busy:
             return {"text": "I'm still working on the last thing. Give me a moment and ask again."}
 
