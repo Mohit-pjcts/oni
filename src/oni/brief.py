@@ -5,7 +5,7 @@ gate, not requested in the prompt) and writes a short brief; the code, not the m
 Mohit's own phone through :class:`~oni.notify.Notifier`, so quiet hours and de-duplication cannot be
 talked around. History is kept (and deletable) in ``brief.sqlite``.
 
-Not built: material-change alerts (the plan's second half); the brief is a once-a-day digest.
+The brief is a once-a-day digest; material-change alerts are the separate, model-free ``alerts.py``.
 """
 
 from __future__ import annotations

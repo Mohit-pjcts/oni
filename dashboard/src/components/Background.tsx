@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Automation, BriefEntry, BriefSettings, OniApi } from "../api";
+import type { AlertEntry, AlertSettings, Automation, BriefEntry, BriefSettings, OniApi } from "../api";
 
 const hours = Array.from({ length: 24 }, (_, i) => i);
 const fmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -8,12 +8,13 @@ const fmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
 export function Background({ api }: { api: OniApi }) {
   const [brief, setBrief] = useState<{ settings: BriefSettings; history: BriefEntry[] } | null>(null);
   const [autos, setAutos] = useState<Automation[]>([]);
+  const [alerts, setAlerts] = useState<{ settings: AlertSettings; history: AlertEntry[] } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", goal: "", hour: "", tool: "", recipients: "" });
 
   const load = useCallback(async () => {
-    try { setBrief(await api.brief()); setAutos(await api.automations()); } catch (e) { setNote((e as Error).message); }
+    try { setBrief(await api.brief()); setAutos(await api.automations()); setAlerts(await api.alerts()); } catch (e) { setNote((e as Error).message); }
   }, [api]);
   useEffect(() => { void load(); }, [load]);
 
@@ -35,6 +36,24 @@ export function Background({ api }: { api: OniApi }) {
   return (
     <div className="background">
       {note && <div className="banner">{note}</div>}
+      <section>
+        <h2>Change alerts</h2>
+        <p className="muted">Off until you turn it on. Texts your own phone when an Apple Calendar event is added, changed or removed, and shortly before one starts. Plain code, no AI, no tokens. The first check only records a baseline. Quiet hours hold alerts until morning.</p>
+        {alerts && (
+          <div className="row">
+            <label><input type="checkbox" checked={alerts.settings.enabled} onChange={(e) => void act("alerts", () => api.patchAlerts({ enabled: e.target.checked }))} /> Enabled</label>
+            <label>Heads-up <select value={alerts.settings.lead_minutes} onChange={(e) => void act("alerts", () => api.patchAlerts({ lead_minutes: Number(e.target.value) }))}>{[10, 15, 30, 60, 120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label>
+            <button disabled={busy !== null} onClick={() => void act("check", () => api.checkAlerts(), (r) => `Checked: ${r.status}${r.error ? ` (${r.error})` : ""}`)}>{busy === "check" ? "Checking…" : "Check now"}</button>
+            <button disabled={!alerts.history.length} onClick={() => void act("clear", () => api.clearAlerts())}>Clear history</button>
+          </div>
+        )}
+        <ul className="facts">
+          {alerts?.history.map((h) => (
+            <li key={h.id} className="card"><small>{new Date(h.created_at * 1000).toLocaleString()} · {h.delivered ? "sent" : "not sent"}{h.note ? ` (${h.note})` : ""}</small><p style={{ whiteSpace: "pre-wrap" }}>{h.text}</p></li>
+          ))}
+        </ul>
+      </section>
+
       <section>
         <h2>Daily brief</h2>
         <p className="muted">Off until you turn it on. Read-only: it reads your calendar, board, reminders and inbox, then texts a short cited summary to your own phone. Quiet hours are respected.</p>

@@ -536,3 +536,21 @@ keyword-trained reranker. Not done.
   states, not just empty ones, before calling a UI checked.
 25.6 Subscription usage at the time of these runs: 5-hour window 98%, 7-day 13% (`allowed_warning`; background jobs defer
   above 70% by design, PLAN decision 16). This session's own heavy use is a likely contributor.
+
+## 26. Material-change alerts (2026-12-14)
+
+26.1 `alerts.py` (PLAN decision 21, second half). Deliberately model-free: opted-in sources are snapshotted by plain code and
+  diffed against what was last seen, so it costs no tokens, event text cannot steer it (it only ever builds a short
+  message to Mohit's own handle via `notify_me`'s Notifier), and de-duplication is durable (`alerts.sqlite`, key = item
+  id + signature). Material = new event, changed event (title/time/place), a still-future event that was removed, and a
+  heads-up N minutes before a start (default 30, once per event). The first check after enabling only records a baseline
+  (no alert storm; re-enabling re-baselines). Quiet hours HOLD alerts and release them afterwards, dropping any whose
+  event has already passed. A failed send is retried next pass, not lost. Off by default; ticker every 5 min.
+26.2 Source: Apple Calendar only (Gmail and Google Calendar are parked by Mohit; Reminders output format is unparsed).
+  Calendar display dates are locale text, parsed with a tolerant regex ("15 December 2026 at 09:30"); an unparseable date
+  just disables the time-based alerts for that event. API: `GET /alerts`, loopback-only `PATCH /alerts`,
+  `POST /alerts/check-now`, `DELETE /alerts/history`. Dashboard: a "Change alerts" section in the Background tab.
+26.3 Verified: 6 tests (parse, baseline-then-new/changed/removed once each, heads-up once, quiet-hours hold/release/drop,
+  retry, off, API + loopback). Live: a real Calendar.app read through the service gave a baseline, then no repeat.
+  NOT verified: an actual iMessage send (needs the macOS Messages Automation grant; deliberately not triggered) and a
+  real event being added/changed while enabled. Calendar was empty for the next 2 days when checked.

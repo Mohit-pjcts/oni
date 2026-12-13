@@ -64,7 +64,7 @@ class TraceStore:
                 "INSERT INTO trace_events(turn_id, thread_id, ts, type, data) VALUES (?,?,?,?,?)",
                 (turn_id, thread_id, event.ts, event.type, json.dumps(_clip(event.data), default=str)),
             )
-        except Exception:  # noqa: BLE001 - tracing must never break a turn
+        except Exception:
             log.warning("trace write failed", exc_info=True)
 
     def record_prompt(self, turn_id: str, thread_id: str, prompt: str) -> None:

@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from oni.alerts import AlertService
 from oni.approvals import ApprovalBroker
 from oni.automations import AutomationError, AutomationRunner, AutomationStore
 from oni.board import Board, BoardError
@@ -36,8 +37,8 @@ from oni.notify import Notifier
 from oni.phone import PHONE_MARKER, PhoneStore
 from oni.scheduler import daily, ticker
 from oni.threads import ThreadStore
-from oni.tracing import setup as setup_tracing
 from oni.trace_store import TraceStore
+from oni.tracing import setup as setup_tracing
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
@@ -86,6 +87,13 @@ class NewAutomation(BaseModel):
 
 class AutomationPatch(BaseModel):
     enabled: bool
+
+
+class AlertsPatch(BaseModel):
+    enabled: bool | None = None
+    quiet_start: int | None = None
+    quiet_end: int | None = None
+    lead_minutes: int | None = None
 
 
 class BriefPatch(BaseModel):
@@ -144,6 +152,7 @@ def create_app(
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
     brief = BriefService(threads, turns, usage, notifier)
+    alerts = AlertService(notifier)
     phone = PhoneStore()
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
 
@@ -153,6 +162,7 @@ def create_app(
             asyncio.create_task(daily(DAILY_REVIEW_HOUR, "memory review", reviewer.run)),
             asyncio.create_task(ticker("automations", automation_runner.run_due)),
             asyncio.create_task(ticker("brief", brief.run_if_due)),
+            asyncio.create_task(ticker("alerts", alerts.check, every=300.0)),
         ] if schedule_jobs else []
         yield
         for job in jobs:
@@ -257,6 +267,26 @@ def create_app(
     @app.get("/brief")
     async def brief_state():
         return {"settings": brief.settings(), "history": brief.history()}
+
+    # ---- material-change alerts (opt-in, plain code, calendar only) ------------------------
+    @app.get("/alerts")
+    async def alerts_state():
+        return {"settings": alerts.settings(), "history": alerts.history()}
+
+    @app.patch("/alerts", dependencies=local)
+    async def alerts_update(body: AlertsPatch):
+        try:
+            return alerts.update(**body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/alerts/check-now", dependencies=local)
+    async def alerts_check_now():
+        return await alerts.check(force=True)
+
+    @app.delete("/alerts/history", status_code=204, dependencies=local)
+    async def alerts_clear():
+        alerts.delete_history()
 
     @app.patch("/brief", dependencies=local)
     async def brief_update(body: BriefPatch):

@@ -27,6 +27,8 @@ export interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
 export interface BriefSettings { enabled: boolean; hour: number; quiet_start: number; quiet_end: number }
+export interface AlertSettings { enabled: boolean; quiet_start: number; quiet_end: number; lead_minutes: number }
+export interface AlertEntry { id: number; created_at: number; text: string; delivered: number; note: string }
 export interface BriefEntry { id: number; created_at: number; text: string; delivered: number; note: string }
 export interface TurnSummary {
   turn_id: string; thread_id: string; thread_title: string; started_at: number; duration_s: number; prompt: string;
@@ -95,6 +97,11 @@ export class OniApi {
     this.json<{ resolved: boolean }>(`/approvals/${approvalId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }) });
   historyTurns = (threadId?: string) => this.json<TurnSummary[]>(`/history/turns${threadId ? `?thread_id=${threadId}` : ""}`);
   historyTrace = (turnId: string) => this.json<TurnTrace>(`/history/trace/${turnId}`);
+  alerts = () => this.json<{ settings: AlertSettings; history: AlertEntry[] }>("/alerts");
+  patchAlerts = (patch: Partial<AlertSettings>) =>
+    this.json<AlertSettings>("/alerts", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+  checkAlerts = () => this.json<{ status: string; items?: number; lines?: number; error?: string }>("/alerts/check-now", { method: "POST" });
+  clearAlerts = () => this.json<void>("/alerts/history", { method: "DELETE" });
   board = () => this.json<Task[]>("/board");
   addTask = (title: string, column = "todo", priority = "medium") =>
     this.json<Task>("/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, column, priority }) });
