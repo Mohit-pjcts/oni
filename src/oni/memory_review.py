@@ -24,6 +24,7 @@ from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage
 
 from oni.config import Settings, engine_env, get_settings
 from oni.facts import FactQueue
+from oni.phone import strip_marker
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker
 
@@ -103,7 +104,7 @@ class MemoryReviewer:
             if not fresh:
                 continue
             report.threads_scanned += 1
-            text = "\n\n".join(m.content for m in fresh)[-MAX_TEXT_CHARS:]
+            text = "\n\n".join(strip_marker(m.content) for m in fresh)[-MAX_TEXT_CHARS:]
             try:
                 candidates = (await self.extractor(text))[:MAX_PER_THREAD]
             except Exception as exc:  # leave the cursor so the next run retries

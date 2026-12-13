@@ -41,6 +41,7 @@ from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest
 from oni.events import Event
 from oni.tools.stage_tools import final_screen_input
+from oni.phone import action_for
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker, is_rate_limit_error
@@ -83,6 +84,7 @@ class ClaudeEngine:
         self.settings = settings or get_settings()
         self._client_factory = client_factory
         self._running: dict[str, Any] = {}
+        self._phone_pending: dict[str, dict[str, Any]] = {}  # tool_use id -> action, until its result arrives
 
     # ------------------------------------------------------------------ options
 
@@ -288,6 +290,8 @@ class ClaudeEngine:
                 elif isinstance(block, ThinkingBlock) and block.thinking.strip():
                     await emit(Event("thinking", {"text": block.thinking, "agent": agent}))
                 elif isinstance(block, ToolUseBlock):
+                    if (action := action_for(block.name, block.input)) is not None:
+                        self._phone_pending[block.id] = action
                     await emit(Event("tool_use", {
                         "id": block.id, "name": block.name, "input": block.input, "agent": agent,
                     }))
@@ -296,6 +300,8 @@ class ClaudeEngine:
         if isinstance(msg, UserMessage) and isinstance(msg.content, list):
             for block in msg.content:
                 if isinstance(block, ToolResultBlock):
+                    if (action := self._phone_pending.pop(block.tool_use_id, None)) and not block.is_error:
+                        await emit(Event("phone_action", action))
                     await emit(Event("tool_result", {
                         "id": block.tool_use_id,
                         "ok": not block.is_error,

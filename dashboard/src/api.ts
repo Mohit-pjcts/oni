@@ -2,7 +2,7 @@
 
 export type EventType =
   | "turn_started" | "text" | "thinking" | "tool_use" | "tool_result" | "approval_request"
-  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch";
+  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action";
 
 export interface OniEvent {
   type: EventType;

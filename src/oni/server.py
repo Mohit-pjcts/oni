@@ -30,6 +30,7 @@ from oni.engine.failover import FailoverEngine
 from oni.facts import FactQueue
 from oni.local_only import require_local_client
 from oni.notify import Notifier
+from oni.phone import PHONE_MARKER, PhoneStore
 from oni.scheduler import daily, ticker
 from oni.media import MediaLibrary
 from oni.memory_review import MemoryReviewer
@@ -91,6 +92,16 @@ class BriefPatch(BaseModel):
     quiet_end: int | None = None
 
 
+class PhoneTurn(BaseModel):
+    message: str
+    thread_id: str | None = None
+    location: str | None = None
+
+
+class HealthSync(BaseModel):
+    content: str
+
+
 class ApprovalAnswer(BaseModel):
     approved: bool
 
@@ -128,6 +139,7 @@ def create_app(
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
     brief = BriefService(threads, turns, usage, notifier)
+    phone = PhoneStore()
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
 
     @asynccontextmanager
@@ -152,7 +164,7 @@ def create_app(
         allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
         allow_methods=["*"], allow_headers=["*"],
     )
-    app.state.facts, app.state.reviewer, app.state.brief = facts, reviewer, brief
+    app.state.facts, app.state.reviewer, app.state.brief, app.state.phone = facts, reviewer, brief, phone
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
@@ -261,6 +273,44 @@ def create_app(
     async def brief_delete(entry_id: int):
         if not brief.delete(entry_id):
             raise HTTPException(404, "unknown entry")
+
+    # ---- phone channel (iPhone Shortcuts). Open on the tailnet like the rest of the Mac API (ADR 0005). ----
+    @app.post("/phone/turn")
+    async def phone_turn(body: PhoneTurn):
+        """One non-streaming turn for an Action Button / Share Sheet Shortcut: returns the reply plus any
+        ``phone_actions`` for the Shortcut to execute locally. Text-only gates cannot be answered from a
+        Shortcut, so an approval request is declined and reported (v1 behaviour)."""
+        thread_id = body.thread_id or next((t.id for t in threads.list() if t.title == "iPhone" and t.kind == "chat"), None)
+        if thread_id is None:
+            thread_id = threads.create("iPhone").id
+        thread_or_404(thread_id)
+        message = PHONE_MARKER + "\n\n" + body.message
+        if body.location:
+            message += f"\n\n[Current location, from the phone: {body.location}]"
+        try:
+            run = turns.start(TurnRequest(thread_id, message))
+        except Busy:
+            raise HTTPException(409, "a turn is already running on this thread") from None
+        reply, actions, held, error = "", [], [], None
+        async for ev in run.stream():
+            if ev.type == "phone_action":
+                actions.append(ev.data)
+            elif ev.type == "approval_request":
+                held.append(ev.data["tool"].removeprefix("mcp__oni__"))
+                approvals.resolve(ev.data["id"], False)
+            elif ev.type == "result":
+                reply = ev.data.get("text", "")
+            elif ev.type == "error":
+                error = ev.data.get("message")
+        if held and not reply:
+            reply = f"I held back {', '.join(sorted(set(held)))}: it needs your approval, which only works on the Mac or in the Oni app."
+        return {"type": "error" if error and not reply else "message", "content": reply or (error or ""),
+                "phone_actions": actions, "thread_id": thread_id}
+
+    @app.post("/phone/health-sync")
+    async def phone_health_sync(body: HealthSync):
+        snap = phone.save("health", body.content)
+        return {"kind": snap.kind, "synced_at": snap.synced_at}
 
     # ---- threads --------------------------------------------------------------------
     @app.get("/threads")

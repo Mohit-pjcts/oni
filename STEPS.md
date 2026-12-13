@@ -320,3 +320,20 @@ and `clientRunId` replay-dedupe (an MCP call has no stable id; a model retry aft
 and one real Backstage run (Calculator, 15% of 80) that returned 12 in 14.8 s through the new tool. NOT verified:
 screenshots/failure pictures, `onstage`, `iphone` (needs iPhone Mirroring), forms, and the approval card in the UI.
 190 tests.
+
+## 16. Phone channel (2026-12-14)
+
+16.1 `phone.py` + `tools/phone_tools.py` + `/phone/turn` + `/phone/health-sync` (v1 Phase 21). The `*_on_phone`
+tools only DESCRIBE an action (Apple lets nothing remote open an app/URL/Shortcut on the phone); in v2 the
+engine emits a `phone_action` event when such a call succeeds and `/phone/turn` returns them as
+`phone_actions` for the calling Shortcut to run locally, same JSON shape as v1 (`type`, `content`,
+`phone_actions`), so v1's Shortcuts keep working against v2 by changing the host.
+16.2 `/phone/turn` uses one standing "iPhone" thread, prepends a server-built channel marker (stripped before
+memory review so Oni's own text never becomes a "fact"), and DECLINES any approval request (a Shortcut cannot
+click; same as v1's text-only gates), telling Mohit it is waiting on the Mac / Oni app. Open on the tailnet
+like the rest of the Mac API (ADR 0005, no new auth). NOT ported: `/phone/resume` voice approvals (no
+voice-approvable gate remains in v2 except Google Calendar delete, which now simply declines from the phone).
+16.3 Live (real Claude, throwaway stack via `scripts/dev_stack.py`): "open Maps on my phone" -> `open_app Maps`
+action; pushed health text read back; a send request was declined and reported. Finding: the model misread a
+raw UTC timestamp as "yesterday", so the health tool now reports the sync time in HKT plus "it is now ...".
+197 tests. The native iPhone app (ios/Oni) is NOT ported: it needs Xcode and a device, see the final report.
