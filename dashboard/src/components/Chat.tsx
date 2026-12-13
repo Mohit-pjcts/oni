@@ -8,7 +8,7 @@ export function Chat({ api, threadId, running }: { api: OniApi; threadId: string
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [view.items.length, view.running]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [view.items.length, view.running]);  // braces: an effect must return a cleanup function or nothing
 
   const submit = () => {
     if (!draft.trim() || view.running) return;

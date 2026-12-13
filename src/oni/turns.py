@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from oni.engine.base import Engine, TurnRequest
 from oni.events import Event
+from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
 
@@ -59,8 +60,9 @@ class TurnRun:
 
 
 class TurnManager:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, trace: TraceStore | None = None) -> None:
         self.engine = engine
+        self.trace = trace
         self._runs: dict[str, TurnRun] = {}
 
     def run_for(self, thread_id: str) -> TurnRun | None:
@@ -82,15 +84,24 @@ class TurnManager:
         return run
 
     async def _drive(self, run: TurnRun, request: TurnRequest) -> None:
+        turn_id = TraceStore.new_turn_id()
+        if self.trace:
+            self.trace.record_prompt(turn_id, request.thread_id, request.prompt)
+
+        async def emit(event: Event) -> None:
+            if self.trace:
+                self.trace.record(turn_id, request.thread_id, event)
+            await run.publish(event)
+
         try:
             async for event in self.engine.run_turn(request):
-                await run.publish(event)
+                await emit(event)
         except asyncio.CancelledError:
-            await run.publish(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))
+            await emit(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))
             raise
         except Exception as exc:
             log.exception("turn failed")
-            await run.publish(Event("error", {"message": str(exc), "kind": "engine"}))
+            await emit(Event("error", {"message": str(exc), "kind": "engine"}))
         finally:
             await run.close()
 

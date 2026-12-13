@@ -101,3 +101,12 @@ async def test_search_vault_accepts_alternative_phrasings_and_flags_nothing_foun
     out = await call(server, "search_vault", query="which job did I say yes to", also=["MY.Alpha internship"])
     assert "Offer.md" in out
     assert "No notes found" in await call(server, "search_vault", query="zzzxqj nonsense")
+
+
+async def test_read_vault_note_accepts_path_as_a_synonym_for_note(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    ctx.vault.create("Colours", "Mohit's favourite colour is teal.")
+    server = build_server(ctx)
+    by_note = await call(server, "read_vault_note", note="Colours")
+    assert "teal" in by_note and await call(server, "read_vault_note", path="Colours") == by_note
+    assert (await call(server, "read_vault_note")).startswith("Error: pass the note's relative path")

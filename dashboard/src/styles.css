@@ -87,3 +87,16 @@ nav { display: flex; gap: 4px; }
 .muted { color: var(--muted, #8a8a99); font-size: 0.9rem; margin: 0 0 10px; }
 .background .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .background .add-task { flex-wrap: wrap; }
+
+/* History tab */
+.history { padding: 16px; overflow: auto; min-width: 0; }
+.history .card { min-width: 0; }
+.turn-head { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: none; color: var(--text); padding: 0; cursor: pointer; }
+.turn-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flags { display: flex; gap: 6px; flex-wrap: wrap; }
+.flag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin: 0 4px; }
+.flag.ok { color: var(--ok); border-color: #4cc38a55; } .flag.warn { color: var(--warn); border-color: #f0b42955; } .flag.bad { color: var(--bad); border-color: #f0616d55; }
+.steps { list-style: none; padding: 8px 0 0; margin: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.step summary { cursor: pointer; } .step code { font-family: var(--mono); }
+.step pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: 260px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step pre.out { border-left: 3px solid var(--accent); }

@@ -28,6 +28,16 @@ export interface AutomationRun { started_at: number; status: string; summary: st
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
 export interface BriefSettings { enabled: boolean; hour: number; quiet_start: number; quiet_end: number }
 export interface BriefEntry { id: number; created_at: number; text: string; delivered: number; note: string }
+export interface TurnSummary {
+  turn_id: string; thread_id: string; thread_title: string; started_at: number; duration_s: number; prompt: string;
+  tools: number; tool_errors: number; tainted: boolean; approvals: number; status: "ok" | "error" | "running";
+  error: string | null; cost_usd: number | null;
+}
+export interface TraceStep {
+  type: string; ts: number; data: Record<string, any>;
+  result?: { ok?: boolean; preview?: string; took_s: number } | null;
+}
+export interface TurnTrace { summary: TurnSummary; steps: TraceStep[] }
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
 
 /** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
@@ -83,6 +93,8 @@ export class OniApi {
   stop = (id: string) => this.json<{ stopped: boolean }>(`/threads/${id}/stop`, { method: "POST" });
   answer = (approvalId: string, approved: boolean) =>
     this.json<{ resolved: boolean }>(`/approvals/${approvalId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+  historyTurns = (threadId?: string) => this.json<TurnSummary[]>(`/history/turns${threadId ? `?thread_id=${threadId}` : ""}`);
+  historyTrace = (turnId: string) => this.json<TurnTrace>(`/history/trace/${turnId}`);
   board = () => this.json<Task[]>("/board");
   addTask = (title: string, column = "todo", priority = "medium") =>
     this.json<Task>("/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, column, priority }) });

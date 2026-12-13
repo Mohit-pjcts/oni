@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS vault_events (
 );
 """
 PAIR_WINDOW_S = 600.0  # a read counts as following a search if it came within 10 minutes
+HOUSEKEEPING = ("Agent Profile",)  # standing notes Oni loads every session: reading one says nothing about a search
 
 
 class UsageLog:
@@ -63,7 +64,7 @@ class UsageLog:
         for r in rows:
             if r["kind"] == "search":
                 last = r
-            elif last is not None and r["ts"] - last["ts"] <= PAIR_WINDOW_S:
+            elif last is not None and r["ts"] - last["ts"] <= PAIR_WINDOW_S and not any(h in r["path"] for h in HOUSEKEEPING):
                 results = json.loads(last["results"])
                 out.append({
                     "query": last["query"], "also": json.loads(last["also"]), "read": r["path"],
@@ -77,7 +78,10 @@ class UsageLog:
         pairs = self.pairs()
         n = len(pairs)
         ranked = [p["rank"] for p in pairs]
+        answered_from_snippets = self._db.execute(
+            "SELECT COUNT(*) c FROM vault_events WHERE kind='search'").fetchone()["c"] - len({p["query"] for p in pairs})
         return {
+            "searches_with_no_read_after": max(answered_from_snippets, 0),  # the snippets were enough (or it missed)
             "searches": self._db.execute("SELECT COUNT(*) c FROM vault_events WHERE kind='search'").fetchone()["c"],
             "reads_after_search": n,
             "read_was_top_1": round(sum(r == 1 for r in ranked) / n, 3) if n else None,

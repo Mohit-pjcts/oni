@@ -37,6 +37,7 @@ from oni.phone import PHONE_MARKER, PhoneStore
 from oni.scheduler import daily, ticker
 from oni.threads import ThreadStore
 from oni.tracing import setup as setup_tracing
+from oni.trace_store import TraceStore
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
@@ -123,6 +124,7 @@ def create_app(
     usage: UsageTracker | None = None,
     settings: Settings | None = None,
     schedule_jobs: bool = True,
+    trace: TraceStore | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     threads = threads or ThreadStore()
@@ -132,7 +134,8 @@ def create_app(
         engine = ClaudeEngine(threads, approvals, usage, settings)
         if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
             engine = FailoverEngine(engine, CodexEngine(threads, approvals, settings), usage)
-    turns = TurnManager(engine)
+    trace = TraceStore() if trace is None else trace
+    turns = TurnManager(engine, trace)
     media = MediaLibrary(settings.media_dir)
     board = Board()
     facts = FactQueue()
@@ -335,6 +338,19 @@ def create_app(
         if turns.is_running(thread_id):
             raise HTTPException(409, "stop the running turn first")
         threads.delete(thread_id)
+
+    # ---- history (full tool I/O: loopback-only) ----------------------------------------
+    @app.get("/history/turns", dependencies=local)
+    async def history_turns(thread_id: str | None = None, limit: int = Query(50, ge=1, le=200)):
+        titles = {t.id: t.title for t in threads.list()}
+        return [{**t, "thread_title": titles.get(t["thread_id"], "(deleted thread)")} for t in trace.turns(thread_id, limit)]
+
+    @app.get("/history/trace/{turn_id}", dependencies=local)
+    async def history_trace(turn_id: str):
+        found = trace.turn(turn_id)
+        if found is None:
+            raise HTTPException(404, "no such turn")
+        return found
 
     @app.get("/threads/{thread_id}/messages")
     async def thread_messages(thread_id: str, limit: int | None = Query(None, ge=1, le=1000)):

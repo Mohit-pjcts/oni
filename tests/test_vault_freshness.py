@@ -61,6 +61,7 @@ def test_usage_log_pairs_a_read_with_the_search_before_it(tmp_path):
     log.record_search("moodle", ["course links"], ["A.md"], False)
     t[0] += 5
     log.record_read("B.md")  # not in the results
+    log.record_read("Mohit — Agent Profile (read first).md")  # housekeeping read: not a label
     t[0] += 2000
     log.record_read("C.md")  # too late to belong to any search
     pairs = log.pairs()

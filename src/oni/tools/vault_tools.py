@@ -32,12 +32,17 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         return vault.format_hits(query, hits)
 
     @server.tool()
-    def read_vault_note(note: str, section: str = "", query: str = "") -> str:
+    def read_vault_note(note: str = "", section: str = "", query: str = "", path: str = "") -> str:
         """Read one Vault note by relative path (e.g. 'Projects/Oni.md') or exact title. To avoid
         loading a long note, pass `section` (a heading) or `query` (what you are looking for) and
-        only those passages come back. A long note read without either is cut with an outline."""
-        if ctx.usage and (path := vault.resolve(note)) is not None:
-            ctx.usage.record_read(str(path.relative_to(vault.root)), query)
+        only those passages come back. A long note read without either is cut with an outline.
+        `path` is accepted as a synonym for `note`: search results are labelled PATH, and models
+        reasonably pass it under that name (seen in a live turn: STEPS 25)."""
+        note = note or path
+        if not note:
+            return "Error: pass the note's relative path or exact title as `note`."
+        if ctx.usage and (found := vault.resolve(note)) is not None:
+            ctx.usage.record_read(str(found.relative_to(vault.root)), query)
         return vault.read(note, query=query, section=section)
 
     @server.tool()

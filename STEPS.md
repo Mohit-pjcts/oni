@@ -505,3 +505,34 @@ keyword-trained reranker. Not done.
   the results at all); `--write` exports `evals/private/usage.json` for the eval harness. Logging is best-effort: a
   broken logger is swallowed (tested), never fails a search. This replaces mining v1 checkpoints with a clean, growing
   label set; tune only once it has a few hundred pairs.
+
+## 25. Real launch, History tab, and what a populated dashboard exposed (2026-12-14)
+
+25.1 TAURI LAUNCH, live-verified: `target/release/oni-dashboard` started `oni-tools` (8770) and `oni-server` (8765) by
+  itself, `/health` answered, and the window ("Oni", 1100x760) loaded the dashboard from the backend with all tabs and the
+  `claude` badge. NOT verified: the `oni launch` terminal launcher (interactive Claude Code), the signed/bundled `.app`
+  (only the raw release binary was built, no `bundle/`). Side finding: SIGTERM to the app leaves its backend children
+  running (cleanup only runs on a normal quit, Cmd-Q); I stopped them by pid. Worth hardening if the app is ever killed
+  by the OS.
+25.2 FIRST REAL TURN through that backend (subscription, real Claude): a COMP2119 late-policy question answered in ~7 s,
+  correct, with the note path cited. The usage log recorded it. Its first stats were misleading: the "read" it paired was the
+  standing `Agent Profile (read first)` housekeeping read, and the model had answered from search snippets without any
+  answer-read. Fixed: housekeeping reads are ignored and `searches_with_no_read_after` is reported, so a snippet-answered
+  search is not mistaken for a miss. Lesson: "the model read note X" is a weaker label than assumed; cited paths in the
+  final answer are a better signal for a later iteration.
+25.3 HISTORY TAB (the v1 History panel, rebuilt for v2): `trace_store.py` records each turn's prompt, tool calls, results
+  (with latency), approvals, taint, errors and the result/cost into `traces.sqlite`, from `TurnManager._drive` (best effort,
+  never changes a turn; thinking text and usage noise are not stored; any string over 4,000 chars is clipped).
+  `GET /history/turns` and `GET /history/trace/{id}` are loopback-only like v1 (they expose full tool inputs); a request with
+  a tailnet Host header gets 403 (tested). Dashboard: History tab with per-turn flags (failed / tainted / approvals) and
+  expandable tool steps. 6 backend + 4 dashboard tests; checked in a real (headless Chrome) render of a live turn.
+25.4 WHAT THE PANEL IMMEDIATELY SHOWED: on the very first traced turn, 2 of 4 tool calls failed, both model self-corrections:
+  it called `read_vault_note` without the `mcp__oni__` prefix (no such tool), then passed `path` where the parameter is named
+  `note`. The second is a tool-design flaw (search results label notes PATH), so `read_vault_note` now accepts `path` as a
+  synonym for `note` (tested). The prefix slip is left alone: the prompt already states the prefix.
+25.5 LATENT CRASH FOUND ONLY BY A POPULATED RENDER: with any thread present, the served dashboard white-screened in Chrome
+  (`destroy_ is not a function`): `Chat.tsx` had an effect written as an expression whose value (`scrollIntoView`'s) React took
+  as the cleanup function. Every earlier visual check was of the empty state. Fixed with braces. Lesson: render populated
+  states, not just empty ones, before calling a UI checked.
+25.6 Subscription usage at the time of these runs: 5-hour window 98%, 7-day 13% (`allowed_warning`; background jobs defer
+  above 70% by design, PLAN decision 16). This session's own heavy use is a likely contributor.
