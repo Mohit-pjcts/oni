@@ -383,3 +383,15 @@ RunPod on the volume, not per call, so no Ledger entry; `runpod_` names still as
 19.2 Fake-S3 tests only (206 pass). Never run against a real volume: no S3 keys yet. Datacenter/endpoint format
 follows RunPod's docs (`https://s3api-<datacenter>.runpod.io`, region = datacenter id) and is unverified here.
 Not yet done: attaching the volume to pods created by `runpod_create_pod`.
+
+## 20. Hugging Face token (2026-12-14)
+
+20.1 `HF_TOKEN` placeholder (READ scope, Mac only). It reaches a RunPod pod ONLY when `runpod_create_pod` is called
+with `with_hf_token=true` (default false), because the pod's image code can read any env var it is given; a missing
+token is refused before any spend is reserved. Prompt catalog updated.
+20.2 `scripts/import_hf_token.py`: value-blind importer (prints where it found a token, never the value). Looks at
+`--from`, v1's `.env`, the environment, then the `huggingface-cli login` files; refuses to overwrite an existing token
+or accept a non-`hf_` shape; keeps `.env` mode 600. On this Mac it found NOTHING (no token in v1's `.env`, none from
+`huggingface-cli login`), so `HF_TOKEN` is still empty: Mohit must create a read token at
+huggingface.co/settings/tokens and either paste it after `HF_TOKEN=` or save it to a file and run the script with `--from`.
+No HF download has been exercised live.

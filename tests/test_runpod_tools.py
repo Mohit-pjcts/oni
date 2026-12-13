@@ -165,3 +165,20 @@ async def test_missing_key_is_a_clear_error(tmp_path, monkeypatch):
     out = await call(build_server(ctx), "runpod_create_pod", image="i")
     assert out == "Error: RUNPOD_API_KEY is not set in Oni's .env."
     assert ctx.ledger.month_total("runpod") == 0
+
+
+async def test_hf_token_goes_to_the_pod_only_when_asked(setup, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_" + "a" * 30)
+    server, ctx, fake, clock = setup()
+    await call(server, "runpod_create_pod", image="img", max_hours=1)
+    assert "HF_TOKEN" not in json.loads(fake.requests[0].content)["env"]  # off by default
+    await call(server, "runpod_terminate_pod", pod_id="pod1")
+    await call(server, "runpod_create_pod", image="img", max_hours=1, with_hf_token=True, env={"X": "1"})
+    assert json.loads(fake.requests[2].content)["env"] == {"X": "1", "HF_TOKEN": "hf_" + "a" * 30}
+
+
+async def test_hf_token_requested_but_missing_is_refused_without_reserving_spend(setup, monkeypatch):
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    server, ctx, fake, clock = setup()
+    out = await call(server, "runpod_create_pod", image="img", with_hf_token=True)
+    assert "HF_TOKEN is not set" in out and ctx.ledger.month_total("runpod") == 0 and fake.requests == []

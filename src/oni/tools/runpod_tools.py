@@ -231,15 +231,23 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     @server.tool()
     async def runpod_create_pod(image: str, gpu: str = "NVIDIA GeForce RTX 4090", max_hours: float = 1.0,
                                 name: str = "job", container_disk_gb: int = 40, ports: list[str] | None = None,
-                                env: dict[str, str] | None = None) -> str:
+                                env: dict[str, str] | None = None, with_hf_token: bool = False) -> str:
         """Start a GPU pod (for training/LoRA fine-tunes or heavy compute). BILLED BY THE HOUR. It is
         terminated automatically after `max_hours` (0.1-6), and creation is refused if it could push this
         month past the hard cap. At most 2 pods at a time. Always terminate with runpod_terminate_pod
-        when the work is done; check cost with runpod_status."""
+        when the work is done; check cost with runpod_status. `with_hf_token=true` puts Mohit's read-only
+        Hugging Face token into the pod as HF_TOKEN (for gated models); leave it false unless the image needs it
+        and you trust the image: the pod's code can read it."""
         if not 0.1 <= max_hours <= MAX_HOURS:
             return f"Error: max_hours must be between 0.1 and {MAX_HOURS}."
         if len(dog.running()) >= MAX_PODS:
             return f"Error: {MAX_PODS} pods are already running; terminate one first."
+        pod_env = dict(env or {})
+        if with_hf_token:
+            token = os.environ.get("HF_TOKEN", "").strip()
+            if not token:
+                return "Error: HF_TOKEN is not set in Oni's .env."
+            pod_env["HF_TOKEN"] = token
         est_rate = RATE_PER_HOUR.get(gpu, DEFAULT_RATE)
         ledger_id = f"pod-{uuid.uuid4().hex[:10]}"
         try:
@@ -247,7 +255,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         except CapExceeded as exc:
             return f"Error: refused, {exc}."
         body: dict[str, Any] = {"name": f"{POD_PREFIX}{name}"[:60], "imageName": image, "gpuTypeIds": [gpu], "gpuCount": 1,
-                                "containerDiskInGb": container_disk_gb, "ports": ports or [], "env": env or {}}
+                                "containerDiskInGb": container_disk_gb, "ports": ports or [], "env": pod_env}
         try:
             pod = await api.create_pod(body)  # one attempt: a retry of a billable call is a second charge
         except RunPodError as exc:
