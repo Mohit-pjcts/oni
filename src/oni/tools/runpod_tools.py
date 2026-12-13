@@ -160,7 +160,7 @@ class Watchdog:
         while True:
             try:
                 await self.sweep()
-            except Exception:  # noqa: BLE001 - the watchdog must never die
+            except Exception:
                 log.exception("watchdog sweep failed")
             await asyncio.sleep(interval_s)
 

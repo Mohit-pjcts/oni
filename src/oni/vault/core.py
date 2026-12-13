@@ -27,7 +27,6 @@ from zoneinfo import ZoneInfo
 from oni.vault.embed import Embedder
 from oni.vault.index import (
     FULL_READ_CHARS,
-    RESERVED_DIR_NAMES,
     VaultIndex,
     in_reserved_dir,
     outline,
@@ -176,7 +175,7 @@ class Vault:
                 continue
             if p.is_file() and p.suffix == ".md" and not in_reserved_dir(p, self.root):
                 return p
-        target = _sanitize_title(raw[:-3] if raw.endswith(".md") else raw)
+        target = _sanitize_title(raw.removesuffix(".md"))
         for p in self.root.rglob("*.md"):
             if p.stem == target and not in_reserved_dir(p, self.root):
                 return p

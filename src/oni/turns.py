@@ -88,7 +88,7 @@ class TurnManager:
         except asyncio.CancelledError:
             await run.publish(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))
             raise
-        except Exception as exc:  # noqa: BLE001 - never let a turn kill the server
+        except Exception as exc:
             log.exception("turn failed")
             await run.publish(Event("error", {"message": str(exc), "kind": "engine"}))
         finally:

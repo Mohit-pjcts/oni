@@ -3,8 +3,8 @@ import json
 
 import httpx
 
-from oni.client import OniClient, parse_sse
 from oni.cli import render
+from oni.client import OniClient, parse_sse
 from oni.events import Event
 from oni.launcher import build_command, handle_post, handle_pre
 from oni.server import create_app

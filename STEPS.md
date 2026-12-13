@@ -165,3 +165,24 @@ backend (`scripts/dev_stack.py`, real Claude turn on the subscription): 10/10 ch
 streamed events, tool row completed, answer correct, usage data, history reload, delete). NOT verified:
 the rendered page. The Claude-in-Chrome extension was not connected, so no screenshot or click-through
 happened. Approval cards and the media grid have only reducer/unit coverage. Tauri wrapper not done.
+
+## 9. A6 wave 1: Mac control ported (2026-12-14)
+
+9.1 `oni.tools.mac_tools` is a mechanical conversion of v1's `mac_tools.py` (24 tools: open_app, Music x7,
+Reminders, Notes, Photos search/export, Contacts, Apple Calendar list/create/update/delete, open_url_in_brave,
+Shortcuts, send/read iMessage, compose_whatsapp). Done with a script (not retyped) so the hardened
+AppleScript templates are byte-identical; LangGraph `interrupt()` gates, the injected-state params and the
+idempotency guard were removed, stale "supervisor pre-approval" docstring text rewritten. Each tool runs in
+`asyncio.to_thread` so osascript cannot stall the tool server. `photos_export` now lands in the Media Library.
+9.2 Policy: matching is now exact-or-prefix (entries ending in `_` are prefixes), so `run_shortcut` does not
+catch `run_shortcut_on_phone` (ungated by Mohit's request). v1's standing rule is carried over as ALWAYS_ASK:
+send_imessage, Apple calendar create/update, run_shortcut, plus the Gmail/Google Calendar write names reserved
+for wave 2. Fixed a mismatch found on the way: the tainted list named `elevenlabs_generate`, which does not
+exist; the real credit-spending tools `elevenlabs_speech`/`sound_effect` were ungated on a tainted turn.
+9.3 Tests: v1's mac suite ported by AST transform (30 kept; gate tests dropped as their logic moved to
+`test_policy.py`). 124 pass.
+9.4 Live (read-only, from this environment, 2026-12-14): Music now-playing, Calendar list, Reminders list all
+answered, so those Automation grants work here. NOT exercised live: iMessage send/read, Photos, Contacts,
+Shortcuts, create/update/delete calendar events. Known v2 difference: the approval card for
+`calendar_update_event` shows the event id and changed fields, not the read-back of the current event v1's gate
+showed; the model is told to list the event first.

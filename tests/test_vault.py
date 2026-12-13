@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from oni.vault import Vault, is_oni_authored
+from oni.vault.core import HKT
 from oni.vault.embed import NullEmbedder
 from oni.vault.index import chunk_note, outline, read_section
-from oni.vault.core import HKT
 
 ONI = "---\noni: true\ncreated: 2026-01-01\n---\n\n"
 HUMAN = "---\ncreated: 2026-01-01\n---\n\n"

@@ -45,19 +45,28 @@ NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", 
 # --- what counts as outbound / irreversible -------------------------------------------
 
 # Always ask, even in a clean turn (Mohit's stated exception).
-ALWAYS_ASK_ONI = ("send_email", "send_imessage", "send_message", "compose_whatsapp", "post_")
+# Entries ending in "_" match as prefixes; all others must match the whole tool name, so
+# `run_shortcut` never catches `run_shortcut_on_phone` (ungated by Mohit's request, v1 STEPS 112).
+# These carry over v1's standing confirmation rule: anything that sends to another person or changes
+# Gmail / Google Calendar / Apple Calendar / Shortcuts always needs a click.
+ALWAYS_ASK_ONI = (
+    "send_email", "send_imessage", "send_message", "post_",
+    "gmail_modify_labels", "gmail_create_filter", "gmail_delete_filter",
+    "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event",
+    "calendar_create_event", "calendar_update_event", "run_shortcut",
+)
 
 # Ask only when the turn is tainted: money, deletion, anything leaving the machine.
 TAINTED_ASK_ONI = (
     "runpod_",
-    "elevenlabs_generate",
+    "elevenlabs_speech",
+    "elevenlabs_sound_effect",
     "elevenlabs_music",
     "elevenlabs_dub",
     "codex_image",
     "codex_run",
     "delete_",
     "run_claude_code",
-    "run_shortcut",
 )
 
 WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -91,9 +100,13 @@ class TurnState:
         return first
 
 
+def _matches(bare: str, rules: tuple[str, ...]) -> bool:
+    return any(bare.startswith(r) if r.endswith("_") else bare == r for r in rules)
+
+
 def _bare(tool_name: str) -> str:
     """Strip the MCP namespace so rules match `send_email` for `mcp__oni__send_email`."""
-    return tool_name[len(ONI_PREFIX):] if tool_name.startswith(ONI_PREFIX) else tool_name
+    return tool_name.removeprefix(ONI_PREFIX)
 
 
 def _shell_binaries(command: str) -> set[str]:
@@ -141,14 +154,14 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     bare = _bare(tool_name)
     is_oni = tool_name.startswith(ONI_PREFIX)
 
-    if is_oni and bare.startswith(ALWAYS_ASK_ONI):
+    if is_oni and _matches(bare, ALWAYS_ASK_ONI):
         return Decision("ask", f"{bare} sends something to another person", voice_approvable=False)
 
     if not state.tainted:
         return Decision("allow")
 
     why = "this turn read untrusted content (" + "; ".join(state.taint_reasons) + ")"
-    if is_oni and bare.startswith(TAINTED_ASK_ONI):
+    if is_oni and _matches(bare, TAINTED_ASK_ONI):
         return Decision("ask", f"{why}, so {bare} needs your click")
     if tool_name in WRITE_BUILTINS:
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")

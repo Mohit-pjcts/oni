@@ -43,10 +43,7 @@ _CANDIDATES = 20
 _SYNC_EMBED_LIMIT = 200
 
 _STOPWORDS = frozenset(
-    "the a an and or of to in on for with is are was were be been it this that as at by from your you i my me "
-    "we our they their he she his her not but if then so do does did have has had will would can could should "
-    "about into over than which who what when where how also just more most some any all one two there here "
-    "these those up out no yes".split()
+    ["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are", "was", "were", "be", "been", "it", "this", "that", "as", "at", "by", "from", "your", "you", "i", "my", "me", "we", "our", "they", "their", "he", "she", "his", "her", "not", "but", "if", "then", "so", "do", "does", "did", "have", "has", "had", "will", "would", "can", "could", "should", "about", "into", "over", "than", "which", "who", "what", "when", "where", "how", "also", "just", "more", "most", "some", "any", "all", "one", "two", "there", "here", "these", "those", "up", "out", "no", "yes"]
 )
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-']+")
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
@@ -278,7 +275,7 @@ class VaultIndex:
         if n_missing == 0 or (n_missing <= _SYNC_EMBED_LIMIT and self.embedder.loaded):
             try:
                 self._embed_missing(snap)
-            except Exception:  # noqa: BLE001 - dense is an enhancement; BM25 still answers
+            except Exception:
                 log.exception("vault chunk embedding failed")
                 return None
             return snap.matrix
@@ -288,7 +285,7 @@ class VaultIndex:
     def _warm(self) -> None:
         try:
             self._embed_missing(self.snapshot())
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("vault index warm-up failed")
 
     def warm_in_background(self) -> None:
@@ -322,7 +319,7 @@ class VaultIndex:
             return None
         try:
             return matrix @ self.embedder.encode([query])[0]
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("vault query embedding failed")
             return None
 

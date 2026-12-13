@@ -14,14 +14,21 @@ import uvicorn
 from mcp.server.mcpserver import MCPServer
 
 from oni.config import LOOPBACK_HOSTS, get_settings
-from oni.tools import codex_tools, elevenlabs_tools, misc_tools, runpod_tools, vault_tools
+from oni.tools import (
+    codex_tools,
+    elevenlabs_tools,
+    mac_tools,
+    misc_tools,
+    runpod_tools,
+    vault_tools,
+)
 from oni.tools.context import ToolContext
 
 log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools]
+MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools]
 
 
 def build_server(ctx: ToolContext | None = None) -> MCPServer:

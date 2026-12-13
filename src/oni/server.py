@@ -20,7 +20,6 @@ from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
 from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
-from oni.events import Event
 from oni.local_only import require_local_client
 from oni.media import MediaLibrary
 from oni.threads import ThreadStore

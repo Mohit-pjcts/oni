@@ -73,7 +73,7 @@ async def run_codex(args: list[str], cwd: Path, timeout: int) -> CodexResult:
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         return CodexResult(124, [], f"codex timed out after {timeout}s")

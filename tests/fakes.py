@@ -33,7 +33,7 @@ class FakeClient:
     async def __aenter__(self) -> FakeClient:
         return self
 
-    async def __aexit__(self, *exc: Any) -> None:
+    async def __aexit__(self, *exc: object) -> None:
         return None
 
     async def query(self, prompt: str) -> None:
