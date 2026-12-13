@@ -129,12 +129,13 @@ def _agent_label(task: dict[str, Any]) -> str:
 
 
 NO_PROGRESS_HINT = ("it kept acting without progress: make the step smaller or more explicit, "
-                    "or check the window with backstage_look; don't resend it unchanged.")
+                    "or check the window with backstage_look; don't resend it unchanged. It may have acted before it "
+                    "stopped, so look at the window first: a stalled typing step once had already sent the message.")
 FAILURE_HINTS = {
     "no_app": "no app by that name; use an installed app name (see the suggestions) or another app.",
     "window_lost": "the app's window disappeared or was minimised (or the screen locked); check stage_status, then retry once.",
-    "low_confidence": "the agent wasn't sure what to do next: split this into a smaller step that names the exact button, "
-                      "field or text, or call backstage_look first to see the window.",
+    "low_confidence": "the agent wasn't sure what to do next: call backstage_look first (it may have acted before it stopped), "
+                      "then split this into a smaller step that names the exact button, field or text.",
     "control_missing": "the control your goal names isn't in the window, so the app is not in the state you assumed: call "
                        "backstage_look(app) to see what is there, bring the app to the right state with one exact step, then "
                        "retry; don't resend the same goal.",

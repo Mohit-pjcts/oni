@@ -689,3 +689,28 @@ keyword-trained reranker. Not done.
   (physics 1.4 ms + redraw 1.2 ms per frame on the Vault graph, ~0.5 ms on the agent graph, ~20 fps); back to ~0 about 3 s after the turn ends.
   The trade-off is explicit: motion only while Oni works. A permanent idle drift would cost that same ~17% all the time.
 33.5 NOT VERIFIED: how the motion feels on his display. Maximize and follow were clicked in headless Chrome; the light theme still not looked at.
+
+## 34. Backstage: why a draft was SENT, and the fixes (2026-12-14)
+
+34.1 TURN READ (History trace, last Backstage use): "draft a WhatsApp message to Riya, don't send". Three Backstage runs, 2 minutes: run 1 and 2
+  FAILED (stalled, low_confidence), run 3 reported "stalled" on its typing task. The message had been SENT to Riya (one check mark); Oni
+  noticed it afterwards from a screenshot, not from Stage.
+34.2 ROOT CAUSE, from Stage's own step log (`stage/runs/<run>/steps.jsonl`): in run 3 the typing step logged `type "..." into 'Compose message',
+  then pressed Send`. Stage presses Send after typing into a message field only if `sendIntent(goal)` is true. Oni's goal ended "Do NOT press
+  Enter, Return, send or the microphone." `negatedAt` splits the clause at commas, so the "NOT" never reached "send", and `sendIntent` read an
+  order to send. Reproduced offline (3 phrasings misread, 5 fine). After sending, the agent saw an unchanged screen and kept "skipping: already
+  typed", ended "stalled", and said nothing about having sent: a failed run that had done the irreversible thing.
+34.3 WHY RUNS 1-2 FAILED: Stage blocks typing into a message field unless the goal asks to SEND (`loop.ts` "message field and the goal does not
+  ask to send anything"), so a pure draft is impossible through Backstage. NOT changed (guards stay; saved feedback: no guard changes in Stage unasked).
+  The draft capability already existed elsewhere: `compose_whatsapp` (WhatsApp's own `whatsapp://send?phone&text`, cannot send). Oni just didn't
+  know to prefer it.
+34.4 FIXES. (a) Stage `src/compile.ts` `negatedAt`: a negation now carries across a comma/"or" list of short action items ("do NOT press Enter,
+  Return, send or ..." / "never send, post or submit it"), while "don't wait, send hi to Sam" and "do not press Enter and send hi" still send. A
+  tiny edit in the v1 tree's WORKING copy (uncommitted, his to commit); new test file `stage/tests/negation.test.ts` (11 cases); whole Stage suite 288 pass.
+  Takes effect when Stage is restarted (it runs `bun run src/main.ts`, no watch; I did not restart it, it's his process).
+  (b) Oni prompt: drafts go through `contacts_search` + `compose_whatsapp`; never `backstage` to type a draft; `backstage_look` before any retry
+  of a failed run; keep each task one concrete step. (c) Failure hints for stalled / step_limit / low_confidence now say the run may have acted
+  before it stopped: look first. Tests added (253 backend pass).
+34.5 NOT DONE / NOT VERIFIED: no live run (a real run would type into a real chat; not approved). The fix is proven on the exact goal text offline, not
+  by a live WhatsApp run. Stage still has no "this task sent something" field in its result, so a failed run can still hide an action; the hint is
+  the mitigation. Slowness (~25-40 s per run) was not touched.

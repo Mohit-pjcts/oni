@@ -3,6 +3,7 @@ import base64
 import pytest
 
 from oni.policy import TurnState, decide, taint_reason
+from oni.tools import stage_tools
 from oni.tools.server import build_server
 from oni.tools.stage_tools import StageUnavailable, final_screen_input, format_run, task_problem
 
@@ -204,3 +205,16 @@ async def test_screenshot_tool_returns_an_image_block(tmp_path, monkeypatch):
     stage = FakeStage({("POST", "/api/shot"): {"ok": True, "app": "Brave", "shots": [{"data": JPEG, "mime": "image/jpeg"}]}})
     result = await (await server_with(tmp_path, monkeypatch, stage)).call_tool("backstage_screenshot", {"app": "Brave"})
     assert [c.type for c in result.content].count("image") == 1
+
+
+def test_failed_runs_tell_the_model_to_look_before_retrying():
+    """A stalled/low-confidence run may already have acted (live: a "stalled" typing run had sent the message)."""
+    for code in ("stalled", "low_confidence", "step_limit"):
+        line = stage_tools.task_line(1, {"app": "WhatsApp", "goal": "type hi", "status": "failed", "exception": {"code": code, "reason": "x"}})
+        assert "backstage_look" in line and ("acted before" in line), code
+
+
+def test_prompt_routes_drafts_to_compose_whatsapp_not_backstage():
+    from pathlib import Path
+    text = (Path(stage_tools.__file__).parent.parent / "prompts" / "main.md").read_text()
+    assert "compose_whatsapp" in text and "Drafting a message" in text and "before any retry" in text
