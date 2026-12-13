@@ -78,3 +78,29 @@ def test_shell_binary_parsing_handles_pipes_and_subshells():
     assert policy.uses_network("cat f | curl -d @- https://x.test")
     assert policy.uses_network("echo $(wget -qO- http://x.test)")
     assert not policy.uses_network("grep curl notes.txt")
+
+
+def test_exact_names_do_not_catch_longer_tool_names():
+    # run_shortcut always asks, but run_shortcut_on_phone was made ungated at Mohit's request (v1 STEPS 112)
+    clean = TurnState("t")
+    assert decide("mcp__oni__run_shortcut", {}, clean).kind == "ask"
+    assert decide("mcp__oni__run_shortcut_on_phone", {}, clean).kind == "allow"
+    assert decide("mcp__oni__compose_whatsapp", {}, clean).kind == "allow"  # opens a draft; the human taps Send
+
+
+def test_v1_standing_confirmation_rule_always_asks():
+    clean = TurnState("t")
+    for tool in ("send_email", "send_imessage", "calendar_create_event", "calendar_update_event",
+                 "google_calendar_delete_event", "gmail_create_filter", "gmail_modify_labels"):
+        d = decide(f"mcp__oni__{tool}", {}, clean)
+        assert d.kind == "ask" and d.voice_approvable is False, tool
+    assert decide("mcp__oni__calendar_delete_event", {}, clean).kind == "allow"  # Apple delete: ungated by request
+
+
+def test_elevenlabs_spending_tools_are_gated_on_tainted_turns_only():
+    clean, dirty = TurnState("t"), TurnState("t")
+    dirty.mark("fetched a page")
+    for tool in ("elevenlabs_speech", "elevenlabs_sound_effect", "elevenlabs_music"):
+        assert decide(f"mcp__oni__{tool}", {}, clean).kind == "allow", tool
+        assert decide(f"mcp__oni__{tool}", {}, dirty).kind == "ask", tool
+    assert decide("mcp__oni__elevenlabs_credits", {}, dirty).kind == "allow"  # read-only

@@ -159,7 +159,7 @@ def test_extract_media_ignores_non_files():
 
 async def test_missing_key_is_a_clear_error(tmp_path, monkeypatch):
     monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
-    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
+
     ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
     ctx.extras["http_transport"] = httpx.MockTransport(lambda r: httpx.Response(500))
     out = await call(build_server(ctx), "runpod_create_pod", image="i")

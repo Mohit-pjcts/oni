@@ -186,3 +186,22 @@ answered, so those Automation grants work here. NOT exercised live: iMessage sen
 Shortcuts, create/update/delete calendar events. Known v2 difference: the approval card for
 `calendar_update_event` shows the event id and changed fields, not the read-back of the current event v1's gate
 showed; the model is told to list the event first.
+
+## 10. A6 wave 2: Gmail + Google Calendar (2026-12-14)
+
+10.1 `oni.tools.google_tools`: oni-tools is an MCP client of v1's two Node stdio servers (Gmail-MCP-Server,
+google-calendar-mcp; paths and tokens already on this Mac, only the three PATH variables go in `.env`) and
+re-exposes a curated surface. Allowlist = the enforcement point: `delete_email`, `batch_*`, `report_phishing`,
+`send_draft`, `manage-accounts`, raw `create-event` etc. are never registered (test asserts it). 9 Gmail reads,
+`send_email`, `gmail_modify_labels`, `gmail_create/delete_filter`, 6 Calendar reads, create/update/delete event.
+Carried from v1's interceptors: results capped at 10, downloads forced into scratch (and filename reduced to
+its basename), 30 s per-call timeout, per-call sessions. Writes always ask and are never voice-approvable.
+Email reads taint the turn (added get_thread, list_inbox_threads, get_inbox_with_threads, downloads).
+10.2 Test-isolation bug found: a test reached the LIVE Gmail server (`get_settings()` loads the real `.env` and
+the test patched the wrong `load_dotenv`). `conftest` now stubs `oni.config.load_dotenv` and clears every service
+variable for all tests. 135 pass.
+10.3 Live (`scripts/live_google.py`, read-only, no mail content read): the bridge and the Calendar server run
+(`get-current-time` returned correctly) but **both OAuth tokens are expired/revoked**: Gmail `invalid_grant`,
+Calendar "token invalid or expired". Needs Mohit's browser re-auth (`npm run auth` in
+`~/mcp-servers/google-calendar-mcp`; the Gmail server's own auth command). So the Gmail/Calendar tools are
+verified only against a fake bridge plus this live failure path, not against real data.

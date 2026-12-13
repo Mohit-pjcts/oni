@@ -30,6 +30,11 @@ UNTRUSTED_BUILTINS = {"WebFetch", "WebSearch"}
 UNTRUSTED_ONI_TOOLS = (
     "read_email",
     "search_email",
+    "get_thread",
+    "list_inbox_threads",
+    "get_inbox_with_threads",
+    "download_email",
+    "download_attachment",
     "read_imessages",
     "read_whatsapp",
     "fetch_web",
