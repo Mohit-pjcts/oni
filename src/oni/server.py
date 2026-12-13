@@ -6,6 +6,7 @@ Session-centric: Threads own the transcript; a Turn runs detached on a Thread an
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -24,13 +25,20 @@ from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
+from oni.facts import FactQueue
 from oni.local_only import require_local_client
+from oni.scheduler import daily
 from oni.media import MediaLibrary
+from oni.memory_review import MemoryReviewer
 from oni.threads import ThreadStore
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
+from oni.vault import Vault
+from oni.vault.embed import NullEmbedder
 
 log = logging.getLogger(__name__)
+
+DAILY_REVIEW_HOUR = 0  # 00:xx HKT
 
 
 class NewThread(BaseModel):
@@ -80,6 +88,7 @@ def create_app(
     approvals: ApprovalBroker | None = None,
     usage: UsageTracker | None = None,
     settings: Settings | None = None,
+    schedule_jobs: bool = True,
 ) -> FastAPI:
     settings = settings or get_settings()
     threads = threads or ThreadStore()
@@ -92,10 +101,16 @@ def create_app(
     turns = TurnManager(engine)
     media = MediaLibrary(settings.media_dir)
     board = Board()
+    facts = FactQueue()
+    reviewer = MemoryReviewer(threads, facts, usage)
+    vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        jobs = [asyncio.create_task(daily(DAILY_REVIEW_HOUR, "memory review", reviewer.run))] if schedule_jobs else []
         yield
+        for job in jobs:
+            job.cancel()
         for tid in turns.active():
             await turns.stop(tid)
 
@@ -108,6 +123,7 @@ def create_app(
         allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
         allow_methods=["*"], allow_headers=["*"],
     )
+    app.state.facts, app.state.reviewer = facts, reviewer
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
     def thread_or_404(thread_id: str):
@@ -128,6 +144,28 @@ def create_app(
                       "status": snap.status, "resets_at": snap.resets_at},
             "defer_background": usage.should_defer_background(),
         }
+
+    # ---- memory review queue (candidates are only ever written to the Vault on a click) ----------
+    @app.get("/memory/pending")
+    async def memory_pending():
+        return [f.to_dict() for f in facts.pending()]
+
+    @app.post("/memory/pending/{fact_id}/approve")
+    async def memory_approve(fact_id: int):
+        try:
+            return {"message": facts.approve(fact_id, vault)}
+        except LookupError:
+            raise HTTPException(404, "no such pending fact") from None
+
+    @app.post("/memory/pending/{fact_id}/decline", status_code=204)
+    async def memory_decline(fact_id: int):
+        if not facts.decline(fact_id):
+            raise HTTPException(404, "no such pending fact")
+
+    @app.post("/memory/review/run-now")
+    async def memory_review_now():
+        r = await reviewer.run(force=True)
+        return {"deferred": r.deferred, "threads_scanned": r.threads_scanned, "proposed": r.proposed, "errors": r.errors}
 
     # ---- threads --------------------------------------------------------------------
     @app.get("/threads")

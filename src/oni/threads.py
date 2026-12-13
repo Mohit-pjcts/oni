@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS threads (
     project_id  TEXT,
     engine      TEXT NOT NULL DEFAULT 'claude',
     session_id  TEXT,
+    kind        TEXT NOT NULL DEFAULT 'chat',
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL
 );
@@ -46,6 +47,7 @@ class Thread:
     project_id: str | None
     engine: str
     session_id: str | None
+    kind: str
     created_at: float
     updated_at: float
 
@@ -66,13 +68,16 @@ class ThreadStore:
     def __init__(self, path: Path | None = None) -> None:
         self._conn = connect(path or get_settings().db_path("threads.sqlite"))
         self._conn.executescript(SCHEMA)
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(threads)").fetchall()}
+        if "kind" not in cols:  # databases created before background threads existed
+            self._conn.execute("ALTER TABLE threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
 
-    def create(self, title: str = "New thread", project_id: str | None = None) -> Thread:
+    def create(self, title: str = "New thread", project_id: str | None = None, kind: str = "chat") -> Thread:
         now = time.time()
         tid = uuid.uuid4().hex[:12]
         self._conn.execute(
-            "INSERT INTO threads(id, title, project_id, created_at, updated_at) VALUES (?,?,?,?,?)",
-            (tid, title, project_id, now, now),
+            "INSERT INTO threads(id, title, project_id, kind, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+            (tid, title, project_id, kind, now, now),
         )
         return self.get(tid)  # type: ignore[return-value]
 

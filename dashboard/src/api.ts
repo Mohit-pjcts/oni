@@ -21,6 +21,8 @@ export interface Health {
 }
 export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string }
 export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
+export interface PendingFact { id: number; content: string; thread_id: string | null; status: string; created_at: number }
+export interface ReviewReport { deferred: boolean; threads_scanned: number; proposed: string[]; errors: string[] }
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
 
 /** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
@@ -79,6 +81,10 @@ export class OniApi {
   patchTask = (ref: string, patch: Partial<Pick<Task, "title" | "description" | "priority" | "column">>) =>
     this.json<Task>(`/board/${ref}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
   deleteTask = (ref: string) => this.json<Task>(`/board/${ref}`, { method: "DELETE" });
+  pendingFacts = () => this.json<PendingFact[]>("/memory/pending");
+  approveFact = (id: number) => this.json<{ message: string }>(`/memory/pending/${id}/approve`, { method: "POST" });
+  declineFact = (id: number) => this.json<void>(`/memory/pending/${id}/decline`, { method: "POST" });
+  runMemoryReview = () => this.json<ReviewReport>("/memory/review/run-now", { method: "POST" });
   media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */

@@ -244,3 +244,21 @@ because a real one cannot be triggered on demand): 7/7: switch emitted, failed a
 user message recorded once, thread owned by codex. NOT verified: a genuine Claude limit; the Codex->Claude
 return on the next turn after a reset (replay path is unit-tested for Claude only through the existing
 no-session replay). 149 Python + 12 dashboard tests.
+
+## 13. Memory review queue (2026-12-14)
+
+13.1 `facts.py` (`FactQueue`, `facts.sqlite`): `pending_facts` + per-thread `review_cursor`. Decision: v1's
+separate facts table is dropped; an approved candidate is written into the Vault via `Vault.writeback`
+(dated, sourced, logged, Inbox when the target isn't Oni-authored), because v2 has one long-term memory
+and a second store would make recall ambiguous. Same fact is never re-proposed whatever its status.
+13.2 `memory_review.py`: v1's security properties carried over and tested: the extractor sees ONLY
+`role='user'` messages from `kind='chat'` threads (threads gained a `kind` column, migrated in place, so
+automation/brief prompts that Oni itself generated never feed memory), via a separate tool-less Haiku call,
+cap 3 per thread, cursor advances only on success, defers above 70% usage (`force` for run-now).
+13.3 `scheduler.daily` (HKT, 00:00; a deferred run retries hourly) wired into the app lifespan
+(`schedule_jobs=False` in tests). REST `/memory/pending`, approve, decline, `/memory/review/run-now`;
+dashboard Memory tab.
+13.4 Live: real Haiku on the subscription extracted two true facts from a messy transcript, ignored a
+question, and an injection-shaped line inside the user's text produced nothing; a pure-question input
+returned []. Residual (same as v1): a user-typed injection is, by construction, the user's words.
+Not yet run: the midnight scheduler for a real night, and the end-to-end run-now through the live backend.

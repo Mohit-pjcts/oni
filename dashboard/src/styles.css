@@ -73,3 +73,9 @@ nav { display: flex; gap: 4px; }
 .card-top, .card-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .prio { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 @media (max-width: 960px) { .columns { grid-template-columns: 1fr 1fr; } }
+
+/* memory review */
+.memory { padding: 16px; max-width: 760px; }
+.memory-bar { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.memory-bar p { margin: 0; color: var(--muted, #8a8a99); font-size: 0.9rem; }
+.facts { list-style: none; padding: 0; display: grid; gap: 10px; }
