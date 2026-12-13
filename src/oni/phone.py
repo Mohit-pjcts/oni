@@ -45,7 +45,7 @@ def action_for(tool_name: str, tool_input: dict[str, Any] | None) -> dict[str, A
 def strip_marker(text: str) -> str:
     """Hide the channel marker from stored text shown in History or fed to memory review."""
     prefix = PHONE_MARKER + "\n\n"
-    return text[len(prefix):] if text.startswith(prefix) else text
+    return text.removeprefix(prefix)
 
 
 @dataclass(frozen=True)

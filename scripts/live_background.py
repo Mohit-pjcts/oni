@@ -5,21 +5,27 @@ the real engine: (A) a pre-approved recipient sends with no approval, (B) anothe
 nobody there, is denied, (C) a read-only allowlisted job cannot send or use Bash, (D) a tainted turn
 (web read via the researcher does NOT taint; an email read does) is covered by the unit tests, not here.
 """
-import asyncio, os, shutil, sys, tempfile, threading
+import asyncio
+import os
+import shutil
+import sys
+import tempfile
+import threading
 from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp(prefix="oni-bg-"))
 os.environ.update(ONI_DATA_DIR=str(tmp / "data"), ONI_VAULT_DIR=str(tmp / "vault"), ONI_MEDIA_DIR=str(tmp / "media"), ONI_TOOLS_PORT="8795")
-import uvicorn  # noqa: E402
-from mcp.server.mcpserver import MCPServer  # noqa: E402
-from oni.approvals import ApprovalBroker  # noqa: E402
-from oni.automations import AutomationRunner, AutomationStore  # noqa: E402
-from oni.config import get_settings  # noqa: E402
-from oni.engine.claude import ClaudeEngine  # noqa: E402
-from oni.jobs import run_job  # noqa: E402
-from oni.threads import ThreadStore  # noqa: E402
-from oni.turns import TurnManager  # noqa: E402
-from oni.usage import UsageTracker  # noqa: E402
+import uvicorn
+from mcp.server.mcpserver import MCPServer
+
+from oni.approvals import ApprovalBroker
+from oni.automations import AutomationRunner, AutomationStore
+from oni.config import get_settings
+from oni.engine.claude import ClaudeEngine
+from oni.jobs import run_job
+from oni.threads import ThreadStore
+from oni.turns import TurnManager
+from oni.usage import UsageTracker
 
 sent: list[tuple[str, str]] = []
 fake = MCPServer("oni")

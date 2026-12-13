@@ -3,18 +3,23 @@
 Throwaway media dir + temp git repo; nothing real is touched. Run:
     .venv/bin/python scripts/live_codex.py
 """
-import asyncio, os, shutil, subprocess, sys, tempfile
+import asyncio
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp(prefix="oni-live-codex-"))
 os.environ.update(ONI_DATA_DIR=str(tmp / "data"), ONI_VAULT_DIR=str(tmp / "vault"), ONI_MEDIA_DIR=str(tmp / "media"))
 (tmp / "vault").mkdir()
 
-from oni.tools.context import ToolContext  # noqa: E402
-from oni.tools.server import build_server  # noqa: E402
-from oni.vault.embed import NullEmbedder  # noqa: E402
-from oni.config import get_settings  # noqa: E402
-from oni.vault import Vault  # noqa: E402
+from oni.config import get_settings
+from oni.tools.context import ToolContext
+from oni.tools.server import build_server
+from oni.vault import Vault
+from oni.vault.embed import NullEmbedder
 
 
 async def text(server, tool, **a):

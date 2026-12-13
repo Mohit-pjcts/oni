@@ -4,7 +4,10 @@ live checks. Never touches ~/.oni or the real Vault.
     .venv/bin/python scripts/dev_stack.py            # backend :8790, oni-tools :8791, Haiku
     cd dashboard && VITE_ONI_API=http://127.0.0.1:8790 npm run dev
 """
-import asyncio, os, shutil, tempfile
+import asyncio
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp(prefix="oni-dev-"))
@@ -13,11 +16,12 @@ os.environ.update(ONI_DATA_DIR=str(tmp / "data"), ONI_VAULT_DIR=str(tmp / "vault
 os.environ.pop("ANTHROPIC_API_KEY", None)
 os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
 
-import uvicorn  # noqa: E402
-from oni.config import get_settings  # noqa: E402
-from oni.server import create_app  # noqa: E402
-from oni.tools.context import ToolContext  # noqa: E402
-from oni.tools.server import build_server  # noqa: E402
+import uvicorn
+
+from oni.config import get_settings
+from oni.server import create_app
+from oni.tools.context import ToolContext
+from oni.tools.server import build_server
 
 
 async def main() -> None:

@@ -40,10 +40,10 @@ from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest
 from oni.events import Event
-from oni.tools.stage_tools import final_screen_input
 from oni.phone import action_for
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
 from oni.threads import ThreadStore
+from oni.tools.stage_tools import final_screen_input
 from oni.usage import UsageTracker, is_rate_limit_error
 
 log = logging.getLogger(__name__)

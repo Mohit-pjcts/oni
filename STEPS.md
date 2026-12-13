@@ -352,3 +352,22 @@ to the Mac's Tailscale IP (not 0.0.0.0). Approvals are click-only from the phone
 `/automations` and the brief settings stay loopback-only so they are not reachable from the phone.
 17.3 Verified: static serving + API-route precedence + 403 for remote clients (tests), same-origin build compiles.
 NOT verified: how it renders (the Chrome extension is still not connected) or on an iPhone.
+
+## 18. Closing wave: Tauri shell, tracing, recall eval, launcher check (2026-12-14)
+
+18.1 `dashboard/src-tauri`: a minimal Tauri 2 shell (not v1's 327-line lib) that starts `oni-tools` and
+`oni-server` only if their ports are free, opens a window on the dashboard the backend serves, and kills only the
+processes it started on exit. `cargo build --release` succeeds (first attempt failed: the copied capability named
+a plugin I had dropped). Not launched or bundled: running it would start servers against real state and I cannot
+see the window.
+18.2 `tracing.py`: optional Langfuse + OpenInference instrumentation, fully off without keys and never fatal. Only
+the off/missing-package paths are tested; no keys exist here, so it has never sent a span.
+18.3 `evals/vault_recall.py` (read-only): generated keyword queries + optional private `[query, expected]` file
+(`evals/private/`, gitignored; `null` expected = no-hit check). Real Vault, 40 generated queries: recall@1 0.925,
+@3 0.975, @5 1.0, wrong note at top 0.075, top hit has a heading 0.95. These are EASY queries (words lifted from
+the note); the hand-written paraphrase / exact-code / no-hit set the plan asks for still has to be written by Mohit.
+18.4 `oni launch` run for the first time: plain Claude Code with the Oni kit mounted the tool server, answered the
+Vault question with a cited path, and did not use the web itself. The deny hook was not exercised live (WebFetch
+was simply absent from that session's tools); it is unit-tested.
+18.5 Lint: safe autofixes applied; 25 style findings remain in ported code (subprocess `check=`, unused unpacked
+variables). 202 Python + 12 dashboard tests pass.

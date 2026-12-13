@@ -19,7 +19,7 @@ dashboard / iPhone / `oni chat` ──HTTP+SSE──► oni backend (FastAPI)
                                                │    hooks: taint gate · can_use_tool: approvals
                                                └─ approvals (pending gates → click)
 oni-tools MCP server (127.0.0.1, streamable HTTP) ◄── mounted by the engine and the `oni` launcher
-   vault · facts · codex · elevenlabs · runpod · media · notify_me
+   vault · board · gmail/calendar · mac · stage · phone · codex · elevenlabs · runpod · media · notify_me
 ```
 
 Why a standalone tool server: the same tools serve the dashboard, the plain-terminal
@@ -36,19 +36,29 @@ oni-server                    # backend API
 oni chat                      # terminal client
 oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
 cd dashboard && npm install && npm run dev    # web dashboard on :5173
+cd dashboard && npm run build:served          # the backend then serves it at :8765 (phone PWA over Tailscale)
 ```
 
 ## What works (and how it was checked)
 
 | Capability | State |
 |---|---|
-| Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`) |
-| Vault: hybrid search with cited paths, write-back, authorship rules | unit-tested; live search verified |
+| Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
+| Vault: hybrid search with cited paths, write-back, authorship rules | live-verified; recall on the real Vault: 0.925 @1, 1.0 @5 (40 generated queries, `python -m evals.vault_recall`) |
 | Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
-| Backend API + `oni chat` / `oni launch` | tested; chat path live-verified, `oni launch` flags checked against `claude --help` only |
-| Dashboard | client + reducer live-verified against the backend; page not yet viewed in a browser |
-| ElevenLabs, RunPod tools | mocked-HTTP tests only; no live provider calls yet |
-| Not built yet | life-admin (Gmail/Calendar), Mac/Stage, iPhone app, automations, proactive brief, Codex failover engine |
+| Codex failover engine (read-mostly fallback) | live-verified with a *simulated* Claude limit (`scripts/live_failover.py`); a real limit not yet hit |
+| Board (kanban), memory review queue (daily, approval into the Vault) | live-verified through the model / real Haiku extraction |
+| Automations (pre-approved sends to exact recipients) and the opt-in daily brief | live-verified permissions with a fake send tool (`scripts/live_background.py`); brief not run against real Gmail/Calendar |
+| Mac tools (Music, Reminders, Notes, Calendar, iMessage, Photos, Contacts, Shortcuts) | read-only calls live; sends/writes mocked |
+| Gmail + Google Calendar | fake-bridge tests; live OAuth tokens expired, needs re-auth |
+| Stage client (Backstage, Onstage, iPhone, forms) | live against the real Stage: status, look, one Calculator run; iPhone/forms/screenshots mocked |
+| Phone channel (`/phone/turn`, Shortcut actions, health sync) | live with real Claude on a throwaway stack |
+| Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
+| Terminal: `oni chat`, `oni launch` | both live-verified |
+| Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; Tauri app compiles but was not launched; pages never viewed (no browser extension) |
+| ElevenLabs, RunPod tools | mocked-HTTP tests only; no live provider calls |
+| Langfuse tracing | optional, off-path tested only; no keys here |
+| Not built | native iPhone app, material-change alerts, realtime voice agent, earbud voice, generative-UI (A2UI), History trace panel |
 
 ## Safety model in one paragraph
 

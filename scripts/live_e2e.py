@@ -31,12 +31,12 @@ os.environ.update(
 os.environ.pop("ANTHROPIC_API_KEY", None)
 os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
 
-from oni.client import OniClient  # noqa: E402
-from oni.config import get_settings  # noqa: E402
-from oni.server import create_app  # noqa: E402
-from oni.tools.context import ToolContext  # noqa: E402
-from oni.tools.server import build_server  # noqa: E402
-from oni.vault.embed import NullEmbedder  # noqa: E402
+from oni.client import OniClient
+from oni.config import get_settings
+from oni.server import create_app
+from oni.tools.context import ToolContext
+from oni.tools.server import build_server
+from oni.vault.embed import NullEmbedder
 
 
 def serve(app, port):

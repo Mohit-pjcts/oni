@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "build:served": "VITE_ONI_SAME_ORIGIN=1 vite build"
+    "build:served": "VITE_ONI_SAME_ORIGIN=1 vite build",
+    "tauri:build": "VITE_ONI_SAME_ORIGIN=1 vite build && cd src-tauri && cargo build --release"
   },
   "dependencies": {
     "react": "^19.1.0",

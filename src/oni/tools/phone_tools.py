@@ -3,9 +3,9 @@ a call into a ``phone_action`` event that the calling Shortcut executes locally 
 
 from __future__ import annotations
 
-from mcp.server.mcpserver import MCPServer
-
 from datetime import datetime
+
+from mcp.server.mcpserver import MCPServer
 
 from oni.phone import PhoneStore, age_text
 from oni.scheduler import HKT

@@ -30,12 +30,13 @@ from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
 from oni.facts import FactQueue
 from oni.local_only import require_local_client
+from oni.media import MediaLibrary
+from oni.memory_review import MemoryReviewer
 from oni.notify import Notifier
 from oni.phone import PHONE_MARKER, PhoneStore
 from oni.scheduler import daily, ticker
-from oni.media import MediaLibrary
-from oni.memory_review import MemoryReviewer
 from oni.threads import ThreadStore
+from oni.tracing import setup as setup_tracing
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
@@ -420,6 +421,7 @@ def create_app(
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
+    setup_tracing()
     uvicorn.run(create_app(settings=s), host=s.server_host, port=s.server_port, log_level="info")
 
 

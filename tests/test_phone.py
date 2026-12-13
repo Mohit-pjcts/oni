@@ -1,9 +1,8 @@
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from claude_agent_sdk import AssistantMessage, TextBlock, ToolResultBlock, ToolUseBlock, UserMessage
+from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
 
 from oni.events import Event
 from oni.phone import PHONE_MARKER, PhoneStore, action_for, age_text, strip_marker

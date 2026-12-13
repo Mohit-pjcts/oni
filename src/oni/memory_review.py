@@ -66,7 +66,7 @@ async def haiku_extractor(text: str, settings: Settings | None = None) -> list[s
 
 def parse_facts(raw: str) -> list[str]:
     """Pull the JSON array of strings out of the model's reply; anything malformed yields []."""
-    m = re.search(r"\[.*\]", raw, re.S)
+    m = re.search(r"\[.*\]", raw, re.DOTALL)
     if not m:
         return []
     try:
