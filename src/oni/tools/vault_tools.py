@@ -15,14 +15,18 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     vault = ctx.vault
 
     @server.tool()
-    def search_vault(query: str) -> str:
+    def search_vault(query: str, also: list[str] | None = None) -> str:
         """Search Mohit's Vault (his Markdown notes and Oni's long-term memory) with keyword and
         meaning together. Each result starts with the note's relative PATH and the heading the
-        passage sits under: cite that path when you rely on it. If the first search misses, retry
-        once with different words. Use before answering anything about Mohit, his people,
-        courses, projects, preferences or past decisions. Do not use for live data (weather,
-        prices, today's schedule)."""
-        return vault.format_hits(query, vault.search(query))
+        passage sits under: cite that path when you rely on it. Pass `query` as Mohit's own
+        question, and `also` as up to 3 alternative phrasings or the specific names, terms and
+        dates a matching note would use (people, project names, "MY.Alpha", "Annex B"); they are
+        searched together and merged, which finds notes that word things differently. If a search
+        misses, retry once with different words. Use before answering anything about Mohit, his
+        people, courses, projects, preferences or past decisions. Do not use for live data
+        (weather, prices, today's schedule)."""
+        queries = [query, *(also or [])]
+        return vault.format_hits(query, vault.search_many(queries))
 
     @server.tool()
     def read_vault_note(note: str, section: str = "", query: str = "") -> str:

@@ -18,6 +18,7 @@ import logging
 import math
 import re
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from oni.vault.embed import Embedder, NullEmbedder
+from oni.vault.rerank import NullReranker, Reranker
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +42,15 @@ _RRF_K = 60
 _BM25_WEIGHT, _DENSE_WEIGHT = 2.0, 1.0  # keyword-style queries dominate on a personal vault
 _MIN_DENSE_SIMILARITY = 0.45  # measured: 0.3 let weak dense hits outvote exact keywords (STEPS 21)
 _CANDIDATES = 20
+_FRESHNESS_S = 2.0
+_RERANK_N = 10  # candidates re-scored by the cross-encoder
+_RERANK_HYBRID_SHARE = 0.3  # final order = 70% cross-encoder rank + 30% hybrid rank (measured, STEPS 22)
+_LOW_CONFIDENCE_SCORE = -6.0  # best cross-encoder score below this => nothing in the Vault clearly answers the query
+_TITLE_WEIGHT = 0.0  # RRF weight of the note-title overlap ranking (0 = off)
+_LOG_PRIOR = 1.0  # score multiplier for dated-history notes (Daily Logs, Write-back Log, Inbox)
+_MIN_COVERAGE = 0.0  # a note needs this idf-weighted share of the query's words in its best passage ...
+_STRONG_DENSE = 1.1  # ... or a dense similarity at least this high, else it is dropped (1.1 = never rescues)
+_LOG_NOTES = ("Write-back Log.md", "Inbox.md")
 _SYNC_EMBED_LIMIT = 200
 
 _STOPWORDS = frozenset(
@@ -153,20 +164,24 @@ class _Snapshot:
     avg_length: float
     signature: tuple[Any, ...]
     matrix: np.ndarray | None = None
+    titles: Any = None  # lazily built: (note -> title tokens, token -> idf)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 class VaultIndex:
     """BM25 + dense hybrid index over one vault directory."""
 
-    def __init__(self, root: Path, cache_path: Path | None = None, embedder: Embedder | None = None):
+    def __init__(self, root: Path, cache_path: Path | None = None, embedder: Embedder | None = None,
+                 reranker: Reranker | None = None):
         self.root = root
         self.cache_path = cache_path
         self.embedder: Embedder = embedder or NullEmbedder()
+        self.reranker: Reranker = reranker or NullReranker()
         self._state: _Snapshot | None = None
         self._lock = threading.RLock()
         self._emb_cache: dict[str, np.ndarray] | None = None
         self._warm_thread: threading.Thread | None = None
+        self._checked_at = 0.0
 
     # ---------------------------------------------------------------- snapshot
 
@@ -212,8 +227,20 @@ class VaultIndex:
         avg = float(lengths.mean()) if len(chunks) else 1.0
         return _Snapshot(chunks, bodies, by_note, postings, lengths, avg or 1.0, signature)
 
+    def invalidate(self) -> None:
+        """Force the next snapshot() to re-check the disk (called after Oni's own writes)."""
+        self._checked_at = 0.0
+
     def snapshot(self) -> _Snapshot:
-        """Current index, rebuilt only when a note was added, edited, renamed or removed."""
+        """Current index, rebuilt only when a note was added, edited, renamed or removed.
+
+        The disk is re-checked at most every ``_FRESHNESS_S`` seconds (walking and stat-ing hundreds of
+        files per query was ~40% of search time); Oni's own writes invalidate it immediately, and edits made
+        elsewhere (Obsidian, git) show up within that window."""
+        now = time.monotonic()
+        if self._state is not None and now - self._checked_at < _FRESHNESS_S:
+            return self._state
+        self._checked_at = now
         paths = self._notes()
         signature = self._signature(paths)
         with self._lock:
@@ -295,6 +322,9 @@ class VaultIndex:
 
     def warm_in_background(self) -> None:
         """Embed missing chunks off the request path (call once at startup)."""
+        for model in (self.reranker, self.embedder):
+            if hasattr(model, "load"):
+                threading.Thread(target=model.load, name="vault-model-load", daemon=True).start()
         if isinstance(self.embedder, NullEmbedder):
             return
         with self._lock:
@@ -323,7 +353,8 @@ class VaultIndex:
         if matrix is None:
             return None
         try:
-            return matrix @ self.embedder.encode([query])[0]
+            encode_query = getattr(self.embedder, "encode_query", self.embedder.encode)
+            return matrix @ encode_query([query])[0]
         except Exception:
             log.exception("vault query embedding failed")
             return None
@@ -341,26 +372,93 @@ class VaultIndex:
                 break
         return list(best.items())
 
+    @staticmethod
+    def _is_log(rel: str) -> bool:
+        return rel in _LOG_NOTES or rel.split("/", 1)[0] == "Daily Logs"
+
+    def _title_ranking(self, snap: _Snapshot, query: str) -> list[tuple[str, int]]:
+        """Notes whose TITLE words appear in the query, best covered title first (idf-weighted)."""
+        qt = set(tokenize(query))
+        if not qt:
+            return []
+        if snap.titles is None:
+            toks = {rel: set(tokenize(snap.chunks[ids[0]].title)) for rel, ids in snap.by_note.items() if ids}
+            df = Counter(t for ts in toks.values() for t in ts)
+            snap.titles = (toks, {t: math.log(1 + len(toks) / c) for t, c in df.items()})
+        toks, idf = snap.titles
+        scored = []
+        for rel, ts in toks.items():
+            hit = qt & ts
+            if hit:
+                scored.append((sum(idf[t] for t in hit) / sum(idf[t] for t in ts), rel))
+        scored.sort(reverse=True)
+        return [(rel, snap.by_note[rel][0]) for _, rel in scored[:_CANDIDATES]]
+
+    def _coverage(self, snap: _Snapshot, qt: set[str], chunk_i: int) -> float:
+        """idf-weighted share of the query's distinct words present in one chunk (absent words count in full)."""
+        n = len(snap.chunks)
+        total = got = 0.0
+        for t in qt:
+            posting = snap.postings.get(t)
+            df = 0 if posting is None else len(posting[0])
+            w = math.log(1 + (n - df + 0.5) / (df + 0.5))
+            total += w
+            if posting is not None and chunk_i in set(posting[0].tolist()):
+                got += w
+        return got / total if total else 0.0
+
     def search(self, query: str, *, top_k: int = 8) -> list[tuple[Chunk, float]]:
-        """Notes best matching ``query``, each with its best chunk (BM25 + dense via RRF).
+        """Notes best matching ``query`` (see ``search_scored``, which also says how confident the match is)."""
+        return self.search_scored(query, top_k=top_k)[0]
+
+    def search_scored(self, query: str, *, top_k: int = 8) -> tuple[list[tuple[Chunk, float]], bool]:
+        """Like ``search`` but returns ``(results, confident)``. ``confident`` is False when a reranker ran and
+        even its best passage scored as irrelevant: the results are then only the nearest notes. Never empties
+        the list: dropping them cost real answers in measurement (STEPS 22), so the caller flags instead.
+
+        Notes best matching ``query``, each with its best chunk (BM25 + dense via RRF).
 
         Dense candidates must clear a similarity floor and BM25 candidates must share a query
         term, so an unrelated query returns nothing instead of the least-bad notes."""
         snap = self.snapshot()
         if not snap.chunks or not query.strip():
-            return []
+            return [], True
         lists = [(_BM25_WEIGHT, self._note_ranking(snap, self.bm25(snap, query), 0.0, _CANDIDATES))]
         dense = self.dense(snap, query)
         if dense is not None:
             lists.append((_DENSE_WEIGHT, self._note_ranking(snap, dense, _MIN_DENSE_SIMILARITY, _CANDIDATES)))
+        if _TITLE_WEIGHT:
+            lists.append((_TITLE_WEIGHT, self._title_ranking(snap, query)))
         fused: dict[str, float] = {}
         best_chunk: dict[str, int] = {}
         for weight, ranking in lists:
             for rank, (rel, chunk_i) in enumerate(ranking, 1):
                 fused[rel] = fused.get(rel, 0.0) + weight / (_RRF_K + rank)
                 best_chunk.setdefault(rel, chunk_i)  # BM25's pick wins when both found the note
-        ordered = sorted(fused, key=lambda r: -fused[r])[:top_k]
-        return [(snap.chunks[best_chunk[r]], fused[r]) for r in ordered]
+        if _LOG_PRIOR != 1.0:
+            fused = {r: v * (_LOG_PRIOR if self._is_log(r) else 1.0) for r, v in fused.items()}
+        ordered = sorted(fused, key=lambda r: -fused[r])
+        if _MIN_COVERAGE > 0:
+            qt = set(tokenize(query))
+            ordered = [r for r in ordered
+                       if self._coverage(snap, qt, best_chunk[r]) >= _MIN_COVERAGE
+                       or (dense is not None and float(dense[best_chunk[r]]) >= _STRONG_DENSE)]
+        confident = True
+        if not isinstance(self.reranker, NullReranker) and ordered:
+            head, confident = self._rerank(query, snap, ordered[:_RERANK_N], best_chunk)
+            ordered = head + ordered[_RERANK_N:]
+        return [(snap.chunks[best_chunk[r]], fused[r]) for r in ordered[:top_k]], confident
+
+    def _rerank(self, query: str, snap: _Snapshot, notes: list[str], best_chunk: dict[str, int]) -> tuple[list[str], bool]:
+        """Re-order the candidate notes with the cross-encoder; also whether the best one scored as relevant."""
+        try:
+            scores = self.reranker.score(query, [snap.chunks[best_chunk[r]].text for r in notes])
+        except Exception:
+            log.exception("vault rerank failed; keeping the hybrid order")
+            return notes, True
+        ce_rank = np.argsort(np.argsort(-scores))
+        blend = _RERANK_HYBRID_SHARE * np.arange(len(notes)) + (1 - _RERANK_HYBRID_SHARE) * ce_rank
+        return [notes[i] for i in np.argsort(blend, kind="stable")], float(scores.max()) >= _LOW_CONFIDENCE_SCORE
 
     def read_relevant(self, relpath: str, query: str, *, top_chunks: int = 3, neighbours: int = 1) -> str | None:
         """The ``top_chunks`` chunks of one note best matching ``query``, widened by neighbours and

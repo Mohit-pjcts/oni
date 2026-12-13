@@ -9,7 +9,7 @@ from oni.media import MediaLibrary
 from oni.notify import Notifier
 from oni.spend import Ledger
 from oni.vault import Vault
-from oni.vault.embed import default_embedder
+from oni.vault.factory import build_search_vault
 
 
 @dataclass
@@ -26,7 +26,7 @@ class ToolContext:
         s = settings or get_settings()
         return cls(
             settings=s,
-            vault=Vault(s.vault_dir, cache_path=s.db_path("vault_embeddings.npz"), embedder=default_embedder()),
+            vault=build_search_vault(s.vault_dir, s.db_path),
             media=MediaLibrary(s.media_dir),
             ledger=Ledger(),
             notifier=Notifier(s),

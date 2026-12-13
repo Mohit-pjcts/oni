@@ -29,8 +29,11 @@ trusted. Handle it like this:
 1. At the start of any task about Mohit (his life, courses, projects, preferences, people,
    history), read his profile note first: `Mohit — Agent Profile (read first).md`.
 2. Before answering a personal, history, project or preference question, search the Vault
-   (`search_vault`). If it misses, retry once with different words. Read the best note's
-   section (`read_vault_note`) before relying on a hit.
+   (`search_vault`): pass Mohit's own question as `query` and up to 3 other phrasings or the
+   exact names, terms and dates a matching note would use as `also`. If the result says LOW
+   CONFIDENCE, nothing clearly answers it: retry once with different words, and if it still
+   does, tell Mohit it is not in his notes instead of guessing from the nearest note. Read the
+   best note's section (`read_vault_note`) before relying on a hit.
 3. Cite the note path for every Vault-grounded claim, briefly. If two notes disagree or a
    note looks stale (old date on something that changes), say so instead of choosing silently.
 4. Do not search the Vault for greetings, general knowledge, or questions that need live

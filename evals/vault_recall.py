@@ -25,7 +25,7 @@ from pathlib import Path
 
 from oni.config import get_settings
 from oni.vault import Vault
-from oni.vault.embed import default_embedder
+from oni.vault.factory import build_search_vault
 
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9'-]+")
 _STOP = {"the", "and", "that", "with", "this", "from", "have", "will", "were", "been", "their", "which", "about", "would", "there"}
@@ -75,7 +75,7 @@ def evaluate(vault: Vault, pairs: list[tuple[str, str | None]]) -> dict:
         "wrong_note_at_top": round(wrong_top / total, 3),
         "top_hit_has_heading": round(headings / total, 3),
         "no_hit_questions": len(negatives),
-        "no_hit_false_positive_rate": round(sum(1 for _, h in negatives if h) / (len(negatives) or 1), 3),
+        "no_hit_false_positive_rate": round(sum(1 for _, h in negatives if any(getattr(x, "confident", True) for x in h)) / (len(negatives) or 1), 3),
     }
 
 
@@ -92,10 +92,10 @@ def main(argv: list[str] | None = None) -> int:
     if not root.exists():
         print(f"no vault at {root}; nothing to measure")
         return 0
-    vault = Vault(root, cache_path=s.db_path("vault_embeddings.npz"), embedder=default_embedder())
+    vault = build_search_vault(root, s.db_path)
     vault.index.warm_sync()  # without this a cold cache silently measures BM25 only
     from oni.vault.embed import NullEmbedder
-    mode = "BM25 only (install .[semantic])" if isinstance(vault.index.embedder, NullEmbedder) else "semantic + BM25"
+    mode = "BM25 only (install .[semantic])" if isinstance(vault.index.embedder, NullEmbedder) else f"semantic ({vault.index.embedder.slug}) + BM25" + (" + rerank" if hasattr(vault.index.reranker, "load") else "")
     print(f"retrieval: {mode}")
     pairs: list[tuple[str, str | None]] = [] if args.only_queries else list(generated_queries(vault, args.limit))
     if args.queries:
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.show_misses:
         for q, e in pairs:
             top = [h.path for h in vault.search(q)][:3]
-            if (e and not any(_matches(e, p) for p in top[:1])) or (not e and top):
+            if (e and not any(_matches(e, p) for p in top[:1])) or (not e and any(getattr(h, "confident", True) for h in vault.search(q))):
                 print(f"\n{'MISS' if e else 'NO-HIT RETURNED RESULTS'}: {q}\n  expected: {e}\n  got: {top}")
     return 0
 

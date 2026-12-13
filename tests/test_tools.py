@@ -91,3 +91,13 @@ async def test_tool_server_vault_roundtrip_through_mcp(tmp_path, monkeypatch):
     assert "Already recorded" in await call(server, "vault_writeback", fact="likes oat milk", source="chat")
     assert await call(server, "notify_me", message="done") == "Notified Mohit."
     assert await call(server, "list_media") == "The Media Library is empty."
+
+
+async def test_search_vault_accepts_alternative_phrasings_and_flags_nothing_found(tmp_path, monkeypatch):
+    ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
+    ctx.vault.create("Offer", "I accepted the MY.Alpha internship; it pays 12,800 a month.")
+    server = build_server(ctx)
+    assert "Offer.md" not in await call(server, "search_vault", query="which job did I say yes to")
+    out = await call(server, "search_vault", query="which job did I say yes to", also=["MY.Alpha internship"])
+    assert "Offer.md" in out
+    assert "No notes found" in await call(server, "search_vault", query="zzzxqj nonsense")

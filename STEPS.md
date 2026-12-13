@@ -418,3 +418,38 @@ fixed two real phone bugs: the thread picker never showed (its base `display:non
 zero threads the only picker option was already selected so New thread could not be chosen; the empty state now has a
 button. Only the empty chat view at 1400px and 390px was looked at.
 21.5 Messages Automation is already granted (real query returned services) and ONI_NOTIFY_HANDLE is set. No message sent.
+
+## 22. Vault search rebuilt: faster, reranked, honest about "not found" (2026-12-14)
+
+Research (web, Dec 2026): small local retrievers (bge, e5, gte, Qwen3-Embedding, EmbeddingGemma) and cross-encoder
+rerankers are the current practical stack; Anthropic's "contextual retrieval" reports 35-49% fewer failed retrievals
+(67% with reranking) from prepending context to chunks. Vendor benchmarks do not transfer to a personal Vault, so
+everything below was measured on THIS Vault with two question sets I wrote from reading notes: a dev set (54 incl. 7
+no-answer) tuned on, and a held-out set (30) looked at only at the end. Both private, gitignored.
+
+22.1 Three tuning iterations on the old stack, all rejected or limited: (1) title-overlap signal: +2 dev questions,
+keyword recall 0.67 -> 0.43; (2) demote log notes (Daily Logs etc.): no dev gain; (3) hard word-coverage floor: no-answer
+false positives 1.00 -> 0.29 but paraphrase recall 0.66 -> 0.55. Word-overlap signals cannot separate "relevant" from
+"merely similar", which is why a cross-encoder was the next step.
+22.2 Embedders (hybrid, dev @1): MiniLM 0.66 (v1 default), bge-small 0.79, bge-base 0.72, e5-base 0.66, gte-base 0.68;
+Qwen3-Embedding-0.6B stopped (600M params, too slow for a speed goal). bge-small is best AND small; keyword-salad
+queries score lower with every model that is not MiniLM, which I weight less (no one asks questions that way).
+Rerankers (top-15 rescore): ms-marco-MiniLM-L6 0.72 @1 at ~75 ms, mxbai-rerank-xsmall 0.64, bge-reranker-base 0.62,
+bge-reranker-v2-m3 failed to load. The 22M ms-marco cross-encoder is the one that earns its time.
+22.3 Shipped: bge-small + BM25 hybrid, top-10 cross-encoder rerank blended 70/30 with the hybrid rank, models preloaded
+in the background at startup. `SentenceEmbedder` now encodes queries and documents separately (bge/e5 need that), cache
+file per model (`vault_embeddings-<model>.npz`), `ONI_VAULT_EMBEDDER=minilm` and `ONI_VAULT_RERANK=off` to opt out.
+22.4 A hard "drop everything if the reranker scores low" cutoff first looked right on dev but cost ~2 real answers on the
+held-out set (and my first version had a bug returning ranks 11+ instead of nothing). Replaced by a LOW CONFIDENCE flag:
+results are never dropped, the tool text tells Claude to say "not in your notes" instead of guessing.
+22.5 Speed: p50 74 ms -> 17 ms (stopped re-reading all 556 files per query for the exact-phrase check, 2 s disk-freshness
+window, Oni's own writes invalidate at once); with bge + rerank the full stack is p50 40 ms / p95 50 ms; first search after
+startup 3 s unless preloaded. `search_vault(query, also=[...])`: the model passes up to 3 alternative phrasings, merged by
+rank fusion (3 phrasings ~130 ms).
+22.6 RESULT (real Vault, 47 answerable + 7 no-answer dev; 26 + 4 held-out). Rank-1 / top-3 / top-5:
+  dev       0.66/0.92/0.92 -> 0.79/0.96/0.98 ; no-answer wrongly answered 100% -> 14%
+  held-out  0.73/0.81/0.92 -> 0.73/0.92/1.00 ; no-answer wrongly answered 100% -> 50% (2 of 4)
+  keyword-style (100 generated): @1 0.66, @5 0.92 (unchanged).
+Honest read: top-3/top-5 recall clearly better, rank-1 gain only shows on the set I tuned on, and no-answer detection is
+better but not solved. Not done: LLM-written chunk context (Anthropic's contextual retrieval; costs subscription
+calls per chunk), a fine-tuned reranker, query rewriting inside the engine. Live (scripts/live_e2e.py, real Claude): 9/9 pass and the model passes `also` phrasings unprompted.

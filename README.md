@@ -44,7 +44,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Capability | State |
 |---|---|
 | Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
-| Vault: hybrid search with cited paths, write-back, authorship rules | live-verified. Recall on the real Vault (`python -m evals.vault_recall`): hand-written paraphrase questions 0.65 @1 / 0.87 @5 (a 25-question private set), keyword-style generated queries ~0.6 @1 / 0.9 @5. Weak spots: paraphrases can rank a related note or a Daily Log first, and a question with no answer still returns its nearest notes. Needs `.[semantic]` for the dense half |
+| Vault: hybrid search (bge-small + BM25 + cross-encoder rerank, all local), cited paths, write-back, authorship rules | live-verified. ~40 ms per search. On the real Vault (my own questions, `python -m evals.vault_recall`): right note first 0.79 of the time and in the top 3 0.96 on the dev set; on a held-out set 0.73 first / 0.92 top-3 / 1.00 top-5. Flags LOW CONFIDENCE when nothing clearly answers (catches 86% of unanswerable dev questions, 50% held-out). Needs `.[semantic]` |
 | Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
 | Codex failover engine (read-mostly fallback) | live-verified with a *simulated* Claude limit (`scripts/live_failover.py`); a real limit not yet hit |
 | Board (kanban), memory review queue (daily, approval into the Vault) | live-verified through the model / real Haiku extraction |

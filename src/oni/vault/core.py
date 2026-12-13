@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -33,6 +33,7 @@ from oni.vault.index import (
     read_section,
     strip_frontmatter,
 )
+from oni.vault.rerank import Reranker
 
 TRASH_DIR_NAME = "_trash"
 INBOX_TITLE = "Inbox"
@@ -59,6 +60,7 @@ class Hit:
     heading: str
     snippet: str
     exact: bool  # the query appeared verbatim in the note
+    confident: bool = True  # False: the reranker found nothing that clearly answers the query
 
     def line(self) -> str:
         where = f"{self.path} › {self.heading}" if self.heading else self.path
@@ -146,12 +148,27 @@ def _append_under_updates(content: str, line: str) -> str:
     return content.rstrip("\n") + "\n\n## Updates\n\n" + line + "\n"
 
 
+def _mutates(fn):
+    """Mark a Vault method that writes notes: the search index re-checks the disk right after it."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(self, *a, **kw):
+        try:
+            return fn(self, *a, **kw)
+        finally:
+            self.index.invalidate()
+
+    return wrapper
+
+
 class Vault:
     """A note vault rooted at a directory."""
 
-    def __init__(self, root: Path, cache_path: Path | None = None, embedder: Embedder | None = None):
+    def __init__(self, root: Path, cache_path: Path | None = None, embedder: Embedder | None = None,
+                 reranker: Reranker | None = None):
         self.root = root
-        self.index = VaultIndex(root, cache_path=cache_path, embedder=embedder)
+        self.index = VaultIndex(root, cache_path=cache_path, embedder=embedder, reranker=reranker)
 
     # ------------------------------------------------------------------ lookup
 
@@ -195,13 +212,11 @@ class Vault:
             return []
         needle = query.lower()
         exact: dict[str, Hit] = {}
-        for path in self.iter_notes():
-            try:
-                content = path.read_text()
-            except (OSError, UnicodeDecodeError):
-                continue
-            body = strip_frontmatter(content)
-            title_hit = needle in path.stem.lower()
+        snap = self.index.snapshot()
+        for rel, body in snap.bodies.items():
+            ids = snap.by_note.get(rel)
+            title = snap.chunks[ids[0]].title if ids else Path(rel).stem
+            title_hit = needle in title.lower()
             idx = body.lower().find(needle)
             if not title_hit and idx == -1:
                 continue
@@ -211,9 +226,9 @@ class Vault:
                 heading = heads[-1][2] if heads else ""
                 a, b = max(0, idx - SNIPPET_RADIUS), min(len(body), idx + len(query) + SNIPPET_RADIUS)
                 snippet = " ".join(body[a:b].split())
-            exact[self.rel(path)] = Hit(self.rel(path), path.stem, heading, snippet, True)
+            exact[rel] = Hit(rel, title, heading, snippet, True)
 
-        hybrid = self.index.search(query, top_k=limit)
+        hybrid, confident = self.index.search_scored(query, top_k=limit)
         out: list[Hit] = []
         seen: set[str] = set()
         for chunk, _score in hybrid:
@@ -221,13 +236,35 @@ class Vault:
             if chunk.relpath in exact:
                 out.append(exact[chunk.relpath])
             else:
-                out.append(Hit(chunk.relpath, chunk.title, chunk.heading, chunk.snippet[:240], False))
+                out.append(Hit(chunk.relpath, chunk.title, chunk.heading, chunk.snippet[:240], False, confident))
         out.extend(h for rel, h in exact.items() if rel not in seen)
         return out[:limit]
+
+    def search_many(self, queries: list[str], limit: int = MAX_RESULTS) -> list[Hit]:
+        """Several phrasings of one question, merged by reciprocal-rank fusion over notes.
+
+        A note ranked well by more than one phrasing rises; the first phrasing is the user's own words and
+        gets double weight. Each note keeps the best-ranked passage any phrasing found."""
+        queries = [q for q in dict.fromkeys(q.strip() for q in queries) if q][:4]
+        if len(queries) <= 1:
+            return self.search(queries[0], limit) if queries else []
+        score: dict[str, float] = {}
+        hit_for: dict[str, Hit] = {}
+        confident_for: dict[str, bool] = {}
+        for qi, q in enumerate(queries):
+            for rank, h in enumerate(self.search(q, limit), 1):
+                score[h.path] = score.get(h.path, 0.0) + (2.0 if qi == 0 else 1.0) / (60 + rank)
+                hit_for.setdefault(h.path, h)
+                confident_for[h.path] = confident_for.get(h.path, False) or h.confident
+        return [replace(hit_for[p], confident=confident_for[p]) for p in sorted(score, key=lambda p: -score[p])][:limit]
 
     def format_hits(self, query: str, hits: list[Hit]) -> str:
         if not hits:
             return f"No notes found matching '{query}'."
+        if not any(h.confident for h in hits):
+            return (f"LOW CONFIDENCE: nothing in the Vault clearly answers '{query}'. These are only the nearest notes; "
+                    "do not rely on them unless one plainly matches. If none does, tell Mohit it is not in his notes "
+                    "(or retry once with different words).\n" + "\n".join(h.line() for h in hits))
         return "Cite these paths when you use them.\n" + "\n".join(h.line() for h in hits)
 
     # -------------------------------------------------------------------- read
@@ -286,6 +323,7 @@ class Vault:
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
         return [t for _, t in scored[:MAX_RELATED]]
 
+    @_mutates
     def create(self, title: str, content: str) -> str:
         self.root.mkdir(parents=True, exist_ok=True)
         try:
@@ -303,6 +341,7 @@ class Vault:
             return f"Created '{clean}.md', linked to {len(related)} related note(s): {', '.join(related)}."
         return f"Created '{clean}.md' (no related notes found to link)."
 
+    @_mutates
     def update(self, note: str, content: str) -> str:
         path = self.resolve(note)
         if path is None:
@@ -319,6 +358,7 @@ class Vault:
         _atomic_write(path, full)
         return f"Updated '{self.rel(path)}' ({len(current)} -> {len(full)} bytes)."
 
+    @_mutates
     def delete(self, note: str) -> str:
         path = self.resolve(note)
         if path is None:
@@ -336,6 +376,7 @@ class Vault:
             return f"Error: could not move '{note}' to the trash: {exc}"
         return f"Deleted '{self.rel(path)}' (moved to _trash/; Mohit can restore it)."
 
+    @_mutates
     def move_to_trash(self, path: Path) -> Path:
         rel = path.relative_to(self.root)
         if in_reserved_dir(path, self.root):
@@ -359,6 +400,7 @@ class Vault:
         _atomic_write(new, _frontmatter_block(created=date.today().isoformat()) + f"# {title}\n\n{intro}\n")
         return new
 
+    @_mutates
     def writeback(self, fact: str, source: str, note: str = INBOX_TITLE, now: datetime | None = None) -> str:
         """Record a durable fact, dated and sourced, then log it (vault README rule 4).
 
