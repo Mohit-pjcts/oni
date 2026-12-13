@@ -29,10 +29,11 @@ def vault(tmp_path, reranker):
 
 
 def test_reranker_promotes_the_passage_that_actually_answers(tmp_path):
+    q = "internship postings deadlines tracker"  # 4 content words, so the reranker applies; keywords favour Search.md
     plain = vault(tmp_path, NullReranker())
-    assert plain.search("internship")[0].path == "Search.md"  # keyword density wins without a reranker
+    assert plain.search(q)[0].path == "Search.md"  # keyword density wins without a reranker
     ranked = vault(tmp_path, FakeReranker(["accepted", "12,800"]))
-    assert ranked.search("internship")[0].path == "Offer.md"
+    assert ranked.search(q)[0].path == "Offer.md"
 
 
 def test_low_scores_flag_low_confidence_but_never_drop_results(tmp_path):
@@ -47,8 +48,9 @@ def test_low_scores_flag_low_confidence_but_never_drop_results(tmp_path):
 
 
 def test_reranker_failure_keeps_the_hybrid_order(tmp_path):
-    good = vault(tmp_path, NullReranker()).search("internship")
-    bad = vault(tmp_path, FakeReranker([], boom=True)).search("internship")
+    q = "internship accepted monthly pay"
+    good = vault(tmp_path, NullReranker()).search(q)
+    bad = vault(tmp_path, FakeReranker([], boom=True)).search(q)
     assert [h.path for h in bad] == [h.path for h in good]
 
 
@@ -62,7 +64,7 @@ def test_rerank_only_touches_the_top_candidates_and_null_reranker_is_never_calle
     monkeypatch.setattr(ix, "_RERANK_N", 2)
     fake = FakeReranker(["internship"], base=-4.0)
     v = vault(tmp_path, fake)
-    v.search("internship")
+    v.search("internship accepted monthly pay")
     assert fake.calls == 1
 
 
@@ -87,3 +89,13 @@ def test_warm_in_background_preloads_models(tmp_path):
             break
         time.sleep(0.02)
     assert r.loaded_flag
+
+
+def test_short_keyword_queries_skip_the_cross_encoder_but_questions_use_it(tmp_path):
+    fake = FakeReranker(["accepted"], base=-3.0)
+    v = vault(tmp_path, fake)
+    v.search("internship")  # one content word: a lookup, not a question
+    v.search("COMP2119 Moodle")  # two
+    assert fake.calls == 0
+    v.search("which internship offer pay did I accept")
+    assert fake.calls == 1

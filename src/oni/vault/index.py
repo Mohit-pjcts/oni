@@ -44,6 +44,7 @@ _MIN_DENSE_SIMILARITY = 0.45  # measured: 0.3 let weak dense hits outvote exact 
 _CANDIDATES = 20
 _FRESHNESS_S = 2.0
 _RERANK_N = 10  # candidates re-scored by the cross-encoder
+_RERANK_MIN_TOKENS = 3  # shorter queries are keyword lookups, where the question-trained cross-encoder hurts (STEPS 23)
 _RERANK_HYBRID_SHARE = 0.3  # final order = 70% cross-encoder rank + 30% hybrid rank (measured, STEPS 22)
 _LOW_CONFIDENCE_SCORE = -6.0  # best cross-encoder score below this => nothing in the Vault clearly answers the query
 _TITLE_WEIGHT = 0.0  # RRF weight of the note-title overlap ranking (0 = off)
@@ -444,7 +445,8 @@ class VaultIndex:
                        if self._coverage(snap, qt, best_chunk[r]) >= _MIN_COVERAGE
                        or (dense is not None and float(dense[best_chunk[r]]) >= _STRONG_DENSE)]
         confident = True
-        if not isinstance(self.reranker, NullReranker) and ordered:
+        if (not isinstance(self.reranker, NullReranker) and ordered
+                and len(tokenize(query)) >= _RERANK_MIN_TOKENS):
             head, confident = self._rerank(query, snap, ordered[:_RERANK_N], best_chunk)
             ordered = head + ordered[_RERANK_N:]
         return [(snap.chunks[best_chunk[r]], fused[r]) for r in ordered[:top_k]], confident

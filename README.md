@@ -44,7 +44,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Capability | State |
 |---|---|
 | Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
-| Vault: hybrid search (bge-small + BM25 + cross-encoder rerank, all local), cited paths, write-back, authorship rules | live-verified. ~40 ms per search. On the real Vault (my own questions, `python -m evals.vault_recall`): right note first 0.79 of the time and in the top 3 0.96 on the dev set; on a held-out set 0.73 first / 0.92 top-3 / 1.00 top-5. Flags LOW CONFIDENCE when nothing clearly answers (catches 86% of unanswerable dev questions, 50% held-out). Needs `.[semantic]` |
+| Vault: hybrid search (bge-small + BM25, cross-encoder rerank for question-like queries; all local), cited paths, write-back, authorship rules | live-verified, ~40 ms per search. The right note is within the 10 results returned 98% of the time on 47 questions mined from real v1 usage, 98% on 47 and 100% on 26 self-written ones (`python -m evals.vault_recall`). Weaker: the right note is FIRST only 38% of the time on real keyword-style queries (79% on self-written questions). Flags LOW CONFIDENCE when nothing clearly answers. Needs `.[semantic]` |
 | Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
 | Codex failover engine (read-mostly fallback) | live-verified with a *simulated* Claude limit (`scripts/live_failover.py`); a real limit not yet hit |
 | Board (kanban), memory review queue (daily, approval into the Vault) | live-verified through the model / real Haiku extraction |

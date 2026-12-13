@@ -453,3 +453,32 @@ rank fusion (3 phrasings ~130 ms).
 Honest read: top-3/top-5 recall clearly better, rank-1 gain only shows on the set I tuned on, and no-answer detection is
 better but not solved. Not done: LLM-written chunk context (Anthropic's contextual retrieval; costs subscription
 calls per chunk), a fine-tuned reranker, query rewriting inside the engine. Live (scripts/live_e2e.py, real Claude): 9/9 pass and the model passes `also` phrasings unprompted.
+
+## 23. Tuning on real usage: the reranker was hurting keyword lookups (2026-12-14)
+
+23.1 Mined real usage from v1 (read-only; `evals/mine_v1_usage.py`): 1,453 of Mohit's v1 messages across 214 threads
+(almost all commands, very few Vault lookups: the Vault arrived late in v1), 134 recorded `search_vault` calls, and
+the Daily Logs, whose entries are asks that link to the canonical note. From these I built `evals/private/real_all.json`:
+47 questions with a labelled note = (a) the query Claude ran and the note it then READ, dropping vague one-word queries
+and ambiguous ones; (b) Daily-Log asks rewritten as questions, expected = the note the entry links to. Caveats: only
+47, labels are "the note Claude chose" not a human judgement, the log-derived ones are biased toward the log note, and
+I pooled them for tuning (two halves of ~20 were too noisy), so real-set numbers are somewhat optimistic.
+23.2 BASELINE ON REAL USAGE WAS MUCH WORSE than on my own questions: right note first 0.38-0.48 (mine: 0.79). My
+hand-written questions were easier than real ones. Diagnostic: the right note is in the hybrid top 10 for 46/47, but
+the cross-encoder pushed it DOWN for 14 and UP for 11 questions: net nothing, and it wrecked short keyword lookups
+("COMP2119", "MATH2014", "COMP2119 Moodle": rank 1-2 -> 5-9). ms-marco cross-encoders are trained on natural-language
+questions, not keyword lookups.
+23.3 Fix: rerank only queries with >= 3 content words (`_RERANK_MIN_TOKENS`). Real top-5 0.72 -> 0.77, held-out rank-1
+0.73 -> 0.77, nothing else worse.
+23.4 Tried and rejected on this evidence: fuzzy title/name lookup (no measurable gain, and it fuzzy-matched course codes
+to each other: removed), inbound-link prior (real rank-1 0.38 -> 0.49 but top-5 down and my sets degrade), log demotion,
+title boost, rerank pool size, blend share (all within noise or trading one set for another).
+23.5 RESULT, right note within the N results returned (`search_vault` returns 10, and Claude reads them all):
+  real (47)      @1 0.38  @3 0.68  @5 0.77  @10 0.98
+  my dev (47)    @1 0.79  @3 0.96  @5 0.98  @10 0.98
+  held-out (26)  @1 0.77  @3 0.96  @5 1.00  @10 1.00
+  latency on real queries: p50 37 ms, p95 42 ms.
+Honest read: ORDERING within the list is weak on real keyword-style queries (rank-1 0.38), but the note is in the list
+98% of the time, which is what matters for an agent that reads the results. A real rank-1 gain would need a bigger
+labelled set (the Vault's own wikilink graph or a month of v2 usage logged with Claude's chosen note), or a
+keyword-trained reranker. Not done.

@@ -50,12 +50,15 @@ def generated_queries(vault: Vault, limit: int | None, seed: int = 7) -> list[tu
     return out[:limit] if limit else out
 
 
-def _matches(expected: str, hit_path: str) -> bool:
+def _matches(expected: str | list[str], hit_path: str) -> bool:
+    """``expected`` is one note (path or title) or a list of acceptable notes."""
+    if isinstance(expected, list):
+        return any(_matches(e, hit_path) for e in expected)
     e = expected.removesuffix(".md").lower()
     return hit_path.removesuffix(".md").lower() == e or Path(hit_path).stem.lower() == Path(e).stem.lower()
 
 
-def evaluate(vault: Vault, pairs: list[tuple[str, str | None]]) -> dict:
+def evaluate(vault: Vault, pairs: list[tuple[str, str | list[str] | None]]) -> dict:
     ranked = [(q, e, vault.search(q)) for q, e in pairs]
     positives = [(q, e, h) for q, e, h in ranked if e]
     negatives = [(q, h) for q, e, h in ranked if not e]
