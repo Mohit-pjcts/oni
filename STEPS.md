@@ -64,3 +64,29 @@ session resume with transcript replay when the session is lost or the engine cha
 3.4 Tests run against a scripted fake SDK client that drives the real hook/permission
 callbacks: 34 passing. These prove the logic, not the live CLI; the live end-to-end run
 comes with the server (A2 later steps).
+
+## 4. A3 Vault + oni-tools (2026-12-14)
+
+4.1 Ported v1's Vault into `oni.vault` as a `Vault` class (root and embedder injected, no
+module globals, so it is testable on a throwaway vault). Kept: ADR 0001-0003 semantics
+(autonomous writes, no cap), `oni: true` authorship check on update/delete, `_trash/`,
+reserved-folder exclusion, related-note links. `sentence-transformers` is now an optional
+extra; without it search is BM25-only (graceful, as in v1).
+4.2 Plan stage B (citations): every hit carries relative path + heading + snippet. Results are
+ranked hybrid-first (a note found by both the verbatim phrase and BM25/dense comes first)
+instead of v1's exact-substring-first, and capped at 10 (v1 allowed 20 substring hits, which
+floods context on short queries). v1's older title+500-chars semantic pass is dropped:
+chunk-level hybrid covers it (v1 measured it at recall@5 0.10-0.30).
+4.3 Plan stage D (write-back): new `vault_writeback(fact, source, note)` follows the live vault
+README: dated, sourced bullet in the canonical note (Inbox is newest-at-top, other notes get a
+`## Updates` section) plus exactly one Write-back Log line in HKT. Skips duplicates. A target
+that is not Oni-authored (or missing) redirects to the Inbox, so it can never write into a note
+Mohit wrote. Checked against the real vault read-only: Inbox, README, profile and the Log all
+carry `oni: true`, so the authorship rule and the README convention agree.
+4.4 Bug found by the tests: `_insert_newest_first` dropped the Inbox's `- (empty ...)`
+placeholder from a copy but returned the original text. Fixed. A fake embedder that mapped all
+unrelated text to one vector hid/caused two false search failures; replaced with a hashed
+bag-of-words + synonym-group embedder.
+4.5 `oni.tools` MCP server (streamable HTTP, loopback-only): Vault tools, `notify_me`
+(recipient fixed in config, never an argument), `list_media`. `oni.media` Media Library with
+sidecar JSON. 56 tests.

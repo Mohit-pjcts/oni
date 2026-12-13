@@ -1,0 +1,396 @@
+"""Chunk-level hybrid retrieval over a Vault (ported from v1's ``vault_index.py``).
+
+Heading-aware chunks (every chunk keeps its note path and heading, so answers can cite the
+file), BM25 plus dense retrieval fused with Reciprocal Rank Fusion, best chunk as the unit
+returned. BM25 needs no model and is rebuilt when a stat-based signature of the vault changes;
+chunk embeddings are cached by content hash. With embeddings missing, search answers BM25-only
+and finishes embedding in a background thread. Both retrievers are local.
+
+Differences from v1: state lives on a :class:`VaultIndex` instance (no module globals), the
+root and embedder are injected, and v1's older title+500-chars semantic pass is dropped:
+chunk-level hybrid covers it (see STEPS.md).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import math
+import re
+import threading
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from oni.vault.embed import Embedder, NullEmbedder
+
+log = logging.getLogger(__name__)
+
+RESERVED_DIR_NAMES = ("_conflicts", "_trash")
+
+CHUNK_CHARS = 800
+CHUNK_OVERLAP = 100
+FULL_READ_CHARS = 20_000  # longer notes are cut on a plain read (with an outline)
+
+_BM25_K1, _BM25_B = 1.5, 0.75
+_RRF_K = 60
+_BM25_WEIGHT, _DENSE_WEIGHT = 2.0, 1.0  # keyword-style queries dominate on a personal vault
+_MIN_DENSE_SIMILARITY = 0.3
+_CANDIDATES = 20
+_SYNC_EMBED_LIMIT = 200
+
+_STOPWORDS = frozenset(
+    "the a an and or of to in on for with is are was were be been it this that as at by from your you i my me "
+    "we our they their he she his her not but if then so do does did have has had will would can could should "
+    "about into over than which who what when where how also just more most some any all one two there here "
+    "these those up out no yes".split()
+)
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-']+")
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+_SPLIT_HEADING = re.compile(r"^(?=#{1,3} )", re.MULTILINE)
+_FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+
+
+def tokenize(text: str) -> list[str]:
+    return [w for w in _TOKEN.findall(text.lower()) if w not in _STOPWORDS]
+
+
+def in_reserved_dir(path: Path, root: Path) -> bool:
+    """True if ``path`` is under ``_conflicts/`` or ``_trash/`` at the top of ``root``."""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    return bool(parts) and parts[0] in RESERVED_DIR_NAMES
+
+
+def strip_frontmatter(content: str) -> str:
+    return _FRONTMATTER.sub("", content, count=1)
+
+
+@dataclass(frozen=True)
+class Chunk:
+    title: str
+    relpath: str
+    heading: str  # level 1-3 heading the chunk sits under ("" before the first)
+    start: int  # offsets into the note body (front matter removed)
+    end: int
+    position: int
+    text: str  # what is indexed: title, heading, then the body slice
+
+    @property
+    def hash(self) -> str:
+        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()[:24]
+
+    @property
+    def snippet(self) -> str:
+        """The chunk body without the title/heading prefix, whitespace-collapsed."""
+        body = self.text[len(self.title) + 1 :]
+        if self.heading and body.startswith(self.heading):
+            body = body[len(self.heading) + 1 :]
+        return " ".join(body.split())
+
+
+def chunk_note(title: str, relpath: str, content: str) -> list[Chunk]:
+    """Heading-aware windows of CHUNK_CHARS with CHUNK_OVERLAP; always at least one chunk."""
+    body = strip_frontmatter(content)
+    cuts = sorted({0, *(m.start() for m in _SPLIT_HEADING.finditer(body))})
+    edges = [*cuts, len(body)]
+    chunks: list[Chunk] = []
+    step = CHUNK_CHARS - CHUNK_OVERLAP
+    for s, e in zip(edges, edges[1:], strict=False):
+        part = body[s:e]
+        first = part.lstrip().split("\n", 1)[0]
+        heading = first.lstrip("#").strip() if first.startswith("#") else ""
+        if not part.strip():
+            continue
+        for j in range(0, len(part), step):
+            seg = part[j : j + CHUNK_CHARS]
+            if len(seg.strip()) <= 40 and chunks and j:
+                continue
+            text = f"{title}\n{heading}\n{seg}" if heading else f"{title}\n{seg}"
+            chunks.append(Chunk(title, relpath, heading, s + j, s + j + len(seg), len(chunks), text))
+            if j + CHUNK_CHARS >= len(part):
+                break
+    if not chunks:
+        chunks.append(Chunk(title, relpath, "", 0, 0, 0, title))
+    return chunks
+
+
+def outline(body: str) -> list[tuple[int, int, str]]:
+    """(level, offset, heading) per markdown heading, ignoring lines inside code fences."""
+    fences = [m.start() for m in re.finditer(r"^```", body, re.MULTILINE)]
+    out = []
+    for m in _HEADING.finditer(body):
+        if sum(1 for f in fences if f < m.start()) % 2:
+            continue
+        out.append((len(m.group(1)), m.start(), m.group(2).strip()))
+    return out
+
+
+def read_section(body: str, section: str) -> str | None:
+    """Text under the heading matching ``section`` (exact, else substring), to the next heading
+    of the same or higher level. None if no heading matches."""
+    heads = outline(body)
+    want = section.strip().lower().lstrip("# ").strip()
+    pick = next((h for h in heads if h[2].lower() == want), None) or next(
+        (h for h in heads if want in h[2].lower()), None
+    )
+    if pick is None:
+        return None
+    level, start, _ = pick
+    end = next((off for lvl, off, _ in heads if off > start and lvl <= level), len(body))
+    return body[start:end].rstrip()
+
+
+@dataclass
+class _Snapshot:
+    chunks: list[Chunk]
+    bodies: dict[str, str]
+    by_note: dict[str, list[int]]
+    postings: dict[str, tuple[np.ndarray, np.ndarray]]
+    lengths: np.ndarray
+    avg_length: float
+    signature: tuple[Any, ...]
+    matrix: np.ndarray | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+class VaultIndex:
+    """BM25 + dense hybrid index over one vault directory."""
+
+    def __init__(self, root: Path, cache_path: Path | None = None, embedder: Embedder | None = None):
+        self.root = root
+        self.cache_path = cache_path
+        self.embedder: Embedder = embedder or NullEmbedder()
+        self._state: _Snapshot | None = None
+        self._lock = threading.RLock()
+        self._emb_cache: dict[str, np.ndarray] | None = None
+        self._warm_thread: threading.Thread | None = None
+
+    # ---------------------------------------------------------------- snapshot
+
+    def _notes(self) -> list[Path]:
+        if not self.root.exists():
+            return []
+        return sorted(p for p in self.root.rglob("*.md") if not in_reserved_dir(p, self.root))
+
+    def _signature(self, paths: list[Path]) -> tuple[Any, ...]:
+        sig = []
+        for p in paths:
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            sig.append((str(p.relative_to(self.root)), st.st_mtime_ns, st.st_size))
+        return tuple(sig)
+
+    def _build(self, paths: list[Path], signature: tuple[Any, ...]) -> _Snapshot:
+        chunks: list[Chunk] = []
+        bodies: dict[str, str] = {}
+        for p in paths:
+            try:
+                content = p.read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            rel = str(p.relative_to(self.root))
+            bodies[rel] = strip_frontmatter(content)
+            chunks.extend(chunk_note(p.stem, rel, content))
+        by_note: dict[str, list[int]] = {}
+        tf_by_term: dict[str, list[tuple[int, int]]] = {}
+        lengths = np.zeros(len(chunks), dtype=np.float32)
+        for i, c in enumerate(chunks):
+            by_note.setdefault(c.relpath, []).append(i)
+            counts = Counter(tokenize(c.text))
+            lengths[i] = sum(counts.values())
+            for term, n in counts.items():
+                tf_by_term.setdefault(term, []).append((i, n))
+        postings = {
+            term: (np.array([i for i, _ in rows], dtype=np.int32), np.array([n for _, n in rows], dtype=np.float32))
+            for term, rows in tf_by_term.items()
+        }
+        avg = float(lengths.mean()) if len(chunks) else 1.0
+        return _Snapshot(chunks, bodies, by_note, postings, lengths, avg or 1.0, signature)
+
+    def snapshot(self) -> _Snapshot:
+        """Current index, rebuilt only when a note was added, edited, renamed or removed."""
+        paths = self._notes()
+        signature = self._signature(paths)
+        with self._lock:
+            if self._state is None or self._state.signature != signature:
+                self._state = self._build(paths, signature)
+            return self._state
+
+    # -------------------------------------------------------------- embeddings
+
+    def _load_cache(self) -> dict[str, np.ndarray]:
+        if self._emb_cache is not None:
+            return self._emb_cache
+        cache: dict[str, np.ndarray] = {}
+        if self.cache_path and self.cache_path.is_file():
+            try:
+                data = np.load(self.cache_path, allow_pickle=False)
+                cache = {str(k): e for k, e in zip(data["keys"], data["embeddings"], strict=True)}
+            except Exception:  # noqa: BLE001 - a cache is an optimisation, never a dependency
+                cache = {}
+        self._emb_cache = cache
+        return cache
+
+    def _save_cache(self, live: set[str]) -> None:
+        if not self.cache_path:
+            return
+        cache = self._load_cache()
+        for stale in set(cache) - live:
+            del cache[stale]
+        try:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            keys = np.array(list(cache))
+            emb = np.array([cache[k] for k in keys], dtype=np.float32) if cache else np.zeros((0, 1), np.float32)
+            np.savez(self.cache_path, keys=keys, embeddings=emb)
+        except OSError:
+            pass
+
+    def _embed_missing(self, snap: _Snapshot) -> None:
+        with snap.lock:
+            cache = self._load_cache()
+            missing: dict[str, str] = {}
+            for c in snap.chunks:
+                if c.hash not in cache:
+                    missing.setdefault(c.hash, c.text)
+            if missing:
+                keys = list(missing)
+                vectors = self.embedder.encode([missing[k] for k in keys])
+                for k, v in zip(keys, vectors, strict=True):
+                    cache[k] = v
+                self._save_cache({c.hash for c in snap.chunks})
+            snap.matrix = np.stack([cache[c.hash] for c in snap.chunks]) if snap.chunks else None
+
+    def _dense_matrix(self, snap: _Snapshot) -> np.ndarray | None:
+        if isinstance(self.embedder, NullEmbedder):
+            return None
+        if snap.matrix is not None:
+            return snap.matrix
+        cache = self._load_cache()
+        n_missing = len({c.hash for c in snap.chunks if c.hash not in cache})
+        if n_missing == 0 or (n_missing <= _SYNC_EMBED_LIMIT and self.embedder.loaded):
+            try:
+                self._embed_missing(snap)
+            except Exception:  # noqa: BLE001 - dense is an enhancement; BM25 still answers
+                log.exception("vault chunk embedding failed")
+                return None
+            return snap.matrix
+        self.warm_in_background()
+        return None
+
+    def _warm(self) -> None:
+        try:
+            self._embed_missing(self.snapshot())
+        except Exception:  # noqa: BLE001
+            log.exception("vault index warm-up failed")
+
+    def warm_in_background(self) -> None:
+        """Embed missing chunks off the request path (call once at startup)."""
+        if isinstance(self.embedder, NullEmbedder):
+            return
+        with self._lock:
+            if self._warm_thread is not None and self._warm_thread.is_alive():
+                return
+            self._warm_thread = threading.Thread(target=self._warm, name="vault-index-warm", daemon=True)
+            self._warm_thread.start()
+
+    # --------------------------------------------------------------- retrieval
+
+    def bm25(self, snap: _Snapshot, query: str) -> np.ndarray:
+        n = len(snap.chunks)
+        scores = np.zeros(n, dtype=np.float32)
+        for term in set(tokenize(query)):
+            posting = snap.postings.get(term)
+            if posting is None:
+                continue
+            idx, tf = posting
+            idf = math.log(1 + (n - len(idx) + 0.5) / (len(idx) + 0.5))
+            norm = _BM25_K1 * (1 - _BM25_B + _BM25_B * snap.lengths[idx] / snap.avg_length)
+            scores[idx] += idf * tf * (_BM25_K1 + 1) / (tf + norm)
+        return scores
+
+    def dense(self, snap: _Snapshot, query: str) -> np.ndarray | None:
+        matrix = self._dense_matrix(snap)
+        if matrix is None:
+            return None
+        try:
+            return matrix @ self.embedder.encode([query])[0]
+        except Exception:  # noqa: BLE001
+            log.exception("vault query embedding failed")
+            return None
+
+    @staticmethod
+    def _note_ranking(snap: _Snapshot, scores: np.ndarray, floor: float, limit: int) -> list[tuple[str, int]]:
+        best: dict[str, int] = {}
+        for i in np.argsort(-scores)[: limit * 6]:
+            if scores[i] <= floor:
+                break
+            rel = snap.chunks[i].relpath
+            if rel not in best:
+                best[rel] = int(i)
+            if len(best) >= limit:
+                break
+        return list(best.items())
+
+    def search(self, query: str, *, top_k: int = 8) -> list[tuple[Chunk, float]]:
+        """Notes best matching ``query``, each with its best chunk (BM25 + dense via RRF).
+
+        Dense candidates must clear a similarity floor and BM25 candidates must share a query
+        term, so an unrelated query returns nothing instead of the least-bad notes."""
+        snap = self.snapshot()
+        if not snap.chunks or not query.strip():
+            return []
+        lists = [(_BM25_WEIGHT, self._note_ranking(snap, self.bm25(snap, query), 0.0, _CANDIDATES))]
+        dense = self.dense(snap, query)
+        if dense is not None:
+            lists.append((_DENSE_WEIGHT, self._note_ranking(snap, dense, _MIN_DENSE_SIMILARITY, _CANDIDATES)))
+        fused: dict[str, float] = {}
+        best_chunk: dict[str, int] = {}
+        for weight, ranking in lists:
+            for rank, (rel, chunk_i) in enumerate(ranking, 1):
+                fused[rel] = fused.get(rel, 0.0) + weight / (_RRF_K + rank)
+                best_chunk.setdefault(rel, chunk_i)  # BM25's pick wins when both found the note
+        ordered = sorted(fused, key=lambda r: -fused[r])[:top_k]
+        return [(snap.chunks[best_chunk[r]], fused[r]) for r in ordered]
+
+    def read_relevant(self, relpath: str, query: str, *, top_chunks: int = 3, neighbours: int = 1) -> str | None:
+        """The ``top_chunks`` chunks of one note best matching ``query``, widened by neighbours and
+        merged in position order. None if the note is not indexed."""
+        snap = self.snapshot()
+        ids = snap.by_note.get(relpath)
+        if not ids:
+            return None
+        bm = self.bm25(snap, query)[ids]
+        dense = self.dense(snap, query)
+        fused = np.zeros(len(ids))
+        for weight, scores, floor in (
+            (_BM25_WEIGHT, bm, 0.0),
+            (_DENSE_WEIGHT, None if dense is None else dense[ids], _MIN_DENSE_SIMILARITY),
+        ):
+            if scores is None:
+                continue
+            for rank, k in enumerate(np.argsort(-scores), 1):
+                if scores[k] > floor:
+                    fused[k] += weight / (_RRF_K + rank)
+        order = [int(k) for k in np.argsort(-fused) if fused[k] > 0][:top_chunks]
+        if not order:
+            return ""
+        keep: set[int] = set()
+        for k in order:
+            keep.update(range(max(0, k - neighbours), min(len(ids), k + neighbours + 1)))
+        body = snap.bodies[relpath]
+        spans: list[list[int]] = []
+        for k in sorted(keep):
+            c = snap.chunks[ids[k]]
+            if spans and c.start <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], c.end)
+            else:
+                spans.append([c.start, c.end])
+        return "\n\n[…]\n\n".join(body[s:e].strip() for s, e in spans)
