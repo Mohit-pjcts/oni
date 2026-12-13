@@ -88,7 +88,7 @@ def test_email_reads_taint_and_writes_always_ask():
     assert taint_reason("mcp__oni__google_calendar_events", {}) is None
     for tool in ("send_email", "gmail_modify_labels", "gmail_create_filter", "gmail_delete_filter",
                  "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event"):
-        d = decide(f"mcp__oni__{tool}", {}, TurnState("t"))
+        d = decide(f"mcp__oni__{tool}", {"to": ["a@b.c"], "subject": "s", "body": "b"}, TurnState("t"))
         assert d.kind == "ask" and not d.voice_approvable, tool
 
 

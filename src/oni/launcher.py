@@ -57,8 +57,8 @@ def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
         return _pre_output("deny", "The main agent has no web access. Delegate to the `researcher` subagent.")
     state = load_state(payload.get("session_id", "default"))
     decision = decide(tool, payload.get("tool_input"), state)
-    if decision.kind == "ask":
-        return _pre_output("ask", decision.reason)
+    if decision.kind in ("ask", "deny"):
+        return _pre_output(decision.kind, decision.reason)
     return _pre_output("allow")
 
 

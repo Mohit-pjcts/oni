@@ -31,7 +31,7 @@ class FailoverEngine:
         return s.limited and (s.resets_at is None or s.resets_at > time.time())
 
     async def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
-        if self._primary_blocked():
+        if self._primary_blocked() and not request.background:
             yield Event("engine_switch", {"from": self.primary.name, "to": self.fallback.name,
                                           "reason": "usage limit still active", "resets_at": self.usage.snapshot.resets_at})
             async for ev in self.fallback.run_turn(request):
@@ -47,6 +47,9 @@ class FailoverEngine:
                 continue  # the failed attempt's own result; the fallback produces the real one
             yield ev
         if held is None:
+            return
+        if request.background:  # unattended jobs wait for the limit to reset; the fallback is read-mostly
+            yield held
             return
 
         log.warning("primary engine hit its usage limit; failing over to %s", self.fallback.name)

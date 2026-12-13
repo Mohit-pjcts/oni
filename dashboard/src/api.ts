@@ -23,6 +23,11 @@ export interface Task { id: string; ref: string; column: string; priority: strin
 export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
 export interface PendingFact { id: number; content: string; thread_id: string | null; status: string; created_at: number }
 export interface ReviewReport { deferred: boolean; threads_scanned: number; proposed: string[]; errors: string[] }
+export interface PreApproval { tool: string; recipients: string[] }
+export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
+export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
+export interface BriefSettings { enabled: boolean; hour: number; quiet_start: number; quiet_end: number }
+export interface BriefEntry { id: number; created_at: number; text: string; delivered: number; note: string }
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
 
 /** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
@@ -85,6 +90,18 @@ export class OniApi {
   approveFact = (id: number) => this.json<{ message: string }>(`/memory/pending/${id}/approve`, { method: "POST" });
   declineFact = (id: number) => this.json<void>(`/memory/pending/${id}/decline`, { method: "POST" });
   runMemoryReview = () => this.json<ReviewReport>("/memory/review/run-now", { method: "POST" });
+  automations = () => this.json<Automation[]>("/automations");
+  addAutomation = (a: { name: string; goal: string; hour: number | null; pre_approved: PreApproval[] }) =>
+    this.json<Automation>("/automations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
+  setAutomationEnabled = (id: string, enabled: boolean) =>
+    this.json<Automation>(`/automations/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) });
+  runAutomation = (id: string) => this.json<{ status: string; text: string; error: string | null }>(`/automations/${id}/run`, { method: "POST" });
+  deleteAutomation = (id: string) => this.json<void>(`/automations/${id}`, { method: "DELETE" });
+  brief = () => this.json<{ settings: BriefSettings; history: BriefEntry[] }>("/brief");
+  patchBrief = (patch: Partial<BriefSettings>) =>
+    this.json<BriefSettings>("/brief", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+  runBrief = () => this.json<{ status: string; text: string; error: string | null }>("/brief/run-now", { method: "POST" });
+  deleteBriefEntry = (id: number) => this.json<void>(`/brief/history/${id}`, { method: "DELETE" });
   media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */

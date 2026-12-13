@@ -129,7 +129,7 @@ async def test_approval_roundtrip_over_http_unblocks_the_turn():
 
     async def script(options, client):
         outcome["call"] = asyncio.ensure_future(
-            options.can_use_tool("mcp__oni__send_email", {"to": "a@b.c"}, ToolPermissionContext(tool_use_id="t"))
+            options.can_use_tool("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, ToolPermissionContext(tool_use_id="t"))
         )
         yield AssistantMessage(content=[TextBlock(text="asking")], model="m")
         await outcome["call"]

@@ -19,7 +19,9 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from oni.approvals import ApprovalBroker
+from oni.automations import AutomationError, AutomationRunner, AutomationStore
 from oni.board import Board, BoardError
+from oni.brief import BriefService
 from oni.config import Settings, get_settings
 from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
@@ -27,7 +29,8 @@ from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
 from oni.facts import FactQueue
 from oni.local_only import require_local_client
-from oni.scheduler import daily
+from oni.notify import Notifier
+from oni.scheduler import daily, ticker
 from oni.media import MediaLibrary
 from oni.memory_review import MemoryReviewer
 from oni.threads import ThreadStore
@@ -70,6 +73,24 @@ class TaskPatch(BaseModel):
     column: str | None = None
 
 
+class NewAutomation(BaseModel):
+    name: str
+    goal: str
+    hour: int | None = None  # HKT; None = run only on demand
+    pre_approved: list[dict] = []  # [{"tool": "send_imessage", "recipients": ["+852..."]}]
+
+
+class AutomationPatch(BaseModel):
+    enabled: bool
+
+
+class BriefPatch(BaseModel):
+    enabled: bool | None = None
+    hour: int | None = None
+    quiet_start: int | None = None
+    quiet_end: int | None = None
+
+
 class ApprovalAnswer(BaseModel):
     approved: bool
 
@@ -103,11 +124,19 @@ def create_app(
     board = Board()
     facts = FactQueue()
     reviewer = MemoryReviewer(threads, facts, usage)
+    notifier = Notifier(settings)
+    automations = AutomationStore()
+    automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
+    brief = BriefService(threads, turns, usage, notifier)
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        jobs = [asyncio.create_task(daily(DAILY_REVIEW_HOUR, "memory review", reviewer.run))] if schedule_jobs else []
+        jobs = [
+            asyncio.create_task(daily(DAILY_REVIEW_HOUR, "memory review", reviewer.run)),
+            asyncio.create_task(ticker("automations", automation_runner.run_due)),
+            asyncio.create_task(ticker("brief", brief.run_if_due)),
+        ] if schedule_jobs else []
         yield
         for job in jobs:
             job.cancel()
@@ -123,7 +152,8 @@ def create_app(
         allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
         allow_methods=["*"], allow_headers=["*"],
     )
-    app.state.facts, app.state.reviewer = facts, reviewer
+    app.state.facts, app.state.reviewer, app.state.brief = facts, reviewer, brief
+    app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
     def thread_or_404(thread_id: str):
@@ -166,6 +196,71 @@ def create_app(
     async def memory_review_now():
         r = await reviewer.run(force=True)
         return {"deferred": r.deferred, "threads_scanned": r.threads_scanned, "proposed": r.proposed, "errors": r.errors}
+
+    # ---- automations: standing permissions, so loopback-only (a human at the Mac, never a model or the tailnet)
+    local = [Depends(require_local_client)]
+
+    @app.get("/automations", dependencies=local)
+    async def list_automations():
+        return [a.to_dict() for a in automations.list()]
+
+    @app.post("/automations", status_code=201, dependencies=local)
+    async def create_automation(body: NewAutomation):
+        try:
+            return automations.create(body.name, body.goal, body.hour, body.pre_approved).to_dict()
+        except AutomationError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.patch("/automations/{aid}", dependencies=local)
+    async def patch_automation(aid: str, body: AutomationPatch):
+        if not automations.set_enabled(aid, body.enabled):
+            raise HTTPException(404, "unknown automation")
+        return automations.get(aid).to_dict()  # type: ignore[union-attr]
+
+    @app.delete("/automations/{aid}", status_code=204, dependencies=local)
+    async def delete_automation(aid: str):
+        if not automations.delete(aid):
+            raise HTTPException(404, "unknown automation")
+
+    @app.get("/automations/{aid}/runs", dependencies=local)
+    async def automation_runs(aid: str):
+        if automations.get(aid) is None:
+            raise HTTPException(404, "unknown automation")
+        return automations.runs(aid)
+
+    @app.post("/automations/{aid}/run", dependencies=local)
+    async def run_automation(aid: str):
+        a = automations.get(aid)
+        if a is None:
+            raise HTTPException(404, "unknown automation")
+        r = await automation_runner.run(a, force=True)
+        return {"status": r.status, "text": r.text, "error": r.error, "thread_id": r.thread_id, "tool_calls": r.tool_calls}
+
+    # ---- proactive brief (opt-in) -----------------------------------------------------
+    @app.get("/brief")
+    async def brief_state():
+        return {"settings": brief.settings(), "history": brief.history()}
+
+    @app.patch("/brief", dependencies=local)
+    async def brief_update(body: BriefPatch):
+        try:
+            return brief.update(**body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.post("/brief/run-now", dependencies=local)
+    async def brief_run_now():
+        r = await brief.run(force=True)
+        return {"status": r.status, "text": r.text, "error": r.error, "thread_id": r.thread_id}
+
+    @app.delete("/brief/history", status_code=204, dependencies=local)
+    async def brief_clear():
+        brief.delete()
+
+    @app.delete("/brief/history/{entry_id}", status_code=204, dependencies=local)
+    async def brief_delete(entry_id: int):
+        if not brief.delete(entry_id):
+            raise HTTPException(404, "unknown entry")
 
     # ---- threads --------------------------------------------------------------------
     @app.get("/threads")

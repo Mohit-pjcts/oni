@@ -180,7 +180,7 @@ async def test_sends_ask_even_in_a_clean_turn():
     outcome = {}
 
     async def script(options, client):
-        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__send_email", {"to": "a@b.c"}, ctx()))
+        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, ctx()))
         yield AssistantMessage(content=[TextBlock(text="x")], model="m")
         await outcome["r"]
         yield result()

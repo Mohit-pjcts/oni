@@ -262,3 +262,37 @@ dashboard Memory tab.
 question, and an injection-shaped line inside the user's text produced nothing; a pure-question input
 returned []. Residual (same as v1): a user-typed injection is, by construction, the user's words.
 Not yet run: the midnight scheduler for a real night, and the end-to-end run-now through the live backend.
+
+## 14. Unattended jobs: automations + proactive brief (2026-12-14)
+
+14.1 `jobs.run_job` runs a prompt as a visible background Thread (`kind` automation|brief) through the normal
+`TurnManager` (so it appears in the dashboard, streams, can be stopped), on Haiku, deferring when usage is
+busy, and never failing over to Codex (`FailoverEngine` passes a rate-limit error through for `background`
+requests: a read-mostly fallback must not do unattended work).
+14.2 `automations.py` (v1 Phase 24): pre-approval is ONLY `send_imessage`/`send_email`, pinned to the exact
+recipients Mohit lists (`policy.PreApproval`), and ONLY on a clean turn. Deliberate tightening vs v1: if the
+automation reads an email/web page first (turn tainted) the send asks like any other, and with nobody there the
+approval times out and denies; v1 let untrusted content reach a pre-approved send. Created/changed/run only via
+loopback-only REST (a standing permission needs a human at the Mac, never a model tool or the tailnet). Every
+run stores the oni-tools it called with arguments (the after-the-fact review) and texts Mohit's own phone.
+Cost: subscription, no per-token spend; the "confirmed spend cap" rule applies to API billing, so the real cost
+is rate-limit headroom, bounded by the 70% defer rule.
+14.3 `brief.py` (decision 21): off by default, hour + quiet hours (HKT, wrap-midnight) configurable, a
+read-only tool ALLOWLIST enforced by the gate, delivery by code (not by the model) so quiet hours and dedupe
+(same text as the last delivered brief) can't be argued around, history with delete, failure recorded so a
+persistent error doesn't retry every minute. NOT built: material-change alerts (second half of decision 21).
+A brief that lands in quiet hours is saved, not sent later.
+14.4 Bug found by the live run: the CLI auto-approves some read-only built-in tools (e.g. `echo hi`)
+WITHOUT calling `can_use_tool`, so a callback-only allowlist leaked Bash. Fix: an allowlisted job gets
+`tools=[]` (no built-ins at all). The same observation applies to normal turns: read-only local Bash is not
+gated even when tainted (it can't send or write); network and file-writing commands do reach the gate.
+14.5 Second live finding: the model's first call to a tool often uses guessed argument names (the CLI loads MCP
+schemas lazily). The permission check runs before schema validation, so a send with `to`/`text` instead of
+`recipient`/`message` fell through to "ask" and, unattended, timed out. Now a malformed send is DENIED with the
+right argument names (`policy.SEND_ARGS`), so the model retries correctly. Also fixed: launcher hook ignored
+the new `deny` kind (would have allowed); a bare-string `to` was iterated into characters in the covers check.
+14.6 Live (`scripts/live_background.py`, real Claude on the subscription, throwaway state, a FAKE
+`send_imessage` so nothing is really sent): 3/3. A pre-approved recipient sent with no approval (after the model
+self-corrected its argument names), B an uncovered recipient asked, timed out and was denied, C a read-only job
+was refused both Bash and send. NOT verified live: the brief against real Gmail/Calendar (tokens expired), the
+scheduler for a real morning, a real iMessage. 177 Python tests, dashboard Background tab builds (not viewed).

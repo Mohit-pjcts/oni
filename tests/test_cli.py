@@ -88,5 +88,5 @@ def test_hook_ignores_subagent_reads_and_sends_always_ask():
     handle_post({"session_id": "s2", "tool_name": "WebFetch", "agent_id": "a1", "tool_input": {}})
     ok = handle_pre({"session_id": "s2", "tool_name": "mcp__oni__runpod_run", "tool_input": {}})
     assert ok["hookSpecificOutput"]["permissionDecision"] == "allow"
-    send = handle_pre({"session_id": "s2", "tool_name": "mcp__oni__send_email", "tool_input": {}})
+    send = handle_pre({"session_id": "s2", "tool_name": "mcp__oni__send_email", "tool_input": {"to": ["a@b.c"], "subject": "s", "body": "b"}})
     assert send["hookSpecificOutput"]["permissionDecision"] == "ask"

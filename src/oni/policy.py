@@ -76,7 +76,7 @@ TAINTED_ASK_ONI = (
 
 WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
-Kind = Literal["allow", "ask"]
+Kind = Literal["allow", "ask", "deny"]
 
 
 @dataclass
@@ -88,6 +88,45 @@ class Decision:
     voice_approvable: bool = False
 
 
+# The only actions an unattended automation may be pre-approved for (v1 Phase 24: messaging-shaped only).
+PRE_APPROVABLE = ("send_imessage", "send_email")
+
+# Required argument names of the pre-approvable sends. The model often guesses these on a first call (the
+# CLI loads MCP schemas lazily), and a send that is missing one can never succeed, so it is refused with the
+# right names instead of asking Mohit to approve a call that would fail.
+SEND_ARGS = {"send_imessage": ("recipient", "message"), "send_email": ("to", "subject", "body")}
+
+
+@dataclass(frozen=True)
+class PreApproval:
+    """Standing permission for one send action to one fixed set of recipients (set by Mohit, never by a model)."""
+
+    tool: str
+    recipients: tuple[str, ...]
+
+    def covers(self, bare: str, tool_input: dict[str, Any]) -> bool:
+        if bare != self.tool or bare not in PRE_APPROVABLE or not self.recipients:
+            return False
+        allowed = {_norm_recipient(r) for r in self.recipients}
+        if bare == "send_imessage":
+            sent = [tool_input.get("recipient")]
+        else:
+            sent = [x for k in ("to", "cc", "bcc") for x in _as_list(tool_input.get(k))]
+        sent = [_norm_recipient(x) for x in sent if x]
+        return bool(sent) and all(x in allowed for x in sent)
+
+
+def _as_list(value: Any) -> list[Any]:
+    """A recipient field may arrive as one string or a list; never iterate a string into characters."""
+    if value is None:
+        return []
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _norm_recipient(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value)).lower()
+
+
 @dataclass
 class TurnState:
     """Per-turn mutable state shared by the taint hook and the permission callback."""
@@ -95,6 +134,9 @@ class TurnState:
     thread_id: str
     tainted: bool = False
     taint_reasons: list[str] = field(default_factory=list)
+    pre_approved: tuple[PreApproval, ...] = ()
+    # When set, ONLY these oni-tools may run (a read-only brief, say); every built-in tool is refused.
+    allowlist: tuple[str, ...] | None = None
 
     def mark(self, reason: str) -> bool:
         """Mark the turn tainted. Returns True the first time (so callers emit one event)."""
@@ -158,6 +200,20 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     tool_input = tool_input or {}
     bare = _bare(tool_name)
     is_oni = tool_name.startswith(ONI_PREFIX)
+
+    if state.allowlist is not None and not (is_oni and bare in state.allowlist):
+        return Decision("deny", f"{bare} is not available to this background job")
+
+    if is_oni and bare in SEND_ARGS:
+        missing = [a for a in SEND_ARGS[bare] if not tool_input.get(a)]
+        if missing:
+            return Decision("deny", f"{bare} needs the arguments {', '.join(SEND_ARGS[bare])} (missing: {', '.join(missing)}). Call it again with those names.")
+
+    # A standing pre-approval covers exactly its tool and recipients, and only on a CLEAN turn: once
+    # untrusted content has been read, a send could be injection-driven, so it asks like any other.
+    if (is_oni and not state.tainted
+            and any(p.covers(bare, tool_input) for p in state.pre_approved)):
+        return Decision("allow")
 
     if is_oni and _matches(bare, ALWAYS_ASK_ONI):
         return Decision("ask", f"{bare} sends something to another person", voice_approvable=False)

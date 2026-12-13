@@ -1,0 +1,56 @@
+"""Run an unattended prompt as a visible background Thread (automations, the daily brief).
+
+It goes through the same :class:`~oni.turns.TurnManager` as a chat turn, so the run shows up in the
+dashboard (thread ``kind`` is ``automation``/``brief``, never fed to memory review), streams events, and
+can be stopped. Jobs use Haiku, never fail over to Codex, and yield when the subscription is busy
+(PLAN decision 16).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from oni.engine.base import TurnRequest
+from oni.policy import ONI_PREFIX, PreApproval
+from oni.threads import ThreadStore
+from oni.turns import Busy, TurnManager
+from oni.usage import UsageTracker
+
+
+@dataclass
+class JobResult:
+    status: str  # done | deferred | error
+    text: str = ""
+    thread_id: str | None = None
+    error: str | None = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)  # every oni-tool the job actually called
+
+    @property
+    def deferred(self) -> bool:
+        return self.status == "deferred"
+
+
+async def run_job(
+    threads: ThreadStore, turns: TurnManager, usage: UsageTracker, *, kind: str, title: str, prompt: str,
+    pre_approved: tuple[PreApproval, ...] = (), allowlist: tuple[str, ...] | None = None, force: bool = False,
+) -> JobResult:
+    if not force and usage.should_defer_background():
+        return JobResult("deferred")
+    thread = threads.create(title, kind=kind)
+    try:
+        run = turns.start(TurnRequest(thread.id, prompt, background=True, pre_approved=pre_approved, allowlist=allowlist))
+    except Busy:  # a brand-new thread cannot be busy; defensive
+        return JobResult("error", error="thread busy", thread_id=thread.id)
+    result = JobResult("error", thread_id=thread.id, error="the turn ended without a result")
+    async for ev in run.stream():
+        if ev.type == "tool_use" and str(ev.data.get("name", "")).startswith(ONI_PREFIX):
+            result.tool_calls.append({"tool": ev.data["name"].removeprefix(ONI_PREFIX), "input": ev.data.get("input")})
+        elif ev.type == "result":
+            if ev.data.get("is_error"):
+                result.error = ev.data.get("text") or "engine reported an error"
+            else:
+                result.status, result.text, result.error = "done", ev.data.get("text", ""), None
+        elif ev.type == "error":
+            result.status, result.error = "error", ev.data.get("message")
+    return result

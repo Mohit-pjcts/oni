@@ -45,3 +45,18 @@ async def daily(hour: int, name: str, job: Callable[[], Awaitable[object]],
             log.info("daily job %s deferred (usage busy); retrying in %ds", name, RETRY_SECONDS)
             await sleep(RETRY_SECONDS)
         runs += 1
+
+
+async def ticker(name: str, job: Callable[[], Awaitable[object]], every: float = 60.0,
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, max_ticks: int | None = None) -> None:
+    """Call ``job`` every ``every`` seconds forever; a crash is logged and the loop continues."""
+    ticks = 0
+    while max_ticks is None or ticks < max_ticks:
+        try:
+            await job()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("ticker job %s crashed", name)
+        ticks += 1
+        await sleep(every)

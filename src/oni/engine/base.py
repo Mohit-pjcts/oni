@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from oni.events import Event
+from oni.policy import PreApproval
 
 
 @dataclass
@@ -21,6 +22,8 @@ class TurnRequest:
     prompt: str
     model: str | None = None  # engine-specific alias, e.g. "sonnet" or "haiku"
     background: bool = False  # background jobs use a cheaper model and yield to live use
+    pre_approved: tuple[PreApproval, ...] = ()  # unattended automations only; see policy.PreApproval
+    allowlist: tuple[str, ...] | None = None  # restrict the turn to these oni-tools (read-only jobs)
     user_recorded: bool = False  # the user message is already in the transcript (set on failover)
 
 

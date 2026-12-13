@@ -127,6 +127,8 @@ class ClaudeEngine:
             decision = decide(tool_name, tool_input, state)
             if decision.kind == "allow":
                 return PermissionResultAllow()
+            if decision.kind == "deny":
+                return PermissionResultDeny(message=decision.reason)
             approved = await self.approvals.request(
                 state.thread_id,
                 tool_name,
@@ -143,6 +145,9 @@ class ClaudeEngine:
             model=model,
             system_prompt=_prompt("main.md"),
             permission_mode="default",
+            # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
+            # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
+            **({"tools": []} if state.allowlist is not None else {}),
             can_use_tool=can_use_tool,
             hooks={
                 "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
@@ -195,7 +200,7 @@ class ClaudeEngine:
         async def emit(event: Event) -> None:
             await queue.put(event)
 
-        state = TurnState(thread.id)
+        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist)
         model = request.model or (BACKGROUND_MODEL if request.background else
                                   os.environ.get("ONI_MODEL", DEFAULT_MODEL))
         options = self.build_options(state, emit, resume, model)

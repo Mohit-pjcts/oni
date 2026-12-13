@@ -34,10 +34,10 @@ def test_clean_turn_runs_unguarded():
 
 def test_sends_always_ask_even_when_clean():
     s = TurnState("t")
-    d = decide("mcp__oni__send_email", {"to": "a@b.c"}, s)
+    d = decide("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, s)
     assert d.kind == "ask"
     assert d.voice_approvable is False
-    assert decide("mcp__oni__send_imessage", {}, s).kind == "ask"
+    assert decide("mcp__oni__send_imessage", {"recipient": "+85291234567", "message": "hi"}, s).kind == "ask"
 
 
 def test_tainted_turn_gates_spend_shell_and_outside_writes():
@@ -92,7 +92,7 @@ def test_v1_standing_confirmation_rule_always_asks():
     clean = TurnState("t")
     for tool in ("send_email", "send_imessage", "calendar_create_event", "calendar_update_event",
                  "google_calendar_delete_event", "gmail_create_filter", "gmail_modify_labels"):
-        d = decide(f"mcp__oni__{tool}", {}, clean)
+        d = decide(f"mcp__oni__{tool}", {"to": ["a@b.c"], "subject": "s", "body": "b", "recipient": "+85291234567", "message": "hi"}, clean)
         assert d.kind == "ask" and d.voice_approvable is False, tool
     assert decide("mcp__oni__calendar_delete_event", {}, clean).kind == "allow"  # Apple delete: ungated by request
 
