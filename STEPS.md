@@ -623,3 +623,11 @@ keyword-trained reranker. Not done.
   `scripts/create_voice_agent.py`, applied to the live agent, a browser session with the new format connects cleanly).
   Audio QUALITY itself cannot be judged by me (no ears); if still not crisp, next try is TTS model `eleven_turbo_v2`
   (higher quality than flash, slightly slower) or the stability/similarity settings.
+
+## 30. Voice changed (2026-12-14)
+
+30.1 Mohit asked for the voice at elevenlabs.io/voices/r1KmysJdVYZjJCm4mL3b. It was NOT on his account (a Voice Library voice:
+  "Jessica - Playful, Bright, Warm", American, conversational, free-plan allowed), so it was added to his voices through the
+  API (uses one of his custom-voice slots; removable in ElevenLabs), the live agent was switched to it, and the script's
+  default voice is now `r1KmysJdVYZjJCm4mL3b` (previous: `jP5jSWhfXz3nfQENMtf4`, calm British). A call already in progress keeps
+  the old voice; a new call uses the new one. Not listened to by me (no ears).

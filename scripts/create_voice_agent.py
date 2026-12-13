@@ -19,7 +19,7 @@ from dotenv import dotenv_values
 
 ENV = Path(__file__).resolve().parents[1] / ".env"
 API = "https://api.elevenlabs.io/v1/convai/agents"
-VOICE = "jP5jSWhfXz3nfQENMtf4"  # Jessica (calm British), chosen by Mohit
+VOICE = "r1KmysJdVYZjJCm4mL3b"  # Jessica (playful, bright, warm; American), chosen by Mohit. Was jP5jSWhfXz3nfQENMtf4 (calm British).
 # Pinned on purpose: left unset ElevenLabs picks a default (it picked deepseek-v41-flash), and this LLM reads Oni's
 # spoken answers, which can contain Vault content. Fast + Anthropic (the same provider as the rest of Oni).
 LLM = "claude-haiku-5-5"
