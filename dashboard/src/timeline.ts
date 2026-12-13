@@ -8,6 +8,7 @@ export type Item =
   | { kind: "tool"; id: string; name: string; input: unknown; agent: string | null; status: "running" | "ok" | "error"; preview?: string }
   | { kind: "approval"; id: string; tool: string; input: unknown; reason: string; status: "pending" | "approved" | "declined" }
   | { kind: "taint"; id: string; reason: string }
+  | { kind: "switch"; id: string; from: string; to: string; reason: string }
   | { kind: "error"; id: string; message: string };
 
 export interface View {
@@ -61,6 +62,8 @@ export function applyEvent(v: View, e: OniEvent): View {
       const items = !v.sawText && d.text && !d.is_error ? [...v.items, { kind: "assistant" as const, id, text: d.text }] : v.items;
       return { ...v, running: false, items, costUsd: d.cost_usd };
     }
+    case "engine_switch":
+      return { ...v, items: [...v.items, { kind: "switch", id, from: d.from, to: d.to, reason: d.reason }] };
     case "error":
       return { ...v, running: false, items: [...v.items, { kind: "error", id, message: d.message ?? "Something went wrong." }] };
     default:

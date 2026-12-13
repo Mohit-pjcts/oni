@@ -218,3 +218,29 @@ catalog (v1's standing lesson: a capability the prompt never names goes unused).
 board task and moved it; wrote "oat milk" through `vault_writeback`, which landed in Inbox + Write-back Log with
 no approval needed. Observed: the model sometimes first calls with a Read-tool-style argument name
 (`file_path`, `task_id`), gets the validation error as data, then retries correctly. 140 tests.
+
+## 12. Phase B: Codex engine + failover (2026-12-14)
+
+12.1 Probed first (real CLI 0.169.0): Codex calls oni-tools over streamable HTTP with
+`-c mcp_servers.oni.url=...`; `exec` refuses every MCP call ("requires approval, but approval policy is never")
+unless `mcp_servers.oni.default_tools_approval_mode="approve"`; `enabled_tools=[...]` restricts the surface;
+`--ignore-user-config` drops Mohit's other Codex MCP servers but keeps ChatGPT auth; MCP events are
+`item.*` of type `mcp_tool_call{server,tool,arguments,result,error,status}`.
+12.2 Design decision (stated plainly): `codex exec` cannot pause for a click, so Claude's approval-card gate
+cannot be ported. Failover is a deliberately *degraded read-mostly mode*: an explicit allowlist `SAFE_TOOLS`
+(Vault, board, media, notify_me, email/calendar READS, Apple calendar/reminders/notes/contacts reads) and
+Codex's own `workspace-write` sandbox (no network). No send/spend/delete/Mac-control tool is reachable, so there
+is nothing for a taint gate to gate. Tests assert no allowlisted tool matches ALWAYS_ASK/TAINTED_ASK and every
+one exists on the tool server (drift guard). `prompts/codex.md` tells it what it can't do.
+12.3 `FailoverEngine`: Claude is primary; a rate-limit error is held back, an `engine_switch` event is emitted,
+and the SAME turn re-runs on Codex with `user_recorded=True` (no duplicate message) and the whole transcript
+replayed. A known active limit (`rejected` + future `resets_at`) skips straight to Codex. Wired into
+`create_app` unless `ONI_FAILOVER=off` or codex is missing. Dashboard shows a switch banner.
+12.4 Bug found on the way: the Claude engine stored a failed turn's error text ("limit reached") as an
+assistant message in the transcript, which a replay would then feed to the next engine. Fixed + regression test.
+12.5 Live (`scripts/live_failover.py`, real Codex + real oni-tools, throwaway state, Claude limit SIMULATED
+because a real one cannot be triggered on demand): 7/7: switch emitted, failed attempt hidden, prior context
+(a locker code from earlier in the thread) carried over, Vault reached from Codex over MCP, part number correct,
+user message recorded once, thread owned by codex. NOT verified: a genuine Claude limit; the Codex->Claude
+return on the next turn after a reset (replay path is unit-tested for Claude only through the existing
+no-session replay). 149 Python + 12 dashboard tests.

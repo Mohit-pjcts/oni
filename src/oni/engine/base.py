@@ -21,6 +21,7 @@ class TurnRequest:
     prompt: str
     model: str | None = None  # engine-specific alias, e.g. "sonnet" or "haiku"
     background: bool = False  # background jobs use a cheaper model and yield to live use
+    user_recorded: bool = False  # the user message is already in the transcript (set on failover)
 
 
 @runtime_checkable

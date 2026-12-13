@@ -187,7 +187,8 @@ class ClaudeEngine:
                 + "\n\n---\nNew message from Mohit:\n"
                 + request.prompt
             )
-        self.threads.append(thread.id, "user", request.prompt)
+        if not request.user_recorded:
+            self.threads.append(thread.id, "user", request.prompt)
 
         queue: asyncio.Queue[Any] = asyncio.Queue()
 
@@ -293,7 +294,7 @@ class ClaudeEngine:
         if isinstance(msg, ResultMessage):
             final = msg.result or "\n\n".join(texts)
             self.threads.set_session(thread_id, self.name, msg.session_id)
-            if final:
+            if final and not msg.is_error:  # an error's text ("limit reached") is not part of the conversation
                 self.threads.append(thread_id, "assistant", final, engine=self.name)
             if msg.is_error:
                 kind = "rate_limit" if is_rate_limit_error(last_error, msg.api_error_status) else "engine"

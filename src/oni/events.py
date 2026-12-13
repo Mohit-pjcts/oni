@@ -23,6 +23,7 @@ EventType = Literal[
     "usage",  # {five_hour, seven_day, status, resets_at}
     "result",  # {text, session_id, is_error, cost_usd, turns}
     "error",  # {message, kind}
+    "engine_switch",  # {from, to, reason, resets_at}   failover: the next events come from another engine
 ]
 
 

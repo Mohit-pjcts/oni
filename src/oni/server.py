@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -21,6 +22,8 @@ from oni.board import Board, BoardError
 from oni.config import Settings, get_settings
 from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
+from oni.engine.codex import CodexEngine
+from oni.engine.failover import FailoverEngine
 from oni.local_only import require_local_client
 from oni.media import MediaLibrary
 from oni.threads import ThreadStore
@@ -82,7 +85,10 @@ def create_app(
     threads = threads or ThreadStore()
     approvals = approvals or ApprovalBroker()
     usage = usage or UsageTracker()
-    engine = engine or ClaudeEngine(threads, approvals, usage, settings)
+    if engine is None:
+        engine = ClaudeEngine(threads, approvals, usage, settings)
+        if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
+            engine = FailoverEngine(engine, CodexEngine(threads, approvals, settings), usage)
     turns = TurnManager(engine)
     media = MediaLibrary(settings.media_dir)
     board = Board()

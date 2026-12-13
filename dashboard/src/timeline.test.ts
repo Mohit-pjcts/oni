@@ -42,6 +42,11 @@ describe("timeline", () => {
     v = applyEvent(v, ev("turn_started"));
     expect(v.tainted).toBe(false);
   });
+  it("shows an engine switch and keeps the turn running", () => {
+    const v = run([ev("turn_started"), ev("engine_switch", { from: "claude", to: "codex", reason: "usage limit reached" }), ev("text", { text: "hi", agent: null })]);
+    expect(v.running).toBe(true);
+    expect(v.items.map((i) => i.kind)).toEqual(["switch", "assistant"]);
+  });
   it("an error stops the turn and shows the message", () => {
     const v = run([ev("turn_started"), ev("error", { message: "rate limited" })]);
     expect(v.running).toBe(false);

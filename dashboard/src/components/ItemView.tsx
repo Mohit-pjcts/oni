@@ -50,6 +50,8 @@ export function ItemView({ item, onAnswer }: { item: Item; onAnswer: (id: string
       );
     case "taint":
       return <div className="banner taint">Untrusted content entered this turn ({item.reason}). Sending, spending and shell actions now ask first.</div>;
+    case "switch":
+      return <div className="banner taint">Switched from {item.from} to {item.to} ({item.reason}). Same conversation; {item.to} can use your Vault, board and calendars, but not send, spend or control the Mac.</div>;
     case "error":
       return <div className="banner error">{item.message}</div>;
   }
