@@ -58,6 +58,15 @@ async def test_session_refuses_on_low_credits_missing_agent_and_off_loopback(app
         assert (await c.post("/voice/ask", json={"request": "hi"})).status_code == 403
 
 
+async def test_credits_endpoint_flags_low_balance_and_is_loopback_only(app):
+    async with client(app) as c:
+        assert (await c.get("/voice/credits")).json() == {"credits_left": 45233, "floor": 3000, "low": False}
+        app.state.voice_http = eleven(limit=10000, used=8000)
+        assert (await c.get("/voice/credits")).json()["low"] is True
+    async with client(app, "http://100.64.0.5") as c:
+        assert (await c.get("/voice/credits")).status_code == 403
+
+
 async def test_ask_oni_runs_a_normal_turn_in_the_voice_thread(app):
     async with client(app) as c:
         r = (await c.post("/voice/ask", json={"request": "what is on today"})).json()

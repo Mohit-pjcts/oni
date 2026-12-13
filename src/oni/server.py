@@ -43,7 +43,7 @@ from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
-from oni.voice import VoiceError, start_session
+from oni.voice import VoiceError, credits_left, floor, start_session
 
 log = logging.getLogger(__name__)
 
@@ -291,6 +291,15 @@ def create_app(
             return {**await start_session(app.state.voice_http), "thread_id": voice_thread()}
         except VoiceError as exc:
             raise HTTPException(503, str(exc)) from exc
+
+    @app.get("/voice/credits", dependencies=local)
+    async def voice_credits():
+        """Polled by the Voice tab during a call: is the balance still above the floor?"""
+        try:
+            left = await credits_left(app.state.voice_http)
+        except VoiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {"credits_left": left, "floor": floor(), "low": left < floor()}
 
     @app.post("/voice/ask", dependencies=local)
     async def voice_ask(body: VoiceAsk):

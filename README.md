@@ -57,7 +57,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Terminal: `oni chat`, `oni launch` | both live-verified |
 | Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; headless-Chrome render checked for the empty state at desktop and phone width only (the other tabs and a populated chat have not been looked at); Tauri app compiles but was not launched |
 | ElevenLabs, RunPod tools | mocked-HTTP tests; key checks live (ElevenLabs, RunPod API, HF, Langfuse OK; RunPod S3 untested, no volume); RunPod pod calls fixed to the real API host but create/terminate not run live (billable) |
-| Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified in text mode (session, tool call, real Oni answer); microphone/browser audio NOT yet tested; needs Brave/Chrome until the app is bundled with mic permission |
+| Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified: text-mode tool round trip with real Oni answers, browser session with a fake microphone, mid-call low-credit notice. NOT verified: a real human voice, the signed `Oni.app` launch (`scripts/bundle_macos_app.py`; needs your click on macOS prompts) |
 | Langfuse tracing | optional, off-path tested only; no keys here |
 | Not built | native iPhone app, material-change alerts, realtime voice agent, earbud voice, generative-UI (A2UI), History trace panel |
 

@@ -37,15 +37,18 @@ async def credits_left(transport: httpx.AsyncBaseTransport | None = None) -> int
     return int(d["character_limit"]) - int(d["character_count"])
 
 
+def floor() -> int:
+    return int(os.environ.get("ONI_VOICE_MIN_CREDITS", DEFAULT_MIN_CREDITS))
+
+
 async def start_session(transport: httpx.AsyncBaseTransport | None = None) -> dict:
     """Check credits, then return ``{signed_url, credits_left, agent_id}`` for the browser to open."""
     agent = os.environ.get("ELEVENLABS_AGENT_ID", "").strip()
     if not agent:
         raise VoiceError("No voice agent yet: run scripts/create_voice_agent.py.")
     left = await credits_left(transport)
-    floor = int(os.environ.get("ONI_VOICE_MIN_CREDITS", DEFAULT_MIN_CREDITS))
-    if left < floor:
-        raise VoiceError(f"Not enough ElevenLabs credits left for a voice session ({left} < {floor}). Oni never uses overage.")
+    if left < floor():
+        raise VoiceError(f"Not enough ElevenLabs credits left for a voice session ({left} < {floor()}). Oni never uses overage.")
     async with httpx.AsyncClient(transport=transport, timeout=20) as c:
         r = await c.get(f"{API}/convai/conversation/get-signed-url", params={"agent_id": agent}, headers=_headers())
     if r.status_code != 200:

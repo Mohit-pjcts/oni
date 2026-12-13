@@ -103,6 +103,7 @@ export class OniApi {
   checkAlerts = () => this.json<{ status: string; items?: number; lines?: number; error?: string }>("/alerts/check-now", { method: "POST" });
   clearAlerts = () => this.json<void>("/alerts/history", { method: "DELETE" });
   voiceSession = () => this.json<{ signed_url: string; credits_left: number; thread_id: string }>("/voice/session");
+  voiceCredits = () => this.json<{ credits_left: number; floor: number; low: boolean }>("/voice/credits");
   voiceAsk = (request: string) =>
     this.json<{ text: string }>("/voice/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ request }) });
   board = () => this.json<Task[]>("/board");

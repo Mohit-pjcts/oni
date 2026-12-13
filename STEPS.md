@@ -581,3 +581,25 @@ keyword-trained reranker. Not done.
   `http://127.0.0.1:8765` until the app is bundled with `NSMicrophoneUsageDescription`; (c) an approval arriving mid-call;
   (d) the plan's "spoken notice when credits run low during a call": only the start-of-session refusal exists.
   `npm install` reported audit warnings that were not reviewed.
+
+## 28. Voice: browser mic path, mid-call credit notice, signed app bundle (2026-12-14)
+
+28.1 BROWSER PATH LIVE-VERIFIED with Chrome's fake microphone (`--use-fake-device-for-media-stream`) against the real agent:
+  clicking Start in the real Voice tab opened a signed session, the transcript showed the agent's greeting, the UI went to
+  "listening", and the fake mic's beep was heard by the agent as silence/noise ("Hey, are you still there?"). So mic
+  capture, the WebSocket, audio worklets and the greeting all work in a real browser. NOT covered: a real human voice
+  (the fake device cannot speak), so speech recognition quality and the spoken `ask_oni` round trip over audio are still
+  only verified in text mode (STEPS 27.4).
+28.2 MID-CALL LOW-CREDIT NOTICE (the plan's missing piece): `GET /voice/credits` (loopback-only) + the Voice tab polls it every
+  30 s during a call; the first time the balance is below the floor it sends the agent a system note and ends the call 12 s
+  later. Live-verified by faking only the poll to "low": the real agent said "Heads up, your voice credits are almost used
+  up. Goodbye, Mohit." and the call ended by itself. Logic is a tested pure function (`voice.ts`).
+28.3 `scripts/bundle_macos_app.py` assembles `Oni.app` around the release binary (the Tauri CLI is not installed): Info.plist
+  with NSMicrophoneUsageDescription and NSDocumentsFolderUsageDescription, icon, ad-hoc signature with the audio-input
+  entitlement; plist lint and `codesign --verify --strict` pass. NOT launched or installed on purpose: first launch shows
+  macOS prompts (microphone, Documents folder) that need a human click, and v1 learned that a fresh ad-hoc bundle
+  re-prompts. Unknown until launched: whether Tauri's webview forwards the mic request on macOS.
+28.4 `npm audit`: 3 findings (vitest, tinypool; 2 critical, 1 moderate), all dev/test tooling; `npm audit --omit=dev` finds 0
+  in what ships. Not "fixed" because the fix is a vitest major upgrade for no runtime benefit.
+28.5 Claude in Chrome was requested but the extension reported "not connected", so every visual check this session used
+  headless Chrome with a throwaway profile (CDP), not Mohit's real browser.
