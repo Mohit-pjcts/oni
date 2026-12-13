@@ -130,3 +130,21 @@ engine, thread id).
 6.3 Live verification (`scripts/live_codex.py`, throwaway media dir + temp repo, through the real
 MCP server): image saved with sidecar; review flagged a planted `a + b` -> `a - b` bug as P1.
 `codex exec` parent flags (`-C`, `-s`) before the `review` subcommand work. 77 tests.
+
+## 7. A5 ElevenLabs + RunPod tools, ADRs 0006-0010 (2026-12-14)
+
+7.1 `elevenlabs_{credits,speech,sound_effect,music,transcribe}`: Starter plan, included credits
+only. Every paid call first reads `/v1/user/subscription` and refuses when `balance - estimate`
+would dip under a 300-credit reserve (carried from v1's `KEEP_CREDITS`), then reports the balance
+after. No retries. Outputs go to the Media Library. Estimates for music (1000 credits/min) and
+sound effects (40/s) are planning numbers, UNVERIFIED; the post-call balance is the truth.
+Verified against mocked HTTP only (the key exists only in v1's `.env`; I did not copy it).
+7.2 `runpod_{status,create_pod,terminate_pod,run_job,job_status}` + `Watchdog`: spec read from the
+public OpenAPI (`rest.runpod.io/v1` for pods; `api.runpod.ai/v2/{id}/run` for serverless). Fail-closed
+ledger reservation, per-pod hard deadline, 2-pod limit, real-`costPerHr` re-check, no retries,
+base64 outputs saved to the Media Library. Mocked-HTTP tests cover the cap, the watchdog sweep, the
+refund on early termination, a rate that breaks the cap, create failure, and job settle/no-double-count.
+NOT live-verified: no RunPod key exists yet. Idle-detection is impossible via REST (see ADR 0009).
+7.3 `oni-tools` process smoke-tested: starts, answers MCP `initialize` on 127.0.0.1, runs the
+watchdog loop beside the server. 93 tests.
+7.4 Wrote ADRs 0006-0010 (the five candidates in PLAN.md).

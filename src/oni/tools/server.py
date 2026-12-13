@@ -7,20 +7,21 @@ machine and accounts, so the server never binds a public interface.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
 
 from oni.config import LOOPBACK_HOSTS, get_settings
-from oni.tools import codex_tools, misc_tools, vault_tools
+from oni.tools import codex_tools, elevenlabs_tools, misc_tools, runpod_tools, vault_tools
 from oni.tools.context import ToolContext
 
 log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, misc_tools, codex_tools]
+MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools]
 
 
 def build_server(ctx: ToolContext | None = None) -> MCPServer:
@@ -31,6 +32,19 @@ def build_server(ctx: ToolContext | None = None) -> MCPServer:
     return server
 
 
+async def serve(ctx: ToolContext) -> None:
+    """Serve oni-tools and run the RunPod watchdog beside it in one event loop."""
+    settings = ctx.settings
+    server = build_server(ctx)
+    http = uvicorn.Server(uvicorn.Config(server.streamable_http_app(), host=settings.tools_host,
+                                         port=settings.tools_port, log_level="info"))
+    watchdog = asyncio.create_task(ctx.extras["watchdog"].run_forever())
+    try:
+        await http.serve()
+    finally:
+        watchdog.cancel()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
@@ -38,8 +52,7 @@ def main() -> None:
         raise SystemExit("oni-tools must bind a loopback address")
     ctx = ToolContext.build(settings)
     ctx.vault.index.warm_in_background()
-    server = build_server(ctx)
-    uvicorn.run(server.streamable_http_app(), host=settings.tools_host, port=settings.tools_port, log_level="info")
+    asyncio.run(serve(ctx))
 
 
 if __name__ == "__main__":
