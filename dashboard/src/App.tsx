@@ -62,6 +62,10 @@ export default function App() {
             <button className={tab === "background" ? "tab on" : "tab"} onClick={() => setTab("background")}>Background</button>
             <button className={tab === "media" ? "tab on" : "tab"} onClick={() => setTab("media")}>Media</button>
           </nav>
+          <select className="mobile-threads" aria-label="Thread" value={active ?? ""} onChange={(e) => e.target.value === "__new" ? void create() : (setActive(e.target.value), setTab("chat"))}>
+            {threads.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+            <option value="__new">+ New thread</option>
+          </select>
           <h1>{tab === "chat" ? current?.title ?? "Oni" : tab === "board" ? "Board" : tab === "memory" ? "Memory review" : tab === "background" ? "Brief & automations" : "Media Library"}</h1>
           <Usage health={health} />
         </header>

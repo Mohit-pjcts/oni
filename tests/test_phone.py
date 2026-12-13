@@ -126,3 +126,20 @@ async def test_health_sync_endpoint_and_marker_stripped_for_memory_review(tmp_pa
         r = (await c.post("/phone/health-sync", json={"content": "steps 7000"})).json()
     assert r["kind"] == "health" and app.state.phone.get("health").content == "steps 7000"
     assert strip_marker(PHONE_MARKER + "\n\nI prefer oat milk") == "I prefer oat milk" and strip_marker("plain") == "plain"
+
+
+async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>oni dashboard</html>")
+    (dist / "manifest.webmanifest").write_text("{}")
+    monkeypatch.setenv("ONI_DASHBOARD_DIR", str(dist))
+    from oni.config import get_settings
+
+    app = create_app(engine=PhoneEngine(lambda r: []), settings=get_settings(), schedule_jobs=False)
+    async with client(app) as c:
+        assert "oni dashboard" in (await c.get("/")).text
+        assert (await c.get("/manifest.webmanifest")).status_code == 200
+        assert (await c.get("/health")).json()["status"] == "ok"  # API routes win over the static mount
+        assert (await c.get("/threads")).status_code == 200
+        assert (await c.get("/automations")).status_code == 403  # remote client still refused

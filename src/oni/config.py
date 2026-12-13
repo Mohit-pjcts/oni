@@ -34,6 +34,7 @@ class Settings:
     tools_port: int
     server_host: str
     server_port: int
+    dashboard_dir: Path
     notify_handle: str
     runpod_monthly_cap_usd: float
 
@@ -57,6 +58,7 @@ def get_settings() -> Settings:
         tools_port=int(os.environ.get("ONI_TOOLS_PORT", "8770")),
         server_host=os.environ.get("ONI_SERVER_HOST", "127.0.0.1"),
         server_port=int(os.environ.get("ONI_SERVER_PORT", "8765")),
+        dashboard_dir=_expand(os.environ.get("ONI_DASHBOARD_DIR", str(Path(__file__).resolve().parents[2] / "dashboard" / "dist"))),
         notify_handle=os.environ.get("ONI_NOTIFY_HANDLE", "").strip(),
         runpod_monthly_cap_usd=float(os.environ.get("RUNPOD_MONTHLY_CAP_USD", "20")),
     )

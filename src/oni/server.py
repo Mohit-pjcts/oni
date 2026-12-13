@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
@@ -409,6 +410,10 @@ def create_app(
     async def board_delete(ref: str):
         return board_call(board.delete, ref)
 
+    # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen
+    # app over Tailscale. Mounted LAST so no API route is shadowed. Same-origin, so no CORS involved.
+    if (settings.dashboard_dir / "index.html").exists():
+        app.mount("/", StaticFiles(directory=settings.dashboard_dir, html=True), name="dashboard")
     return app
 
 

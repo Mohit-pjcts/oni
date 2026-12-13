@@ -337,3 +337,18 @@ voice-approvable gate remains in v2 except Google Calendar delete, which now sim
 action; pushed health text read back; a send request was declined and reported. Finding: the model misread a
 raw UTC timestamp as "yesterday", so the health tool now reports the sync time in HKT plus "it is now ...".
 197 tests. The native iPhone app (ios/Oni) is NOT ported: it needs Xcode and a device, see the final report.
+
+## 17. Phone UI without a native app: the dashboard as a PWA (2026-12-14)
+
+17.1 Decision: the native SwiftUI iPhone app (`PA/ios`, ~10k lines written against v1's API, and v1's Phase 33/34
+work in it is uncommitted) is NOT ported. A faithful port needs Xcode sessions and an on-device check I cannot do;
+building it blind would produce something I'd have to call unverified in every line. The Shortcuts phone channel
+(STEPS 16) already works against v2.
+17.2 What exists instead: the backend serves `dashboard/dist` from "/" when built with `npm run build:served`
+(`VITE_ONI_SAME_ORIGIN=1`, relative URLs, mounted last so it never shadows an API route), with a web manifest,
+apple-touch-icon and a mobile thread picker (the sidebar is hidden under 720 px). Add to Home Screen from Safari.
+It is reachable only where the backend is: `ONI_SERVER_HOST` defaults to 127.0.0.1; to use it from the phone set it
+to the Mac's Tailscale IP (not 0.0.0.0). Approvals are click-only from the phone, as in ADR 0005; `/media`,
+`/automations` and the brief settings stay loopback-only so they are not reachable from the phone.
+17.3 Verified: static serving + API-route precedence + 403 for remote clients (tests), same-origin build compiles.
+NOT verified: how it renders (the Chrome extension is still not connected) or on an iPhone.

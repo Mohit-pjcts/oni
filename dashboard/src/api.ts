@@ -61,7 +61,10 @@ export class SseParser {
 }
 
 export class OniApi {
-  constructor(private base: string = import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765") {}
+  constructor(
+    // VITE_ONI_SAME_ORIGIN=1 is set for the build the backend itself serves (phone/PWA): relative URLs.
+    private base: string = import.meta.env?.VITE_ONI_SAME_ORIGIN ? "" : import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765",
+  ) {}
 
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
     const r = await fetch(this.base + path, init);
