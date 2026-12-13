@@ -31,8 +31,8 @@ def make_ctx(tmp_path, sender=None, handle="me@example.com", monkeypatch=None):
     ), sent
 
 
-async def call(server, name, **args):
-    result = await server.call_tool(name, args)
+async def call(server, tool, /, **args):
+    result = await server.call_tool(tool, args)
     return "".join(getattr(c, "text", "") for c in result.content)
 
 

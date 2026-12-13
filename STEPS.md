@@ -114,3 +114,19 @@ under the lock); regression test added.
 got the validation error as data, then recovered on its own. Left as is; if it recurs often,
 rename the parameter. The 5-hour window rose 0.18 -> 0.28 across the run, but other sessions
 draw on the same window, so that is not a clean per-run cost.
+
+## 6. A5 Codex tools (2026-12-14)
+
+6.1 Probed the real CLI before coding (`codex exec --json`, 0.169.0, ChatGPT login): the first
+JSONL event is `thread.started{thread_id}`; plain-text warnings (an unrelated MCP server's
+auth error) are interleaved on the same stream, so the parser keeps only `{`-lines; the final
+answer is the last `agent_message`. Image generation uses Codex's built-in imagegen skill and
+writes to `~/.codex/generated_images/<thread_id>/*.png` (1254x1254 PNG for the probe), NOT to the
+working directory; the tool adopts that file into the Media Library with a sidecar (prompt,
+engine, thread id).
+6.2 Tools `codex_image` (generate/edit, `-i` references), `codex_run` (read-only by default,
+`write=true` opts in), `codex_review` (`exec review --uncommitted|--base`). `OPENAI_API_KEY` and
+`CODEX_API_KEY` are stripped from the child env so Codex can only use the ChatGPT login.
+6.3 Live verification (`scripts/live_codex.py`, throwaway media dir + temp repo, through the real
+MCP server): image saved with sidecar; review flagged a planted `a + b` -> `a - b` bug as P1.
+`codex exec` parent flags (`-C`, `-s`) before the `review` subcommand work. 77 tests.
