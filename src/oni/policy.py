@@ -1,0 +1,159 @@
+"""Taint gate policy (PLAN decision 7). Pure functions, no SDK imports.
+
+Model: Oni runs with maximum capability. The defence against prompt injection is not a
+blanket prompt on every action but two layers:
+
+1. **Quarantine** (`engine/claude.py`): web content is read only by tool-less subagents.
+2. **Taint gate** (here): if raw untrusted content still reaches the *main* agent, the turn
+   is *tainted*, and from then on outbound or irreversible actions need a click.
+
+Messages and email always ask, tainted or not. Vault reads never taint (Mohit's call).
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from oni.config import get_settings
+
+# --- what counts as untrusted content -------------------------------------------------
+
+# Built-in tools whose output is raw text from the open internet.
+UNTRUSTED_BUILTINS = {"WebFetch", "WebSearch"}
+
+# oni-tools that return text written by other people. Prefix-matched after the MCP
+# namespace (`mcp__oni__`). Vault tools are deliberately absent: the Vault is trusted.
+UNTRUSTED_ONI_TOOLS = (
+    "read_email",
+    "search_email",
+    "read_imessages",
+    "read_whatsapp",
+    "fetch_web",
+    "browse_",
+)
+
+ONI_PREFIX = "mcp__oni__"
+
+# Shell programs that talk to the network. Their output is untrusted; running them with
+# tainted context is also an exfiltration route.
+NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", "sftp", "http", "https"}
+
+# --- what counts as outbound / irreversible -------------------------------------------
+
+# Always ask, even in a clean turn (Mohit's stated exception).
+ALWAYS_ASK_ONI = ("send_email", "send_imessage", "send_message", "compose_whatsapp", "post_")
+
+# Ask only when the turn is tainted: money, deletion, anything leaving the machine.
+TAINTED_ASK_ONI = (
+    "runpod_",
+    "elevenlabs_generate",
+    "elevenlabs_music",
+    "elevenlabs_dub",
+    "codex_image",
+    "codex_run",
+    "delete_",
+    "run_claude_code",
+    "run_shortcut",
+)
+
+WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+Kind = Literal["allow", "ask"]
+
+
+@dataclass
+class Decision:
+    """Outcome of the gate for one tool call."""
+
+    kind: Kind
+    reason: str = ""
+    voice_approvable: bool = False
+
+
+@dataclass
+class TurnState:
+    """Per-turn mutable state shared by the taint hook and the permission callback."""
+
+    thread_id: str
+    tainted: bool = False
+    taint_reasons: list[str] = field(default_factory=list)
+
+    def mark(self, reason: str) -> bool:
+        """Mark the turn tainted. Returns True the first time (so callers emit one event)."""
+        first = not self.tainted
+        self.tainted = True
+        if reason not in self.taint_reasons:
+            self.taint_reasons.append(reason)
+        return first
+
+
+def _bare(tool_name: str) -> str:
+    """Strip the MCP namespace so rules match `send_email` for `mcp__oni__send_email`."""
+    return tool_name[len(ONI_PREFIX):] if tool_name.startswith(ONI_PREFIX) else tool_name
+
+
+def _shell_binaries(command: str) -> set[str]:
+    """Best-effort set of program names a shell command line invokes."""
+    names: set[str] = set()
+    for segment in re.split(r"[|;&\n]|\$\(|`", command):
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            tokens = segment.split()
+        if tokens:
+            names.add(Path(tokens[0]).name)
+    return names
+
+
+def uses_network(command: str) -> bool:
+    """True if a shell command invokes a networking program."""
+    return bool(_shell_binaries(command) & NETWORK_BINARIES)
+
+
+def taint_reason(tool_name: str, tool_input: dict[str, Any] | None) -> str | None:
+    """Why this tool's *result* would taint the turn, or None if it would not."""
+    if tool_name in UNTRUSTED_BUILTINS:
+        return f"{tool_name} returned raw web content"
+    bare = _bare(tool_name)
+    if tool_name.startswith(ONI_PREFIX) and bare.startswith(UNTRUSTED_ONI_TOOLS):
+        return f"{bare} returned text written by someone else"
+    if tool_name == "Bash" and uses_network((tool_input or {}).get("command", "")):
+        return "a shell command fetched data from the network"
+    return None
+
+
+def _is_scratch(path: str) -> bool:
+    scratch = (get_settings().data_dir / "scratch").resolve()
+    try:
+        Path(path).expanduser().resolve().relative_to(scratch)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) -> Decision:
+    """Gate decision for one tool call, given the turn's taint state."""
+    tool_input = tool_input or {}
+    bare = _bare(tool_name)
+    is_oni = tool_name.startswith(ONI_PREFIX)
+
+    if is_oni and bare.startswith(ALWAYS_ASK_ONI):
+        return Decision("ask", f"{bare} sends something to another person", voice_approvable=False)
+
+    if not state.tainted:
+        return Decision("allow")
+
+    why = "this turn read untrusted content (" + "; ".join(state.taint_reasons) + ")"
+    if is_oni and bare.startswith(TAINTED_ASK_ONI):
+        return Decision("ask", f"{why}, so {bare} needs your click")
+    if tool_name in WRITE_BUILTINS:
+        path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        if path and not _is_scratch(path):
+            return Decision("ask", f"{why}, so writing {path} needs your click")
+    if tool_name == "Bash":
+        return Decision("ask", f"{why}, so running a shell command needs your click")
+    return Decision("allow")

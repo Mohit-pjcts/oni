@@ -1,0 +1,284 @@
+import asyncio
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    RateLimitEvent,
+    RateLimitInfo,
+    SystemMessage,
+    TextBlock,
+    ToolPermissionContext,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from oni.approvals import ApprovalBroker
+from oni.engine.base import TurnRequest
+from oni.engine.claude import ClaudeEngine
+from oni.threads import ThreadStore
+from oni.usage import UsageTracker
+
+from .fakes import FakeClient, factory, result
+
+
+def make_engine(script, timeout_s=5):
+    threads = ThreadStore()
+    approvals = ApprovalBroker(timeout_s=timeout_s)
+    engine = ClaudeEngine(threads, approvals, UsageTracker(), client_factory=factory(script))
+    return engine, threads, approvals
+
+
+async def collect(engine, thread_id, prompt="hi", **kw):
+    return [e async for e in engine.run_turn(TurnRequest(thread_id, prompt, **kw))]
+
+
+def ctx(agent_id=None):
+    return ToolPermissionContext(tool_use_id="tu1", agent_id=agent_id)
+
+
+async def post(options, tool, tool_input=None, agent_id=None):
+    data = {"tool_name": tool, "tool_input": tool_input or {}}
+    if agent_id:
+        data["agent_id"] = agent_id
+    for matcher in options.hooks["PostToolUse"]:
+        for hook in matcher.hooks:
+            await hook(data, "tu1", None)
+
+
+async def test_plain_turn_streams_events_and_persists():
+    async def script(options, client):
+        yield AssistantMessage(content=[TextBlock(text="hello")], model="m")
+        yield result(session_id="S1", text="hello")
+
+    engine, threads, _ = make_engine(script)
+    t = threads.create("t")
+    events = await collect(engine, t.id, "say hello")
+    assert [e.type for e in events] == ["turn_started", "text", "result"]
+    assert events[-1].data["session_id"] == "S1"
+    got = threads.get(t.id)
+    assert got.session_id == "S1" and got.engine == "claude"
+    assert [(m.role, m.content) for m in threads.messages(t.id)] == [("user", "say hello"), ("assistant", "hello")]
+
+
+async def test_second_turn_resumes_the_session():
+    seen = []
+
+    async def script(options, client):
+        seen.append(options.resume)
+        yield result(session_id="S1")
+
+    engine, threads, _ = make_engine(script)
+    t = threads.create()
+    await collect(engine, t.id, "one")
+    await collect(engine, t.id, "two")
+    assert seen == [None, "S1"]
+
+
+async def test_options_are_isolated_and_bill_the_subscription():
+    captured = {}
+
+    async def script(options, client):
+        captured["o"] = options
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    o = captured["o"]
+    assert o.setting_sources == [] and o.strict_mcp_config is True
+    assert o.env["ANTHROPIC_API_KEY"] == "" and o.env["ANTHROPIC_AUTH_TOKEN"] == ""
+    assert o.mcp_servers["oni"]["type"] == "http" and o.mcp_servers["oni"]["url"].endswith("/mcp")
+    assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch"}
+    assert o.permission_mode == "default" and o.can_use_tool is not None
+
+
+async def test_main_agent_cannot_use_the_web_but_the_researcher_can():
+    outcome = {}
+
+    async def script(options, client):
+        pre = options.hooks["PreToolUse"][0].hooks[0]
+        outcome["pre_main"] = await pre({"tool_name": "WebFetch"}, "t", None)
+        outcome["pre_sub"] = await pre({"tool_name": "WebFetch", "agent_id": "a1"}, "t", None)
+        outcome["perm_main"] = await options.can_use_tool("WebSearch", {}, ctx())
+        outcome["perm_sub"] = await options.can_use_tool("WebSearch", {}, ctx("a1"))
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    assert outcome["pre_main"]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert outcome["pre_sub"] == {}
+    assert isinstance(outcome["perm_main"], PermissionResultDeny)
+    assert isinstance(outcome["perm_sub"], PermissionResultAllow)
+
+
+async def test_taint_then_spend_needs_a_click_and_approve_runs_it():
+    outcome = {}
+
+    async def script(options, client):
+        outcome["clean"] = await options.can_use_tool("mcp__oni__runpod_run", {}, ctx())
+        await post(options, "Bash", {"command": "curl -s https://x.test"})
+        outcome["tainted"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__runpod_run", {}, ctx()))
+        yield AssistantMessage(content=[TextBlock(text="waiting")], model="m")
+        await outcome["tainted"]
+        yield result()
+
+    engine, threads, approvals = make_engine(script)
+    t = threads.create()
+    events = []
+
+    async def consume():
+        async for e in engine.run_turn(TurnRequest(t.id, "go")):
+            events.append(e)
+            if e.type == "approval_request":
+                assert approvals.resolve(e.data["id"], True)
+
+    await asyncio.wait_for(consume(), 5)
+    types = [e.type for e in events]
+    assert "taint" in types and "approval_request" in types and "approval_resolved" in types
+    assert isinstance(outcome["clean"], PermissionResultAllow)  # clean turn: unguarded
+    assert isinstance(outcome["tainted"].result(), PermissionResultAllow)  # approved
+
+
+async def test_declined_approval_denies_the_tool():
+    outcome = {}
+
+    async def script(options, client):
+        await post(options, "Bash", {"command": "wget http://x.test"})
+        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__runpod_run", {}, ctx()))
+        yield AssistantMessage(content=[TextBlock(text="x")], model="m")
+        await outcome["r"]
+        yield result()
+
+    engine, threads, approvals = make_engine(script)
+    t = threads.create()
+
+    async def consume():
+        async for e in engine.run_turn(TurnRequest(t.id, "go")):
+            if e.type == "approval_request":
+                approvals.resolve(e.data["id"], False)
+
+    await asyncio.wait_for(consume(), 5)
+    assert isinstance(outcome["r"].result(), PermissionResultDeny)
+
+
+async def test_quarantine_reader_does_not_taint_the_main_turn():
+    outcome = {}
+
+    async def script(options, client):
+        await post(options, "WebFetch", {"url": "https://x.test"}, agent_id="researcher-1")
+        outcome["r"] = await options.can_use_tool("mcp__oni__runpod_run", {}, ctx())
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    assert "taint" not in [e.type for e in events]
+    assert isinstance(outcome["r"], PermissionResultAllow)
+
+
+async def test_sends_ask_even_in_a_clean_turn():
+    outcome = {}
+
+    async def script(options, client):
+        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__send_email", {"to": "a@b.c"}, ctx()))
+        yield AssistantMessage(content=[TextBlock(text="x")], model="m")
+        await outcome["r"]
+        yield result()
+
+    engine, threads, approvals = make_engine(script)
+    t = threads.create()
+    asked = []
+
+    async def consume():
+        async for e in engine.run_turn(TurnRequest(t.id, "go")):
+            if e.type == "approval_request":
+                asked.append(e.data)
+                approvals.resolve(e.data["id"], False)
+
+    await asyncio.wait_for(consume(), 5)
+    assert asked and asked[0]["voice_approvable"] is False
+
+
+async def test_api_key_auth_triggers_the_billing_guard():
+    async def script(options, client):
+        yield SystemMessage(subtype="init", data={"apiKeySource": "ANTHROPIC_API_KEY"})
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    errors = [e for e in events if e.type == "error"]
+    assert errors and errors[0].data["kind"] == "billing"
+    assert FakeClient.last.interrupted is True
+
+
+async def test_subscription_init_passes_the_guard():
+    async def script(options, client):
+        yield SystemMessage(subtype="init", data={"apiKeySource": "none"})
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    assert not [e for e in events if e.type == "error"]
+
+
+async def test_rate_limit_failure_is_classified_and_usage_is_reported():
+    async def script(options, client):
+        yield RateLimitEvent(
+            rate_limit_info=RateLimitInfo(status="rejected", resets_at=1234, raw={
+                "status": "rejected", "resetsAt": 1234,
+                "unifiedWindows": {"five_hour": {"utilization": 1.0}}}),
+            uuid="u", session_id="s")
+        yield AssistantMessage(content=[], model="m", error="rate_limit")
+        yield result(text="usage limit reached", is_error=True)
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    err = next(e for e in events if e.type == "error")
+    assert err.data["kind"] == "rate_limit" and err.data["resets_at"] == 1234
+    assert engine.usage.snapshot.limited
+    assert next(e for e in events if e.type == "usage").data["five_hour"] == 1.0
+
+
+async def test_session_loss_rebuilds_context_from_the_oni_transcript():
+    prompts = []
+
+    async def script(options, client):
+        prompts.append(client.prompt)
+        yield result(session_id="S2")
+
+    engine, threads, _ = make_engine(script)
+    t = threads.create()
+    threads.append(t.id, "user", "my dog is called Biscuit")
+    threads.append(t.id, "assistant", "noted", engine="codex")
+    threads.set_session(t.id, "codex", "codex-sess")  # engine switch: nothing to resume on claude
+    await collect(engine, t.id, "what is my dog called?")
+    assert "Biscuit" in prompts[0] and "what is my dog called?" in prompts[0]
+
+
+async def test_tool_events_and_results_are_translated():
+    async def script(options, client):
+        yield AssistantMessage(content=[ToolUseBlock(id="tu1", name="Bash", input={"command": "ls"})], model="m")
+        yield UserMessage(content=[ToolResultBlock(tool_use_id="tu1", content="a\nb", is_error=False)])
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    use = next(e for e in events if e.type == "tool_use")
+    res = next(e for e in events if e.type == "tool_result")
+    assert use.data["name"] == "Bash" and res.data["ok"] is True and "a" in res.data["preview"]
+
+
+async def test_engine_exception_becomes_an_error_event_not_a_crash():
+    async def script(options, client):
+        raise RuntimeError("boom")
+        yield
+
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    assert events[-1].type == "error" and "boom" in events[-1].data["message"]
+
+
+async def test_unknown_thread_is_a_client_error():
+    engine, _, _ = make_engine(lambda o, c: None)
+    events = await collect(engine, "nope")
+    assert events[0].type == "error" and events[0].data["kind"] == "client"

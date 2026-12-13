@@ -1,0 +1,72 @@
+"""Paths, environment and the subscription-billing guard.
+
+Everything that reads configuration goes through here so tests can redirect state to a
+temp dir by setting ``ONI_DATA_DIR`` (see ``tests/conftest.py``).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Env vars that, if present in the Claude child process, force Console (pay-per-token)
+# billing instead of the claude.ai subscription. They are stripped from the engine env.
+BILLING_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def _expand(value: str) -> Path:
+    return Path(os.path.expanduser(value)).resolve()
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Resolved runtime settings. Build with :func:`get_settings`."""
+
+    data_dir: Path
+    vault_dir: Path
+    media_dir: Path
+    tools_host: str
+    tools_port: int
+    server_host: str
+    server_port: int
+    notify_handle: str
+    runpod_monthly_cap_usd: float
+
+    @property
+    def tools_url(self) -> str:
+        return f"http://{self.tools_host}:{self.tools_port}/mcp"
+
+    def db_path(self, name: str) -> Path:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        return self.data_dir / name
+
+
+def get_settings() -> Settings:
+    """Read settings from the environment (loading ``.env`` once, idempotent)."""
+    load_dotenv()
+    return Settings(
+        data_dir=_expand(os.environ.get("ONI_DATA_DIR", "~/.oni")),
+        vault_dir=_expand(os.environ.get("ONI_VAULT_DIR", "~/Documents/OniVault")),
+        media_dir=_expand(os.environ.get("ONI_MEDIA_DIR", "~/Documents/OniMedia")),
+        tools_host="127.0.0.1",
+        tools_port=int(os.environ.get("ONI_TOOLS_PORT", "8770")),
+        server_host=os.environ.get("ONI_SERVER_HOST", "127.0.0.1"),
+        server_port=int(os.environ.get("ONI_SERVER_PORT", "8765")),
+        notify_handle=os.environ.get("ONI_NOTIFY_HANDLE", "").strip(),
+        runpod_monthly_cap_usd=float(os.environ.get("RUNPOD_MONTHLY_CAP_USD", "20")),
+    )
+
+
+def engine_env() -> dict[str, str]:
+    """Environment for the Claude child process, with billing-forcing keys removed.
+
+    The SDK merges ``options.env`` over ``os.environ``; setting a key to ``""`` is the
+    only way to blank an inherited variable, so that is what we do. Verified by the
+    spike: ``apiKeySource`` reports ``none`` on the subscription.
+    """
+    return {key: "" for key in BILLING_KEYS}

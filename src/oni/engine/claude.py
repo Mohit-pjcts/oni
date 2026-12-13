@@ -1,0 +1,318 @@
+"""Claude engine: the Agent SDK on the claude.ai subscription.
+
+Responsibilities:
+- build isolated :class:`ClaudeAgentOptions` (no inherited plugins/MCP servers/settings,
+  billing keys stripped, oni-tools mounted over HTTP, a ``researcher`` quarantine subagent);
+- wire the taint gate: a PostToolUse hook marks the turn tainted, ``can_use_tool`` asks;
+- translate SDK messages into Oni :class:`~oni.events.Event` objects;
+- keep the Thread's transcript and ``session_id`` current so turns resume cheaply and a
+  lost session or an engine switch can be rebuilt from Oni's own transcript.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    AgentDefinition,
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    HookMatcher,
+    PermissionResultAllow,
+    PermissionResultDeny,
+    RateLimitEvent,
+    ResultMessage,
+    SystemMessage,
+    TextBlock,
+    ThinkingBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
+from oni.approvals import ApprovalBroker
+from oni.config import Settings, engine_env, get_settings
+from oni.engine.base import TurnRequest
+from oni.events import Event
+from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
+from oni.threads import ThreadStore
+from oni.usage import UsageTracker, is_rate_limit_error
+
+log = logging.getLogger(__name__)
+
+PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
+_DONE = object()
+
+DEFAULT_MODEL = "sonnet"
+BACKGROUND_MODEL = "haiku"
+MAX_TURNS = 40
+
+
+def _prompt(name: str) -> str:
+    return (PROMPTS / name).read_text(encoding="utf-8")
+
+
+def _preview(content: Any, limit: int = 400) -> str:
+    text = content if isinstance(content, str) else str(content)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+class ClaudeEngine:
+    """Runs turns through the Claude Agent SDK."""
+
+    name = "claude"
+
+    def __init__(
+        self,
+        threads: ThreadStore,
+        approvals: ApprovalBroker,
+        usage: UsageTracker,
+        settings: Settings | None = None,
+        client_factory: Callable[..., Any] = ClaudeSDKClient,
+    ) -> None:
+        self.threads = threads
+        self.approvals = approvals
+        self.usage = usage
+        self.settings = settings or get_settings()
+        self._client_factory = client_factory
+        self._running: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ options
+
+    def build_options(
+        self,
+        state: TurnState,
+        emit: Callable[[Event], Any],
+        resume: str | None,
+        model: str,
+    ) -> ClaudeAgentOptions:
+        """Isolated options for one turn. Pure apart from reading prompt files."""
+        scratch = self.settings.data_dir / "scratch"
+        scratch.mkdir(parents=True, exist_ok=True)
+
+        async def pre_tool_use(input_data, tool_use_id, context):
+            # Quarantine: only the researcher subagent may touch the web.
+            if input_data.get("tool_name") in UNTRUSTED_BUILTINS and not input_data.get("agent_id"):
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": (
+                            "The main agent has no web access. Delegate this to the "
+                            "`researcher` subagent and use its summary."
+                        ),
+                    }
+                }
+            return {}
+
+        async def post_tool_use(input_data, tool_use_id, context):
+            if input_data.get("agent_id"):  # a quarantine reader: its raw reads stay isolated
+                return {}
+            reason = taint_reason(input_data.get("tool_name", ""), input_data.get("tool_input"))
+            if reason and state.mark(reason):
+                await emit(Event("taint", {"tool": input_data.get("tool_name"), "reason": reason}))
+            return {}
+
+        async def can_use_tool(tool_name, tool_input, ctx):
+            if tool_name in UNTRUSTED_BUILTINS and not ctx.agent_id:
+                return PermissionResultDeny(
+                    message="The main agent has no web access; use the `researcher` subagent."
+                )
+            decision = decide(tool_name, tool_input, state)
+            if decision.kind == "allow":
+                return PermissionResultAllow()
+            approved = await self.approvals.request(
+                state.thread_id,
+                tool_name,
+                tool_input,
+                decision.reason,
+                emit,
+                voice_approvable=decision.voice_approvable,
+            )
+            if approved:
+                return PermissionResultAllow()
+            return PermissionResultDeny(message="Mohit declined this action.")
+
+        return ClaudeAgentOptions(
+            model=model,
+            system_prompt=_prompt("main.md"),
+            permission_mode="default",
+            can_use_tool=can_use_tool,
+            hooks={
+                "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
+                "PostToolUse": [HookMatcher(hooks=[post_tool_use])],
+            },
+            mcp_servers={"oni": {"type": "http", "url": self.settings.tools_url}},
+            strict_mcp_config=True,  # ignore plugin / claude.ai / user MCP servers
+            setting_sources=[],  # ignore ~/.claude settings, hooks, skills, CLAUDE.md
+            agents={
+                "researcher": AgentDefinition(
+                    description=(
+                        "Searches the web and reads pages in isolation, then returns a short "
+                        "factual summary with source URLs. Use for ANY internet lookup."
+                    ),
+                    prompt=_prompt("researcher.md"),
+                    tools=["WebSearch", "WebFetch"],
+                    model="sonnet",
+                )
+            },
+            resume=resume,
+            max_turns=MAX_TURNS,
+            cwd=str(scratch),
+            env=engine_env(),
+        )
+
+    # ------------------------------------------------------------------ turns
+
+    async def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
+        thread = self.threads.get(request.thread_id)
+        if thread is None:
+            yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
+            return
+
+        prior = self.threads.messages(thread.id)
+        resume = thread.session_id if thread.engine == self.name else None
+        prompt = request.prompt
+        if resume is None and prior:
+            # No session to resume (new engine, or a lost session): rebuild from our transcript.
+            prompt = (
+                "Earlier conversation in this thread, for context:\n\n"
+                + self.threads.replay_prompt(thread.id)
+                + "\n\n---\nNew message from Mohit:\n"
+                + request.prompt
+            )
+        self.threads.append(thread.id, "user", request.prompt)
+
+        queue: asyncio.Queue[Any] = asyncio.Queue()
+
+        async def emit(event: Event) -> None:
+            await queue.put(event)
+
+        state = TurnState(thread.id)
+        model = request.model or (BACKGROUND_MODEL if request.background else
+                                  os.environ.get("ONI_MODEL", DEFAULT_MODEL))
+        options = self.build_options(state, emit, resume, model)
+        await emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
+        task = asyncio.create_task(self._drive(thread.id, prompt, options, emit))
+        try:
+            while True:
+                item = await queue.get()
+                if item is _DONE:
+                    break
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.approvals.deny_all(thread.id)
+            self._running.pop(thread.id, None)
+
+    async def _drive(
+        self, thread_id: str, prompt: str, options: ClaudeAgentOptions, emit: Callable[[Event], Any]
+    ) -> None:
+        texts: list[str] = []
+        last_error: str | None = None
+        try:
+            async with self._client_factory(options=options) as client:
+                self._running[thread_id] = client
+                await client.query(prompt)
+                async for msg in client.receive_response():
+                    last_error = await self._translate(msg, thread_id, texts, last_error, emit, client)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # engine/transport failure: surface it, never crash the server
+            log.exception("claude engine failed")
+            await emit(Event("error", {"message": str(exc), "kind": "engine"}))
+        finally:
+            await emit(_DONE)  # type: ignore[arg-type]
+
+    async def _translate(
+        self,
+        msg: Any,
+        thread_id: str,
+        texts: list[str],
+        last_error: str | None,
+        emit: Callable[[Event], Any],
+        client: Any,
+    ) -> str | None:
+        """Turn one SDK message into zero or more events. Returns the latest error kind."""
+        if isinstance(msg, SystemMessage):
+            if msg.subtype == "init":
+                source = (msg.data or {}).get("apiKeySource")
+                if source not in (None, "none"):
+                    # An API key won over the subscription login: this would bill the Console.
+                    await emit(Event("error", {
+                        "kind": "billing",
+                        "message": f"Engine is authenticated via {source}, not the claude.ai "
+                                   "subscription. Stopping to avoid pay-per-token billing.",
+                    }))
+                    await client.interrupt()
+            return last_error
+
+        if isinstance(msg, RateLimitEvent):
+            snap = self.usage.update(msg.rate_limit_info.raw)
+            await emit(Event("usage", {
+                "five_hour": snap.five_hour, "seven_day": snap.seven_day,
+                "status": snap.status, "resets_at": snap.resets_at,
+            }))
+            return last_error
+
+        if isinstance(msg, AssistantMessage):
+            agent = msg.parent_tool_use_id
+            if msg.error:
+                last_error = msg.error
+            for block in msg.content:
+                if isinstance(block, TextBlock) and block.text.strip():
+                    if agent is None:
+                        texts.append(block.text)
+                    await emit(Event("text", {"text": block.text, "agent": agent}))
+                elif isinstance(block, ThinkingBlock) and block.thinking.strip():
+                    await emit(Event("thinking", {"text": block.thinking, "agent": agent}))
+                elif isinstance(block, ToolUseBlock):
+                    await emit(Event("tool_use", {
+                        "id": block.id, "name": block.name, "input": block.input, "agent": agent,
+                    }))
+            return last_error
+
+        if isinstance(msg, UserMessage) and isinstance(msg.content, list):
+            for block in msg.content:
+                if isinstance(block, ToolResultBlock):
+                    await emit(Event("tool_result", {
+                        "id": block.tool_use_id,
+                        "ok": not block.is_error,
+                        "preview": _preview(block.content),
+                    }))
+            return last_error
+
+        if isinstance(msg, ResultMessage):
+            final = msg.result or "\n\n".join(texts)
+            self.threads.set_session(thread_id, self.name, msg.session_id)
+            if final:
+                self.threads.append(thread_id, "assistant", final, engine=self.name)
+            if msg.is_error:
+                kind = "rate_limit" if is_rate_limit_error(last_error, msg.api_error_status) else "engine"
+                await emit(Event("error", {
+                    "kind": kind,
+                    "message": final or "; ".join(msg.errors or []) or "the engine reported an error",
+                    "resets_at": self.usage.snapshot.resets_at if kind == "rate_limit" else None,
+                }))
+            await emit(Event("result", {
+                "text": final, "session_id": msg.session_id, "is_error": msg.is_error,
+                "cost_usd": msg.total_cost_usd, "turns": msg.num_turns,
+            }))
+        return last_error
+
+    async def stop(self, thread_id: str) -> bool:
+        """Interrupt a running turn and deny any approval it is waiting on."""
+        client = self._running.get(thread_id)
+        self.approvals.deny_all(thread_id)
+        if client is None:
+            return False
+        await client.interrupt()
+        return True

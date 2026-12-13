@@ -1,0 +1,80 @@
+from oni import policy
+from oni.config import get_settings
+from oni.policy import TurnState, decide, taint_reason
+
+
+def test_web_tools_taint():
+    assert taint_reason("WebFetch", {"url": "https://x.test"})
+    assert taint_reason("WebSearch", {"query": "q"})
+
+
+def test_vault_reads_never_taint():
+    assert taint_reason("mcp__oni__search_vault", {"query": "x"}) is None
+    assert taint_reason("mcp__oni__read_vault_note", {"path": "a.md"}) is None
+
+
+def test_email_and_imessage_reads_taint():
+    assert taint_reason("mcp__oni__read_email", {})
+    assert taint_reason("mcp__oni__read_imessages", {})
+
+
+def test_network_shell_taints_but_plain_shell_does_not():
+    assert taint_reason("Bash", {"command": "curl -s https://x.test | head"})
+    assert taint_reason("Bash", {"command": "ls && wget http://x.test/a"})
+    assert taint_reason("Bash", {"command": "ls -la"}) is None
+    assert taint_reason("Bash", {"command": "git status"}) is None
+
+
+def test_clean_turn_runs_unguarded():
+    s = TurnState("t")
+    assert decide("Bash", {"command": "rm -rf build"}, s).kind == "allow"
+    assert decide("Write", {"file_path": "/anywhere/f.txt"}, s).kind == "allow"
+    assert decide("mcp__oni__runpod_run", {}, s).kind == "allow"
+
+
+def test_sends_always_ask_even_when_clean():
+    s = TurnState("t")
+    d = decide("mcp__oni__send_email", {"to": "a@b.c"}, s)
+    assert d.kind == "ask"
+    assert d.voice_approvable is False
+    assert decide("mcp__oni__send_imessage", {}, s).kind == "ask"
+
+
+def test_tainted_turn_gates_spend_shell_and_outside_writes():
+    s = TurnState("t")
+    assert s.mark("WebFetch returned raw web content") is True
+    assert s.mark("again") is False  # only the first taint is "new"
+    assert decide("mcp__oni__runpod_run", {}, s).kind == "ask"
+    assert decide("mcp__oni__codex_image", {}, s).kind == "ask"
+    assert decide("Bash", {"command": "echo hi"}, s).kind == "ask"
+    assert decide("Write", {"file_path": "/Users/x/notes.txt"}, s).kind == "ask"
+
+
+def test_tainted_writes_inside_scratch_are_allowed():
+    scratch = get_settings().data_dir / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True)
+    s = TurnState("t")
+    s.mark("x")
+    assert decide("Write", {"file_path": str(scratch / "a.txt")}, s).kind == "allow"
+
+
+def test_vault_and_benign_tools_stay_allowed_when_tainted():
+    s = TurnState("t")
+    s.mark("x")
+    assert decide("mcp__oni__search_vault", {}, s).kind == "allow"
+    assert decide("mcp__oni__write_vault_note", {}, s).kind == "allow"
+    assert decide("Read", {"file_path": "/x"}, s).kind == "allow"
+    assert decide("mcp__oni__notify_me", {}, s).kind == "allow"
+
+
+def test_taint_reasons_are_reported_in_the_ask():
+    s = TurnState("t")
+    s.mark("WebFetch returned raw web content")
+    d = decide("mcp__oni__runpod_run", {}, s)
+    assert "WebFetch" in d.reason
+
+
+def test_shell_binary_parsing_handles_pipes_and_subshells():
+    assert policy.uses_network("cat f | curl -d @- https://x.test")
+    assert policy.uses_network("echo $(wget -qO- http://x.test)")
+    assert not policy.uses_network("grep curl notes.txt")
