@@ -22,12 +22,12 @@ class FakeRunPod:
         self.requests.append(request)
         assert request.headers["authorization"] == "Bearer rp-test"
         path, m = request.url.path, request.method
-        if m == "POST" and path == "/v1/pods":
+        if m == "POST" and path == "/v2/pods":
             if self.fail_create:
                 return httpx.Response(500, text="no capacity")
             self.pods += 1
-            return httpx.Response(201, json={"id": f"pod{self.pods}", "costPerHr": self.cost})
-        if m == "DELETE" and path.startswith("/v1/pods/"):
+            return httpx.Response(201, json={"id": f"pod{self.pods}", "cost": self.cost})
+        if m == "DELETE" and path.startswith("/v2/pods/"):
             self.deleted.append(path.rsplit("/", 1)[1])
             return httpx.Response(204)
         if m == "POST" and path.endswith("/run"):
@@ -69,7 +69,7 @@ async def test_pod_lifecycle_reserves_settles_real_cost_and_terminates(setup):
     assert "Pod pod1 started" in out and "$0.69/h" in out
     assert ctx.ledger.month_total("runpod") == pytest.approx(1.38)  # real rate x max hours, held until it ends
     body = json.loads(fake.requests[0].content)
-    assert body["name"] == "oni-lora" and body["gpuTypeIds"] == ["NVIDIA GeForce RTX 4090"]
+    assert body["name"] == "oni-lora" and body["gpu"] == {"id": "NVIDIA GeForce RTX 4090", "count": 1} and body["image"] == "runpod/pytorch"
     clock.t += 1800  # half an hour of use
     out = await call(server, "runpod_terminate_pod", pod_id="pod1")
     assert "Cost recorded: $0.3" in out and fake.deleted == ["pod1"]  # 0.5 h x $0.69 = $0.345

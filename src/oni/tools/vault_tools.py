@@ -26,13 +26,18 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         people, courses, projects, preferences or past decisions. Do not use for live data
         (weather, prices, today's schedule)."""
         queries = [query, *(also or [])]
-        return vault.format_hits(query, vault.search_many(queries))
+        hits = vault.search_many(queries)
+        if ctx.usage:
+            ctx.usage.record_search(query, also, [h.path for h in hits], any(h.confident for h in hits))
+        return vault.format_hits(query, hits)
 
     @server.tool()
     def read_vault_note(note: str, section: str = "", query: str = "") -> str:
         """Read one Vault note by relative path (e.g. 'Projects/Oni.md') or exact title. To avoid
         loading a long note, pass `section` (a heading) or `query` (what you are looking for) and
         only those passages come back. A long note read without either is cut with an outline."""
+        if ctx.usage and (path := vault.resolve(note)) is not None:
+            ctx.usage.record_read(str(path.relative_to(vault.root)), query)
         return vault.read(note, query=query, section=section)
 
     @server.tool()

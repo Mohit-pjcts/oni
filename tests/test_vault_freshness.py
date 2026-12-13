@@ -1,6 +1,7 @@
 import time
 
-from oni.vault import Vault, index as ix
+from oni.vault import Vault
+from oni.vault import index as ix
 from oni.vault.embed import NullEmbedder
 
 
@@ -46,3 +47,42 @@ def test_search_many_merges_phrasings_and_boosts_agreement(tmp_path):
     assert hits[0].path == "Offer.md"
     assert v.search_many([]) == [] and v.search_many(["  ", ""]) == []
     assert v.search_many(["internship offer"]) == v.search("internship offer")
+
+
+# -- usage log (which note did a search lead to) -------------------------------------------------
+def test_usage_log_pairs_a_read_with_the_search_before_it(tmp_path):
+    from oni.vault.usage_log import UsageLog
+
+    t = [1000.0]
+    log = UsageLog(tmp_path / "u.sqlite", clock=lambda: t[0])
+    log.record_search("sohan", None, ["People/Sohan.md", "Sohan — CV.md"], True)
+    t[0] += 5
+    log.record_read("Sohan — CV.md")  # 2nd result
+    log.record_search("moodle", ["course links"], ["A.md"], False)
+    t[0] += 5
+    log.record_read("B.md")  # not in the results
+    t[0] += 2000
+    log.record_read("C.md")  # too late to belong to any search
+    pairs = log.pairs()
+    assert [(p["query"], p["read"], p["rank"]) for p in pairs] == [("sohan", "Sohan — CV.md", 2), ("moodle", "B.md", None)]
+    s = log.stats()
+    assert s["searches"] == 2 and s["read_was_top_1"] == 0.0 and s["read_was_top_3"] == 0.5 and s["read_not_in_results"] == 0.5
+
+
+async def test_search_and_read_tools_log_and_a_broken_log_never_breaks_search(tmp_path):
+    from oni.tools.server import build_server
+    from oni.vault.usage_log import UsageLog
+
+    from .test_tools import call, make_ctx
+
+    ctx, _ = make_ctx(tmp_path)
+    ctx.vault.create("Colours", "Mohit's favourite colour is teal.")
+    ctx.usage = UsageLog(tmp_path / "u.sqlite")
+    server = build_server(ctx)
+    assert "Colours" in await call(server, "search_vault", query="favourite colour teal")
+    await call(server, "read_vault_note", note="Colours")
+    [pair] = ctx.usage.pairs()
+    assert pair["query"] == "favourite colour teal" and pair["read"].endswith("Colours.md") and pair["rank"] == 1
+
+    ctx.usage._db = None  # sabotage: every log write now raises inside the logger
+    assert "Colours" in await call(server, "search_vault", query="favourite colour teal")  # search still works

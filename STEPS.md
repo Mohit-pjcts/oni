@@ -482,3 +482,26 @@ Honest read: ORDERING within the list is weak on real keyword-style queries (ran
 98% of the time, which is what matters for an agent that reads the results. A real rank-1 gain would need a bigger
 labelled set (the Vault's own wikilink graph or a month of v2 usage logged with Claude's chosen note), or a
 keyword-trained reranker. Not done.
+
+## 24. Live key checks, RunPod host fix, Vault usage log (2026-12-14)
+
+24.1 First live check of the provider keys (read-only, no spend, values never printed):
+  ElevenLabs OK (Starter, 6,201 / 51,434 credits used) · Hugging Face OK (fine-grained token) · Langfuse OK (HTTP 200)
+  · RunPod API key OK · RunPod S3 NOT TESTABLE: the account has no network volumes
+  (`GET /v2/network-volumes` -> `[]`), so `RUNPOD_NETWORK_VOLUME_ID`/`RUNPOD_S3_DATACENTER` have nothing to point at.
+  Creating a volume costs money, so I did not. The S3 tools stay mock-tested only.
+24.2 BUG FOUND BY THE LIVE CHECK: the pod API host in `runpod_tools.py`, `rest.runpod.io/v1`, is copied from RunPod's
+  own published OpenAPI file but is NXDOMAIN in public DNS (1.1.1.1 and 8.8.8.8), so every pod call would have failed.
+  The official SDK (read from GitHub) uses `https://api.runpod.io/v2`, verified live with `GET /v2/pods`. Differences
+  fixed: list returns `{"pods": [...]}`; create body is `image`, `gpu: {id, count}`, `disk`, `ports`, `env`; the hourly
+  rate comes back as `cost` (not `costPerHr`). `RUNPOD_API_BASE_URL` overrides the host. Oni's own client now lists the
+  account's real pods. Create/terminate are still only mock-tested: a real pod bills, and the watchdog only ever
+  touches pods named `oni-*`, so the account's existing exited ComfyUI pod (not Oni's) is never touched.
+  Lesson (again): a mocked HTTP test cannot catch a wrong hostname; only a live call did.
+24.3 `oni/vault/usage_log.py` + `evals/mine_usage_log.py`: every `search_vault` (query, phrasings, ranked results,
+  confidence) and every `read_vault_note` is recorded in `~/.oni/vault_usage.sqlite` (outside the repo: queries are
+  personal). A read within 10 minutes of a search pairs with it = "the model judged this note the answer".
+  `python -m evals.mine_usage_log` prints live stats (how often the note read next was the top hit / in the top 3 / not in
+  the results at all); `--write` exports `evals/private/usage.json` for the eval harness. Logging is best-effort: a
+  broken logger is swallowed (tested), never fails a search. This replaces mining v1 checkpoints with a clean, growing
+  label set; tune only once it has a few hundred pairs.

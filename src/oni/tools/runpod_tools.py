@@ -6,14 +6,14 @@ Never asks per job (except on a tainted turn, see policy), but **fails closed on
 * Every paid action first *reserves* an estimate; a reservation that would pass the cap is refused.
 * A pod always has a hard deadline (``max_hours``). The watchdog (:meth:`Watchdog.sweep`, run every
   minute by the tools server) terminates overdue pods and settles their real cost.
-* After a pod is created the real ``costPerHr`` replaces the table estimate; if that pushes the month
+* After a pod is created the real hourly ``cost`` replaces the table estimate; if that pushes the month
   over the cap the pod is terminated immediately.
 * No billable call is ever retried; one job = one ledger id.
 
 LIMITS, stated plainly: RunPod's REST API exposes no GPU-utilisation signal, so "idle >15 minutes"
 cannot be detected for pods; the deadline is the backstop (serverless flex workers scale to zero on
 their own). Rate tables below are conservative planning numbers and are UNVERIFIED against live
-prices; the pod's own ``costPerHr`` and the post-run settle are the truth. This module has been
+prices; the pod's own ``cost`` and the post-run settle are the truth. This module has been
 exercised only against a mocked HTTP API (no RunPod key existed when it was written).
 """
 
@@ -40,7 +40,9 @@ from oni.tools.context import ToolContext
 
 log = logging.getLogger(__name__)
 
-REST = "https://rest.runpod.io/v1"
+# The host in RunPod's published OpenAPI file (rest.runpod.io) does not exist in DNS; the official SDK and the live
+# API use api.runpod.io/v2 (verified 2026-12-14 with GET /v2/pods). Override with RUNPOD_API_BASE_URL.
+REST = os.environ.get("RUNPOD_API_BASE_URL", "https://api.runpod.io").rstrip("/") + "/v2"
 RUN = "https://api.runpod.ai/v2"
 PROVIDER = "runpod"
 MAX_PODS = 2
@@ -48,7 +50,7 @@ MAX_HOURS = 6.0
 POD_PREFIX = "oni-"
 SERVERLESS_USD_PER_SECOND = 0.0010  # UNVERIFIED planning rate (flex workers ~0.0003-0.002)
 POLL_S = 3.0
-RATE_PER_HOUR = {  # UNVERIFIED conservative planning rates, replaced by the pod's own costPerHr
+RATE_PER_HOUR = {  # UNVERIFIED conservative planning rates, replaced by the pod's own hourly cost
     "NVIDIA GeForce RTX 4090": 0.80, "NVIDIA GeForce RTX 3090": 0.50, "NVIDIA GeForce RTX 5090": 1.30,
     "NVIDIA RTX A5000": 0.40, "NVIDIA A40": 0.60, "NVIDIA L40S": 1.10, "NVIDIA RTX 6000 Ada Generation": 1.20,
     "NVIDIA A100 80GB PCIe": 2.20, "NVIDIA A100-SXM4-80GB": 2.40, "NVIDIA H100 80GB HBM3": 3.50, "NVIDIA H200": 4.50,
@@ -99,7 +101,8 @@ class RunPodApi:
         await self._req("DELETE", f"{REST}/pods/{pod_id}")
 
     async def list_pods(self) -> list[dict]:
-        return await self._req("GET", f"{REST}/pods") or []
+        data = await self._req("GET", f"{REST}/pods") or {}
+        return data.get("pods", []) if isinstance(data, dict) else data
 
     async def submit(self, endpoint_id: str, payload: dict) -> dict:
         return await self._req("POST", f"{RUN}/{endpoint_id}/run", json={"input": payload})
@@ -254,15 +257,15 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
             ctx.ledger.reserve(PROVIDER, ledger_id, est_rate * max_hours, cap, note=f"pod {gpu} x{max_hours}h")
         except CapExceeded as exc:
             return f"Error: refused, {exc}."
-        body: dict[str, Any] = {"name": f"{POD_PREFIX}{name}"[:60], "imageName": image, "gpuTypeIds": [gpu], "gpuCount": 1,
-                                "containerDiskInGb": container_disk_gb, "ports": ports or [], "env": pod_env}
+        body: dict[str, Any] = {"name": f"{POD_PREFIX}{name}"[:60], "image": image, "gpu": {"id": gpu, "count": 1},
+                                "disk": container_disk_gb, "ports": ports or [], "env": pod_env, "startSsh": True}
         try:
             pod = await api.create_pod(body)  # one attempt: a retry of a billable call is a second charge
         except RunPodError as exc:
             ctx.ledger.release(ledger_id)
             return f"Error: {exc}"
         pod_id = pod["id"]
-        rate = float(pod.get("costPerHr") or est_rate)
+        rate = float(pod.get("cost") or pod.get("costPerHr") or est_rate)  # live API reports $/h as "cost"
         ctx.ledger.settle(ledger_id, rate * max_hours)  # the real rate replaces the table estimate
         dog.add_pod(pod_id, ledger_id, body["name"], gpu, rate, max_hours)
         if ctx.ledger.month_total(PROVIDER) > cap:
