@@ -26,6 +26,13 @@ describe("runLayout", () => {
     expect(next.length).toBe(62);
   });
 
+  it("grows along the long side of the pane (wide pane -> wider graph, tall pane -> taller)", () => {
+    // a loose cloud (no links) is shaped by the centring pull alone
+    const spread = (xy: Float32Array, axis: 0 | 1) => { const v = Array.from({ length: xy.length / 2 }, (_, i) => xy[2 * i + axis]); return Math.max(...v) - Math.min(...v); };
+    const wide = runLayout({ n: 80, links: [], aspect: 0.5 }), tall = runLayout({ n: 80, links: [], aspect: 2 });
+    expect(spread(wide, 0) / spread(wide, 1)).toBeGreaterThan(spread(tall, 0) / spread(tall, 1));
+  });
+
   it("handles no links and no nodes", () => {
     expect(runLayout({ n: 0, links: [] }).length).toBe(0);
     expect([...runLayout({ n: 5, links: [] })].every(Number.isFinite)).toBe(true);

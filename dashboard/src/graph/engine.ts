@@ -8,7 +8,9 @@ import { Application, Container, Graphics, Text, Ticker } from "pixi.js";
 import { makeForces } from "./layout";
 
 export interface GNode { id: string; label: string; r: number; color: number; kind?: string; /** Name always shown (hubs, the supervisor). */ pinned?: boolean }
-export interface GraphData { nodes: GNode[]; links: [number, number][]; xy: Float32Array }
+export interface GraphTune { linkDistance?: number | ArrayLike<number>; charge?: number; aspect?: number }
+/** `tune` must be the one the layout was computed with, so the live physics keeps the same shape. */
+export interface GraphData { nodes: GNode[]; links: [number, number][]; xy: Float32Array; tune?: GraphTune }
 
 export interface GraphTheme {
   edge: number; edgeAlpha: number; label: number; accent: number; fontFamily: string;
@@ -69,6 +71,9 @@ export class GraphView {
   private sim: Simulation<SimNode, undefined> | null = null;
   private simNodes: SimNode[] = [];
   private dragging = -1;
+  private breathing = false;
+  /** True until the user pans or zooms (or the camera follows something): then a resize no longer re-fits. */
+  private autoFit = true;
   private ro: ResizeObserver | null = null;
   private reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   private cleanup: (() => void)[] = [];
@@ -79,9 +84,9 @@ export class GraphView {
   onNodeClick: ((i: number) => void) | null = null;
   onHover: ((i: number) => void) | null = null;
 
-  private constructor(private host: HTMLElement, private theme: GraphTheme, private tune: { linkDistance?: number | ArrayLike<number>; charge?: number }) {}
+  private constructor(private host: HTMLElement, private theme: GraphTheme, private tune: GraphTune) {}
 
-  static async create(host: HTMLElement, theme: GraphTheme = DEFAULT_THEME, tune: { linkDistance?: number | ArrayLike<number>; charge?: number } = {}): Promise<GraphView> {
+  static async create(host: HTMLElement, theme: GraphTheme = DEFAULT_THEME, tune: GraphTune = {}): Promise<GraphView> {
     const g = new GraphView(host, theme, tune);
     const app = new Application();
     await app.init({
@@ -109,8 +114,9 @@ export class GraphView {
 
   // ------------------------------------------------------------------ data
 
-  setData(data: GraphData): void {
-    this.sim?.stop(); this.sim = null;
+  /** `unfold`: start the nodes bunched up and let the physics open them out to the saved layout (a short, one-off animation). */
+  setData(data: GraphData, unfold = false): void {
+    this.sim?.stop(); this.sim = null; this.breathing = false;
     this.data = data;
     this.xy = Float32Array.from(data.xy);
     this.adj = data.nodes.map(() => []);
@@ -120,6 +126,15 @@ export class GraphView {
     this.reindex();
     this.dirtyStatic = true;
     this.fit(0);
+    if (unfold && !this.reduceMotion && data.nodes.length > 1) {
+      const n = data.nodes.length;
+      let cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) { cx += this.xy[2 * i]; cy += this.xy[2 * i + 1]; }
+      cx /= n; cy /= n;
+      for (let i = 0; i < n; i++) { this.xy[2 * i] = cx + (this.xy[2 * i] - cx) * 0.35; this.xy[2 * i + 1] = cy + (this.xy[2 * i + 1] - cy) * 0.35; }
+      this.ensureSim().alpha(0.9);
+    }
+    this.reindex();
     this.request();
   }
 
@@ -155,20 +170,29 @@ export class GraphView {
     this.world.scale.set(this.view.s);
   }
 
-  fit(ms = 0, pad = 36): void {
+  fit(ms = 0, pad = 28): void {
     if (!this.data || !this.app) return;
     const n = this.xy.length / 2;
     if (n === 0) return;
-    let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
-    for (let i = 0; i < n; i++) { minx = Math.min(minx, this.xy[2 * i]); maxx = Math.max(maxx, this.xy[2 * i]); miny = Math.min(miny, this.xy[2 * i + 1]); maxy = Math.max(maxy, this.xy[2 * i + 1]); }
+    // Ignore the outermost 1% on each side: a couple of unlinked notes drifting far away must not shrink everything else.
+    const edge = (axis: 0 | 1) => {
+      const v = new Float32Array(n);
+      for (let i = 0; i < n; i++) v[i] = this.xy[2 * i + axis];
+      v.sort();
+      const k = n > 50 ? Math.floor(n * 0.01) : 0;
+      return [v[k], v[n - 1 - k]] as const;
+    };
+    const [minx, maxx] = edge(0), [miny, maxy] = edge(1);
     const w = this.app.screen.width, h = this.app.screen.height;
     const s = clamp(Math.min((w - 2 * pad) / Math.max(1, maxx - minx), (h - 2 * pad) / Math.max(1, maxy - miny)), 0.05, 4);
+    this.autoFit = true;
     this.goTo({ s, x: w / 2 - ((minx + maxx) / 2) * s, y: h / 2 - ((miny + maxy) / 2) * s }, ms);
   }
 
   /** Glide the camera so node `i` is centred (zoomed in to at least `minScale`). */
   focus(i: number, minScale = 1.1, ms = 800): void {
     if (!this.data || !this.app) return;
+    this.autoFit = false;
     const s = Math.max(this.view.s, minScale);
     this.goTo({ s, x: this.app.screen.width / 2 - this.xy[2 * i] * s, y: this.app.screen.height / 2 - this.xy[2 * i + 1] * s }, ms);
   }
@@ -182,9 +206,8 @@ export class GraphView {
   private resize(): void {
     if (this.destroyed || !this.app) return;
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
-    const first = this.app.screen.width <= 1;
     this.app.renderer.resize(w, h);
-    if (first) this.fit(0);
+    if (this.autoFit) this.fit(0);  // resized (a divider, full screen) and the user hasn't taken the camera: keep the whole graph in view
     this.request();
   }
 
@@ -193,6 +216,7 @@ export class GraphView {
   glow(i: number, o: GlowOpts): GlowHandle {
     const g: Glow = { i, t0: performance.now(), o, releasedAt: null };
     this.glows.push(g);
+    if (o.ring) this.kick(i);
     this.request();
     return { release: () => { if (g.releasedAt === null) { g.releasedAt = performance.now(); this.request(); } } };
   }
@@ -223,12 +247,12 @@ export class GraphView {
   private frame = (now: number): void => {
     this.raf = 0;
     if (this.destroyed) return;
-    const busyDrag = this.interacting || (this.sim !== null && this.sim.alpha() > this.sim.alphaMin());
-    // Tiered frame rate: interaction at the display rate, quick effects (a pulse, a ring, a camera glide) ~30 fps, slow
-    // fades ~10 fps, and a steady glow or an idle graph no frames at all.
-    const gap = busyDrag ? 0 : this.tween || this.fast ? 32 : 96;
+    // Tiered frame rate: interaction at the display rate, quick effects (a pulse, a ring, a camera glide)
+    // ~30 fps, the slow drift of the physics ~20 fps, slow fades ~10 fps, and a steady glow or an idle graph no frames at all.
+    const gap = this.interacting ? 0 : this.tween || this.fast ? 32 : this.simLive() ? 50 : 96;
     if (now - this.lastFrame < gap) { this.request(); return; }
     this.lastFrame = now;
+    const physics = this.stepSim();
 
     let moving = false;
     if (this.tween) {
@@ -242,7 +266,7 @@ export class GraphView {
     Ticker.system.update(now);
     this.app.renderer.render(this.app.stage);
     this.frames++;
-    if (animating || moving || busyDrag) this.request();
+    if (animating || moving || physics || this.interacting) this.request();
   };
 
   private rebuildStatic(): void {
@@ -347,7 +371,18 @@ export class GraphView {
 
   private placeLabels(want: Map<number, { alpha: number; strong: boolean }>): void {
     const d = this.data;
-    const entries = [...want.entries()].sort((a, b) => b[1].alpha - a[1].alpha).slice(0, MAX_LABELS);
+    // Highest priority first (the lit and named ones), then skip any label that would sit on top of one already placed.
+    const ranked = [...want.entries()].sort((a, b) => Number(b[1].strong) - Number(a[1].strong) || b[1].alpha - a[1].alpha);
+    const entries: [number, { alpha: number; strong: boolean }][] = [];
+    const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    if (d) for (const e of ranked) {
+      if (entries.length >= MAX_LABELS) break;
+      const n = d.nodes[e[0]], k = e[1].strong ? 1 : 0.9, w = Math.min(n.label.length, 42) * 6.4 * k + 6;
+      const sx = this.view.x + this.xy[2 * e[0]] * this.view.s, sy = this.view.y + this.xy[2 * e[0] + 1] * this.view.s + n.r * this.view.s + 4;
+      const box = { x0: sx - w / 2, x1: sx + w / 2, y0: sy, y1: sy + 15 };
+      if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
+      boxes.push(box); entries.push(e);
+    }
     while (this.labels.length < entries.length) {
       const t = new Text({ text: "", style: { fontFamily: this.theme.fontFamily, fontSize: 12, fill: this.theme.label, fontWeight: "500" } });
       t.anchor.set(0.5, 0); t.resolution = Math.min(window.devicePixelRatio || 1, 2);
@@ -386,7 +421,7 @@ export class GraphView {
       downAt = { x: px, y: py }; moved = 0;
       try { c.setPointerCapture(e.pointerId); } catch { /* no capture (synthetic pointer): dragging still works */ }
       if (i >= 0) { drag = i; this.beginDrag(i); } else { pan = { x: px, y: py, vx: this.view.x, vy: this.view.y }; c.style.cursor = "grabbing"; }
-      this.interacting = true; this.tween = null; this.onUserMove?.(); this.request();
+      this.interacting = true; this.tween = null; this.autoFit = false; this.onUserMove?.(); this.request();
     });
     on(c, "pointermove", (e: PointerEvent) => {
       const { px, py } = local(e);
@@ -408,39 +443,92 @@ export class GraphView {
       const { px, py } = local(e), { wx, wy } = world(px, py);
       const s = clamp(this.view.s * Math.exp(-e.deltaY * 0.0016), 0.05, 10);
       this.view = { s, x: px - wx * s, y: py - wy * s };
-      this.tween = null; this.onUserMove?.(); this.request();
+      this.tween = null; this.autoFit = false; this.onUserMove?.(); this.request();
     }, { passive: false });
   }
 
-  // Dragging a node pushes its neighbours (the same forces as the layout) and settles by itself: the simulation only
-  // exists, and only costs CPU, between pointer-down and the moment it cools.
+  // ---- physics. The simulation is created lazily and driven BY HAND from the frame loop (its own timer is stopped), so it
+  // only ticks when we draw. It runs in three situations: the opening unfold, a drag, and "breathing" while Oni is working
+  // (a slow wander plus ripples where it reads). Otherwise it is cooled and the graph draws nothing.
+  private ensureSim(): Simulation<SimNode, undefined> {
+    if (this.sim) return this.sim;
+    const d = this.data!;
+    this.simNodes = d.nodes.map((_, k) => ({ i: k, x: this.xy[2 * k], y: this.xy[2 * k + 1], vx: 0, vy: 0 }));
+    const f = makeForces(d.links, { ...this.tune, ...d.tune, radius: d.nodes.map((n) => n.r) });
+    const drift = () => {
+      if (!this.breathing) return;
+      const t = performance.now(), k = 0.11;
+      for (const n of this.simNodes) {
+        n.vx = (n.vx ?? 0) + Math.cos(t * 0.0006 + n.i * 1.713) * k;
+        n.vy = (n.vy ?? 0) + Math.sin(t * 0.0007 + n.i * 2.399) * k;
+      }
+    };
+    this.sim = forceSimulation<SimNode>(this.simNodes).stop().alpha(0).alphaDecay(0.045).velocityDecay(0.42)
+      .force("link", f.link as never).force("charge", f.charge as never).force("x", f.x as never).force("y", f.y as never)
+      .force("collide", f.collide as never).force("drift", drift as never);
+    return this.sim;
+  }
+
+  private simLive(): boolean {
+    const s = this.sim;
+    return s !== null && (s.alphaTarget() > 0 || s.alpha() > s.alphaMin());
+  }
+
+  /** One physics step, if the simulation is awake. Returns true while it still needs more frames. */
+  private stepSim(): boolean {
+    const s = this.sim;
+    if (!s || !this.simLive()) return false;
+    s.tick();
+    for (const n of this.simNodes) { this.xy[2 * n.i] = n.x; this.xy[2 * n.i + 1] = n.y; }
+    this.dirtyStatic = true;
+    if (!this.simLive()) this.reindex();  // it just cooled: refresh the hit-test grid once
+    return true;
+  }
+
+  /** While true, the graph drifts gently (Oni is working). Turning it off lets the simulation cool and the graph go still. */
+  breathe(on: boolean): void {
+    if (!this.data || this.reduceMotion || on === this.breathing) return;
+    this.breathing = on;
+    const s = this.ensureSim();
+    s.alphaTarget(on ? 0.05 : 0);
+    if (on && s.alpha() < 0.05) s.alpha(0.05);
+    this.request();
+  }
+
+  /** A ripple: the neighbours of node `i` are shoved outward and the graph springs back. */
+  kick(i: number): void {
+    if (!this.data || this.reduceMotion) return;
+    const s = this.ensureSim(), n = this.simNodes[i];
+    for (const j of this.adj[i]) {
+      const m = this.simNodes[j], dx = m.x - n.x, dy = m.y - n.y, d = Math.hypot(dx, dy) || 1;
+      m.vx = (m.vx ?? 0) + (dx / d) * 5; m.vy = (m.vy ?? 0) + (dy / d) * 5;
+    }
+    n.vx = (n.vx ?? 0) * 0.2; n.vy = (n.vy ?? 0) * 0.2;
+    if (s.alpha() < 0.35) s.alpha(0.35);
+    this.request();
+  }
+
   private beginDrag(i: number): void {
     if (!this.data) return;
-    if (!this.sim) {
-      this.simNodes = this.data.nodes.map((_, k) => ({ i: k, x: this.xy[2 * k], y: this.xy[2 * k + 1], vx: 0, vy: 0 }));
-      const radius = this.data.nodes.map((n) => n.r);
-      const f = makeForces(this.data.links, { ...this.tune, radius });
-      this.sim = forceSimulation<SimNode>(this.simNodes).alphaDecay(0.045).velocityDecay(0.42)
-        .force("link", f.link as never).force("charge", f.charge as never).force("x", f.x as never).force("y", f.y as never).force("collide", f.collide as never)
-        .on("tick", () => {
-          for (const n of this.simNodes) { this.xy[2 * n.i] = n.x; this.xy[2 * n.i + 1] = n.y; }
-          this.dirtyStatic = true; this.request();
-        });
-    }
+    const s = this.ensureSim();
     this.dragging = i;
     const n = this.simNodes[i]; n.fx = n.x; n.fy = n.y;
-    this.sim.alphaTarget(0.25).restart();
+    s.alphaTarget(0.25);
+    if (s.alpha() < 0.25) s.alpha(0.25);
   }
   private dragTo(wx: number, wy: number): void {
     const n = this.simNodes[this.dragging];
-    if (n) { n.fx = wx; n.fy = wy; }
+    if (n) { n.fx = wx; n.fy = wy; this.request(); }
   }
   private endDrag(): void {
-    this.sim?.alphaTarget(0);
+    this.sim?.alphaTarget(this.breathing ? 0.05 : 0);
     this.simNodes.forEach((n) => { n.fx = null; n.fy = null; });
     this.dragging = -1;
-    this.reindex();
+    this.request();
   }
+
+  /** A copy of the current node positions (x,y pairs), for tests and the perf readout. */
+  positions(): Float32Array { return Float32Array.from(this.xy); }
 
   // ------------------------------------------------------------------ teardown
 

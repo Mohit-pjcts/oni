@@ -670,3 +670,22 @@ keyword-trained reranker. Not done.
 32.7 NOT VERIFIED: voice inside the split view (needs a mic and spends ElevenLabs credits), the light theme, node drag and the
   "follow Oni" takeover on a real display, the Tauri `Oni.app` rebuild, and, above all, how it FEELS: smoothness on his display is
   his call. The approval card was checked with a stubbed approval response, not a real gate.
+
+## 33. Graph feedback: motion, buttons, spacing (2026-12-14)
+
+33.1 FEEDBACK (screenshot): nodes and links never move; the expand and "watch" buttons do nothing; it feels cramped.
+33.2 CAUSES, all mine: (a) a resting graph was deliberately fully static, and the only physics was on drag (which DOES work: checked with real
+  mouse events); (b) the "expand" icon was really a re-fit button, which does nothing on an already-fitted graph, and "follow" only flipped
+  a flag with no visible state; (c) two unlinked notes drifted far out and, because fit used the full bounding box, shrank the whole graph;
+  layout was also tight and agent labels overlapped.
+33.3 FIXES: the graphs now unfold from a bunched start when the split view opens, drift gently and ripple (neighbours are shoved when a note is
+  read or a tool is called) while any turn is running, and go completely still afterwards (frames stop; verified: 0 movement, 0 frames at rest;
+  ~9-15 units average drift on a ~900-wide graph during a turn). The physics is driven by hand from the frame loop (~20 fps), not a timer.
+  Buttons: Fit (own icon), real Full screen per graph (Esc restores; hidden panes stay mounted), and Follow now reads "following Oni" /
+  "follow Oni", glides to the last note on toggle-on, and works in the agent graph too (zooms to the tool in use, refits when the turn ends).
+  Roomier: longer links and stronger repulsion, centring pull weaker along the pane's long side (aspect-aware), fit ignores the outer 1%,
+  labels skip any position another label already holds, and a resize refits unless the user took the camera.
+33.4 COST, measured (headless Chrome, software rendering, so an upper bound): idle = 0 frames; during a turn ~17% of the page's main thread
+  (physics 1.4 ms + redraw 1.2 ms per frame on the Vault graph, ~0.5 ms on the agent graph, ~20 fps); back to ~0 about 3 s after the turn ends.
+  The trade-off is explicit: motion only while Oni works. A permanent idle drift would cost that same ~17% all the time.
+33.5 NOT VERIFIED: how the motion feels on his display. Maximize and follow were clicked in headless Chrome; the light theme still not looked at.

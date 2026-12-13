@@ -21,7 +21,7 @@ function layoutInWorker(input: LayoutInput): Promise<Float32Array> {
 
 /** Positions for `ids`: from the cache if the version matches, else computed (seeded from the last cache) and stored. */
 export async function layoutFor(name: string, version: string, ids: string[], links: [number, number][], radius: ArrayLike<number>,
-                                opts: Pick<LayoutInput, "linkDistance" | "charge"> = {}): Promise<Float32Array> {
+                                opts: Pick<LayoutInput, "linkDistance" | "charge" | "aspect"> = {}): Promise<Float32Array> {
   const cached = read(name);
   if (cached && cached.version === version && cached.ids.length === ids.length) return Float32Array.from(cached.xy);
   const old = new Map<string, [number, number]>();

@@ -12,13 +12,16 @@ export interface LayoutInput {
   /** One distance for every link, or one per link (same order as `links`). */
   linkDistance?: number | ArrayLike<number>;
   charge?: number;
+  /** Pane height / width: the centring pull is weaker along the long side, so the graph grows to fill the pane instead of leaving bands of empty space. */
+  aspect?: number;
   iterations?: number;
 }
 
 interface N extends SimulationNodeDatum { i: number }
 
 /** Same forces for the one-off layout and the live drag simulation, so a dragged node behaves like the laid-out graph. */
-export function makeForces(links: [number, number][], o: Pick<LayoutInput, "linkDistance" | "charge" | "radius">) {
+export function makeForces(links: [number, number][], o: Pick<LayoutInput, "linkDistance" | "charge" | "radius" | "aspect">) {
+  const a = Math.min(2.5, Math.max(0.4, o.aspect ?? 1)), pull = 0.03;
   const perLink = typeof o.linkDistance === "object" ? o.linkDistance : null;
   const distance = typeof o.linkDistance === "number" ? o.linkDistance : perLink ? Math.max(...Array.from(perLink)) : 34;
   return {
@@ -26,8 +29,8 @@ export function makeForces(links: [number, number][], o: Pick<LayoutInput, "link
       .id((d) => d.i).distance(perLink ? (_l, i) => perLink[i] : distance).strength(0.5),
     charge: forceManyBody<N>().strength(o.charge ?? -48).distanceMax(distance * 12).theta(0.9),
     center: forceCenter<N>(0, 0).strength(0.05),
-    x: forceX<N>(0).strength(0.03),
-    y: forceY<N>(0).strength(0.03),
+    x: forceX<N>(0).strength(a < 1 ? pull * a * a * a : pull),
+    y: forceY<N>(0).strength(a > 1 ? pull / (a * a * a) : pull),
     collide: forceCollide<N>((d) => (o.radius ? o.radius[d.i] : 2) + 1.2).iterations(1),
   };
 }
