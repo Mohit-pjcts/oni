@@ -1,0 +1,96 @@
+// Typed client for the Oni backend (docs: src/oni/server.py). No framework imports so it is unit-testable.
+
+export type EventType =
+  | "turn_started" | "text" | "thinking" | "tool_use" | "tool_result" | "approval_request"
+  | "approval_resolved" | "taint" | "usage" | "result" | "error";
+
+export interface OniEvent {
+  type: EventType;
+  data: Record<string, any>;
+  ts: number;
+}
+
+export interface Thread { id: string; title: string; project_id: string | null; engine: string; updated_at: number; running?: boolean }
+export interface StoredMessage { id: number; role: "user" | "assistant"; content: string; created_at: number }
+export interface Health {
+  status: string;
+  engine: string;
+  active_turns: string[];
+  usage: { five_hour: number | null; seven_day: number | null; status: string | null; resets_at: number | null };
+  defer_background: boolean;
+}
+export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
+
+/** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
+export class SseParser {
+  private buffer = "";
+
+  push(chunk: string): OniEvent[] {
+    this.buffer += chunk.replace(/\r\n/g, "\n");
+    const out: OniEvent[] = [];
+    let at: number;
+    while ((at = this.buffer.indexOf("\n\n")) !== -1) {
+      const block = this.buffer.slice(0, at);
+      this.buffer = this.buffer.slice(at + 2);
+      let name: string | null = null;
+      const data: string[] = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) name = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).trim());
+      }
+      if (name && data.length) {
+        try {
+          const payload = JSON.parse(data.join("\n"));
+          out.push({ type: name as EventType, data: payload.data ?? {}, ts: payload.ts ?? 0 });
+        } catch {
+          // a malformed block is dropped rather than killing the stream
+        }
+      }
+    }
+    return out;
+  }
+}
+
+export class OniApi {
+  constructor(private base: string = import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765") {}
+
+  private async json<T>(path: string, init?: RequestInit): Promise<T> {
+    const r = await fetch(this.base + path, init);
+    if (!r.ok) throw new Error(`${init?.method ?? "GET"} ${path} -> ${r.status}`);
+    return r.status === 204 ? (undefined as T) : r.json();
+  }
+
+  health = () => this.json<Health>("/health");
+  threads = () => this.json<Thread[]>("/threads");
+  newThread = (title = "New thread") =>
+    this.json<Thread>("/threads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }) });
+  renameThread = (id: string, title: string) =>
+    this.json<Thread>(`/threads/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }) });
+  deleteThread = (id: string) => this.json<void>(`/threads/${id}`, { method: "DELETE" });
+  messages = (id: string) => this.json<StoredMessage[]>(`/threads/${id}/messages`);
+  stop = (id: string) => this.json<{ stopped: boolean }>(`/threads/${id}/stop`, { method: "POST" });
+  answer = (approvalId: string, approved: boolean) =>
+    this.json<{ resolved: boolean }>(`/approvals/${approvalId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+  media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+
+  /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */
+  turn = (id: string, prompt: string, signal?: AbortSignal) =>
+    this.stream(`/threads/${id}/turns`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt }), signal });
+
+  /** Reattach to the latest turn on a thread, replaying from event index `from`. */
+  attach = (id: string, from = 0, signal?: AbortSignal) => this.stream(`/threads/${id}/events?from=${from}`, { signal });
+
+  private async *stream(path: string, init: RequestInit): AsyncGenerator<OniEvent> {
+    const r = await fetch(this.base + path, init);
+    if (r.status === 409) throw new Error("A turn is already running on this thread.");
+    if (!r.ok || !r.body) throw new Error(`${path} -> ${r.status}`);
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    const parser = new SseParser();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      for (const ev of parser.push(decoder.decode(value, { stream: true }))) yield ev;
+    }
+  }
+}

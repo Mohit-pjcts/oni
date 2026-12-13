@@ -161,3 +161,16 @@ async def test_media_listing_is_loopback_only():
         assert (await c.get("/media")).status_code == 200
     async with client_for(app, "http://oni.tailnet.example") as c:  # reached through a proxy
         assert (await c.get("/media")).status_code == 403
+
+
+async def test_cors_allows_the_local_dashboard_and_refuses_other_origins():
+    app = create_app(engine=FakeEngine())
+    async with client_for(app) as c:
+        ok = await c.get("/health", headers={"origin": "http://localhost:5173"})
+        assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        tauri = await c.get("/health", headers={"origin": "tauri://localhost"})
+        assert tauri.headers.get("access-control-allow-origin") == "tauri://localhost"
+        evil = await c.get("/health", headers={"origin": "https://evil.example"})
+        assert "access-control-allow-origin" not in evil.headers
+        pre = await c.options("/threads", headers={"origin": "http://localhost:5173", "access-control-request-method": "POST"})
+        assert pre.status_code == 200

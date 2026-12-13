@@ -148,3 +148,20 @@ NOT live-verified: no RunPod key exists yet. Idle-detection is impossible via RE
 7.3 `oni-tools` process smoke-tested: starts, answers MCP `initialize` on 127.0.0.1, runs the
 watchdog loop beside the server. 93 tests.
 7.4 Wrote ADRs 0006-0010 (the five candidates in PLAN.md).
+
+## 8. A4 Dashboard (2026-12-14)
+
+8.1 Decision: NOT a literal copy of v1's dashboard (78 files, ~17k lines, mostly panels for v1-only
+endpoints: board, workflows, calendar, memory, automations). Wrote a lean v2 dashboard on the same
+stack (Vite + React 19 + react-markdown), plain CSS, no Tailwind/Tauri yet: thread sidebar,
+streaming chat, tool-call rows, approval cards (Approve/Decline), taint banner + "Tainted turn" pill,
+engine + 5h/7d usage badge (amber above the 70% background-defer line), Media Library gallery.
+`timeline.ts` is a pure reducer from backend events to UI items (subagent text hidden, result text not
+duplicated, tool results matched by id); `api.ts` has the SSE parser (split-anywhere, CRLF, bad-block safe).
+8.2 Backend: CORS limited to loopback and Tauri origins (test: evil origin gets no header).
+8.3 Verification, stated precisely: 11 vitest unit tests; `tsc --noEmit` + `vite build` clean; and
+`dashboard/scripts/live-check.ts` runs the dashboard's real client and reducer against the real
+backend (`scripts/dev_stack.py`, real Claude turn on the subscription): 10/10 checks (CORS preflight,
+streamed events, tool row completed, answer correct, usage data, history reload, delete). NOT verified:
+the rendered page. The Claude-in-Chrome extension was not connected, so no screenshot or click-through
+happened. Approval cards and the media grid have only reducer/unit coverage. Tauri wrapper not done.

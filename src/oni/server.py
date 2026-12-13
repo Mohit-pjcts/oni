@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
@@ -78,6 +79,14 @@ def create_app(
             await turns.stop(tid)
 
     app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan)
+    # The browser dashboard (Vite dev server / Tauri webview) is a different origin from the API. Only
+    # loopback and Tauri origins are allowed; the backend has no credentials to protect via CORS, but
+    # a random website must not be able to script the local API from the user's browser.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
+        allow_methods=["*"], allow_headers=["*"],
+    )
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
     def thread_or_404(thread_id: str):

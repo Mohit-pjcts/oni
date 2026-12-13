@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { OniApi, type Health, type Thread } from "./api";
+import { Chat } from "./components/Chat";
+import { Media } from "./components/Media";
+import { Sidebar } from "./components/Sidebar";
+import { Usage } from "./components/Usage";
+
+export default function App() {
+  const api = useMemo(() => new OniApi(), []);
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [tab, setTab] = useState<"chat" | "media">("chat");
+
+  const refresh = useCallback(async () => {
+    try {
+      const [t, h] = await Promise.all([api.threads(), api.health()]);
+      setThreads(t);
+      setHealth(h);
+    } catch {
+      setHealth(null);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void refresh();
+    const id = setInterval(refresh, 5000);
+    return () => clearInterval(id);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!active && threads.length) setActive(threads[0].id);
+  }, [threads, active]);
+
+  const create = async () => {
+    const t = await api.newThread("New thread");
+    await refresh();
+    setActive(t.id);
+    setTab("chat");
+  };
+
+  const remove = async (id: string) => {
+    await api.deleteThread(id);
+    if (active === id) setActive(null);
+    await refresh();
+  };
+
+  const current = threads.find((t) => t.id === active);
+
+  return (
+    <div className="app">
+      <Sidebar threads={threads} active={active} onSelect={(id) => { setActive(id); setTab("chat"); }} onNew={create} onDelete={remove} />
+      <main>
+        <header>
+          <nav>
+            <button className={tab === "chat" ? "tab on" : "tab"} onClick={() => setTab("chat")}>Chat</button>
+            <button className={tab === "media" ? "tab on" : "tab"} onClick={() => setTab("media")}>Media</button>
+          </nav>
+          <h1>{tab === "chat" ? current?.title ?? "Oni" : "Media Library"}</h1>
+          <Usage health={health} />
+        </header>
+        {tab === "media" ? <Media api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? "Create a thread to start." : "Start the backend with `oni-server`."}</p>}
+      </main>
+    </div>
+  );
+}
