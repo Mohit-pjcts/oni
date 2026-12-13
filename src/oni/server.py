@@ -1,0 +1,184 @@
+"""Oni backend: the HTTP/SSE API the dashboard, iPhone app and CLI talk to (PLAN decision 4).
+
+Session-centric: Threads own the transcript; a Turn runs detached on a Thread and streams
+:class:`~oni.events.Event` objects over SSE; approvals are first-class resources.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Query
+from pydantic import BaseModel
+from sse_starlette.sse import EventSourceResponse
+
+from oni.approvals import ApprovalBroker
+from oni.config import Settings, get_settings
+from oni.engine.base import Engine, TurnRequest
+from oni.engine.claude import ClaudeEngine
+from oni.events import Event
+from oni.local_only import require_local_client
+from oni.media import MediaLibrary
+from oni.threads import ThreadStore
+from oni.turns import Busy, TurnManager
+from oni.usage import UsageTracker
+
+log = logging.getLogger(__name__)
+
+
+class NewThread(BaseModel):
+    title: str = "New thread"
+    project_id: str | None = None
+
+
+class RenameThread(BaseModel):
+    title: str
+
+
+class NewTurn(BaseModel):
+    prompt: str
+    model: str | None = None
+    background: bool = False
+
+
+class ApprovalAnswer(BaseModel):
+    approved: bool
+
+
+def _sse(events):
+    async def gen():
+        async for event in events:
+            yield {"event": event.type, "data": json.dumps({"data": event.data, "ts": event.ts})}
+
+    return EventSourceResponse(gen())
+
+
+def create_app(
+    engine: Engine | None = None,
+    threads: ThreadStore | None = None,
+    approvals: ApprovalBroker | None = None,
+    usage: UsageTracker | None = None,
+    settings: Settings | None = None,
+) -> FastAPI:
+    settings = settings or get_settings()
+    threads = threads or ThreadStore()
+    approvals = approvals or ApprovalBroker()
+    usage = usage or UsageTracker()
+    engine = engine or ClaudeEngine(threads, approvals, usage, settings)
+    turns = TurnManager(engine)
+    media = MediaLibrary(settings.media_dir)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        for tid in turns.active():
+            await turns.stop(tid)
+
+    app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan)
+    app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
+
+    def thread_or_404(thread_id: str):
+        t = threads.get(thread_id)
+        if t is None:
+            raise HTTPException(404, "unknown thread")
+        return t
+
+    # ---- health / usage -------------------------------------------------------------
+    @app.get("/health")
+    async def health():
+        snap = usage.snapshot
+        return {
+            "status": "ok",
+            "engine": engine.name,
+            "active_turns": turns.active(),
+            "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,
+                      "status": snap.status, "resets_at": snap.resets_at},
+            "defer_background": usage.should_defer_background(),
+        }
+
+    # ---- threads --------------------------------------------------------------------
+    @app.get("/threads")
+    async def list_threads():
+        return [t.__dict__ | {"running": turns.is_running(t.id)} for t in threads.list()]
+
+    @app.post("/threads", status_code=201)
+    async def create_thread(body: NewThread):
+        return threads.create(body.title, body.project_id).__dict__
+
+    @app.patch("/threads/{thread_id}")
+    async def rename_thread(thread_id: str, body: RenameThread):
+        thread_or_404(thread_id)
+        threads.rename(thread_id, body.title)
+        return threads.get(thread_id).__dict__
+
+    @app.delete("/threads/{thread_id}", status_code=204)
+    async def delete_thread(thread_id: str):
+        thread_or_404(thread_id)
+        if turns.is_running(thread_id):
+            raise HTTPException(409, "stop the running turn first")
+        threads.delete(thread_id)
+
+    @app.get("/threads/{thread_id}/messages")
+    async def thread_messages(thread_id: str, limit: int | None = Query(None, ge=1, le=1000)):
+        thread_or_404(thread_id)
+        return [m.__dict__ for m in threads.messages(thread_id, limit)]
+
+    # ---- turns ----------------------------------------------------------------------
+    @app.post("/threads/{thread_id}/turns")
+    async def start_turn(thread_id: str, body: NewTurn):
+        """Start a turn and stream its events. The turn keeps running if the client disconnects;
+        reattach with ``GET /threads/{id}/events``."""
+        thread_or_404(thread_id)
+        if not body.prompt.strip():
+            raise HTTPException(422, "prompt is empty")
+        try:
+            run = turns.start(TurnRequest(thread_id, body.prompt, body.model, body.background))
+        except Busy:
+            raise HTTPException(409, "a turn is already running on this thread") from None
+        return _sse(run.stream(0))
+
+    @app.get("/threads/{thread_id}/events")
+    async def attach(thread_id: str, from_index: int = Query(0, ge=0, alias="from")):
+        """Reattach to the latest turn of a thread: replay from ``from``, then follow live."""
+        thread_or_404(thread_id)
+        run = turns.run_for(thread_id)
+        if run is None:
+            raise HTTPException(404, "no turn has run on this thread")
+        return _sse(run.stream(from_index))
+
+    @app.post("/threads/{thread_id}/stop")
+    async def stop_turn(thread_id: str):
+        thread_or_404(thread_id)
+        return {"stopped": await turns.stop(thread_id)}
+
+    # ---- approvals ------------------------------------------------------------------
+    @app.get("/approvals")
+    async def pending_approvals():
+        return [{"id": a.id, "thread_id": a.thread_id, "tool": a.tool, "input": a.input, "reason": a.reason}
+                for a in approvals.pending()]
+
+    @app.post("/approvals/{approval_id}")
+    async def answer_approval(approval_id: str, body: ApprovalAnswer):
+        if not approvals.resolve(approval_id, body.approved):
+            raise HTTPException(404, "unknown or already resolved approval")
+        return {"resolved": True, "approved": body.approved}
+
+    # ---- media (loopback-only: lists local file paths) ------------------------------
+    @app.get("/media", dependencies=[Depends(require_local_client)])
+    async def list_media(kind: str | None = None, limit: int = Query(50, ge=1, le=200)):
+        return [{"path": str(i.path), "kind": i.kind, **i.meta} for i in media.list(kind, limit)]
+
+    return app
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    s = get_settings()
+    uvicorn.run(create_app(settings=s), host=s.server_host, port=s.server_port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

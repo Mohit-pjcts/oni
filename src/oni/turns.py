@@ -1,0 +1,98 @@
+"""Detached turns: a turn keeps running if its client disconnects (phone sleeps, tab closes).
+
+A :class:`TurnRun` buffers every event, so a client can attach at any point and replay from an
+index, then follow live. One run per Thread at a time; a second start gets :class:`Busy`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+
+from oni.engine.base import Engine, TurnRequest
+from oni.events import Event
+
+log = logging.getLogger(__name__)
+
+FINAL = {"result", "error"}
+
+
+class Busy(Exception):
+    """A turn is already running on this thread."""
+
+
+@dataclass
+class TurnRun:
+    thread_id: str
+    events: list[Event] = field(default_factory=list)
+    finished: bool = False
+    _cond: asyncio.Condition = field(default_factory=asyncio.Condition, repr=False)
+    task: asyncio.Task | None = field(default=None, repr=False)
+
+    async def publish(self, event: Event) -> None:
+        async with self._cond:
+            self.events.append(event)
+            if event.type in FINAL:
+                self.finished = True
+            self._cond.notify_all()
+
+    async def close(self) -> None:
+        async with self._cond:
+            self.finished = True
+            self._cond.notify_all()
+
+    async def stream(self, start: int = 0) -> AsyncIterator[Event]:
+        """Yield buffered events from ``start``, then follow live until the run ends."""
+        i = start
+        while True:
+            async with self._cond:
+                await self._cond.wait_for(lambda: i < len(self.events) or self.finished)
+                batch = self.events[i:]
+                done = self.finished and i + len(batch) >= len(self.events)
+            for event in batch:
+                yield event
+            i += len(batch)
+            if done:
+                return
+
+
+class TurnManager:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self._runs: dict[str, TurnRun] = {}
+
+    def run_for(self, thread_id: str) -> TurnRun | None:
+        return self._runs.get(thread_id)
+
+    def is_running(self, thread_id: str) -> bool:
+        run = self._runs.get(thread_id)
+        return bool(run and not run.finished)
+
+    def active(self) -> list[str]:
+        return [tid for tid, run in self._runs.items() if not run.finished]
+
+    def start(self, request: TurnRequest) -> TurnRun:
+        if self.is_running(request.thread_id):
+            raise Busy(request.thread_id)
+        run = TurnRun(request.thread_id)
+        self._runs[request.thread_id] = run
+        run.task = asyncio.create_task(self._drive(run, request))
+        return run
+
+    async def _drive(self, run: TurnRun, request: TurnRequest) -> None:
+        try:
+            async for event in self.engine.run_turn(request):
+                await run.publish(event)
+        except asyncio.CancelledError:
+            await run.publish(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))
+            raise
+        except Exception as exc:  # noqa: BLE001 - never let a turn kill the server
+            log.exception("turn failed")
+            await run.publish(Event("error", {"message": str(exc), "kind": "engine"}))
+        finally:
+            await run.close()
+
+    async def stop(self, thread_id: str) -> bool:
+        return await self.engine.stop(thread_id)

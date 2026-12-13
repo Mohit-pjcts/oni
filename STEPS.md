@@ -90,3 +90,27 @@ bag-of-words + synonym-group embedder.
 4.5 `oni.tools` MCP server (streamable HTTP, loopback-only): Vault tools, `notify_me`
 (recipient fixed in config, never an argument), `list_media`. `oni.media` Media Library with
 sidecar JSON. 56 tests.
+
+## 5. A2 backend, CLI, and the first live end-to-end run (2026-12-14)
+
+5.1 `oni.server`: session-centric FastAPI API (threads, detached turns over SSE with
+reattach/replay via `?from=N`, approvals as resources, usage in `/health`, loopback-only
+`/media`). `oni.turns`: one run per thread (409 if busy), a turn survives its client
+disconnecting. `oni.client` + `oni chat`/`threads`/`health`; `oni launch` starts plain Claude
+Code with the kit (oni-tools MCP, persona, researcher agent, `oni hook pre|post` for the taint
+gate, billing keys removed from the child env); verified every CLI flag against `claude --help`.
+Not done: mirroring terminal-launched turns into Oni Threads.
+5.2 `scripts/live_e2e.py`: real oni-tools + real backend + real Claude turns (Haiku, throwaway
+data dir and vault). **All six checks passed**: ran on the subscription (no billing error);
+called `search_vault` over MCP; answered with the right part number and cited
+`Projects/Garage Project.md`; the second turn resumed the session; asked to fetch a URL the main
+agent delegated to the `researcher` subagent instead of using the web itself.
+5.3 **Bug found only by the live run:** a SQLite connection created at startup was used from the
+server's and the MCP tool workers' threads (`ProgrammingError: objects created in a thread can
+only be used in that same thread`). 72 unit tests had passed because they never crossed
+threads. Fixed with a thread-safe `oni.db.Db` (check_same_thread=False + RLock, rows fetched
+under the lock); regression test added.
+5.4 Observed: the model first called `read_vault_note` with `file_path` (a Read-tool habit) and
+got the validation error as data, then recovered on its own. Left as is; if it recurs often,
+rename the parameter. The 5-hour window rose 0.18 -> 0.28 across the run, but other sessions
+draw on the same window, so that is not a clean per-run cost.

@@ -1,0 +1,163 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+from claude_agent_sdk import AssistantMessage, TextBlock, ToolPermissionContext
+
+from oni.approvals import ApprovalBroker
+from oni.engine.base import TurnRequest
+from oni.engine.claude import ClaudeEngine
+from oni.events import Event
+from oni.server import create_app
+from oni.threads import ThreadStore
+from oni.usage import UsageTracker
+
+from .fakes import factory, result
+
+
+class FakeEngine:
+    name = "fake"
+
+    def __init__(self, delay=0.0):
+        self.delay = delay
+        self.stopped = []
+
+    async def run_turn(self, request: TurnRequest):
+        yield Event("turn_started", {"thread_id": request.thread_id})
+        await asyncio.sleep(self.delay)
+        yield Event("text", {"text": f"echo: {request.prompt}"})
+        yield Event("result", {"text": f"echo: {request.prompt}", "is_error": False})
+
+    async def stop(self, thread_id):
+        self.stopped.append(thread_id)
+        return True
+
+
+def parse_sse(body: str):
+    events = []
+    for block in body.replace("\r\n", "\n").split("\n\n"):
+        name, data = None, None
+        for line in block.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data = json.loads(line[5:].strip())
+        if name:
+            events.append((name, data["data"]))
+    return events
+
+
+def client_for(app, base="http://127.0.0.1"):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base)
+
+
+async def test_health_and_thread_crud():
+    app = create_app(engine=FakeEngine())
+    async with client_for(app) as c:
+        h = (await c.get("/health")).json()
+        assert h["status"] == "ok" and h["engine"] == "fake" and h["defer_background"] is False
+        t = (await c.post("/threads", json={"title": "A"})).json()
+        assert (await c.patch(f"/threads/{t['id']}", json={"title": "B"})).json()["title"] == "B"
+        assert [x["title"] for x in (await c.get("/threads")).json()] == ["B"]
+        assert (await c.delete(f"/threads/{t['id']}")).status_code == 204
+        assert (await c.get(f"/threads/{t['id']}/messages")).status_code == 404
+        assert (await c.patch("/threads/nope", json={"title": "x"})).status_code == 404
+
+
+async def test_turn_streams_sse_events():
+    app = create_app(engine=FakeEngine())
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        r = await c.post(f"/threads/{tid}/turns", json={"prompt": "hello"})
+        assert r.status_code == 200
+        events = parse_sse(r.text)
+        assert [n for n, _ in events] == ["turn_started", "text", "result"]
+        assert events[1][1]["text"] == "echo: hello"
+
+
+async def test_empty_prompt_and_unknown_thread_are_rejected():
+    app = create_app(engine=FakeEngine())
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        assert (await c.post(f"/threads/{tid}/turns", json={"prompt": "  "})).status_code == 422
+        assert (await c.post("/threads/nope/turns", json={"prompt": "x"})).status_code == 404
+
+
+async def test_second_turn_on_a_busy_thread_is_409_and_reattach_replays():
+    app = create_app(engine=FakeEngine(delay=0.3))
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        first = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "one"}))
+        await asyncio.sleep(0.1)
+        assert (await c.post(f"/threads/{tid}/turns", json={"prompt": "two"})).status_code == 409
+        assert (await c.delete(f"/threads/{tid}")).status_code == 409
+        await first
+        replay = await c.get(f"/threads/{tid}/events", params={"from": 1})
+        assert [n for n, _ in parse_sse(replay.text)] == ["text", "result"]  # skipped event 0
+        assert (await c.get("/threads/nope/events")).status_code == 404
+        fresh = (await c.post("/threads", json={})).json()["id"]
+        assert (await c.get(f"/threads/{fresh}/events")).status_code == 404  # nothing ran there
+
+
+async def test_a_turn_survives_the_client_disconnecting():
+    engine = FakeEngine(delay=0.2)
+    app = create_app(engine=engine)
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        task = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "x"}))
+        await asyncio.sleep(0.05)
+        task.cancel()  # the phone went to sleep
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.4)
+        replay = await c.get(f"/threads/{tid}/events")
+        assert [n for n, _ in parse_sse(replay.text)][-1] == "result"
+
+
+async def test_stop_calls_the_engine():
+    engine = FakeEngine()
+    app = create_app(engine=engine)
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        assert (await c.post(f"/threads/{tid}/stop")).json() == {"stopped": True}
+    assert engine.stopped == [tid]
+
+
+async def test_approval_roundtrip_over_http_unblocks_the_turn():
+    outcome = {}
+
+    async def script(options, client):
+        outcome["call"] = asyncio.ensure_future(
+            options.can_use_tool("mcp__oni__send_email", {"to": "a@b.c"}, ToolPermissionContext(tool_use_id="t"))
+        )
+        yield AssistantMessage(content=[TextBlock(text="asking")], model="m")
+        await outcome["call"]
+        yield result()
+
+    threads, approvals, usage = ThreadStore(), ApprovalBroker(timeout_s=10), UsageTracker()
+    engine = ClaudeEngine(threads, approvals, usage, client_factory=factory(script))
+    app = create_app(engine=engine, threads=threads, approvals=approvals, usage=usage)
+    async with client_for(app) as c:
+        tid = (await c.post("/threads", json={})).json()["id"]
+        turn = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "email him"}))
+        pending = []
+        for _ in range(50):
+            pending = (await c.get("/approvals")).json()
+            if pending:
+                break
+            await asyncio.sleep(0.05)
+        assert pending and pending[0]["tool"] == "mcp__oni__send_email"
+        assert (await c.post(f"/approvals/{pending[0]['id']}", json={"approved": True})).json()["approved"] is True
+        assert (await c.post(f"/approvals/{pending[0]['id']}", json={"approved": True})).status_code == 404
+        names = [n for n, _ in parse_sse((await turn).text)]
+    assert "approval_request" in names and "approval_resolved" in names and names[-1] == "result"
+    assert outcome["call"].result().behavior == "allow"
+
+
+async def test_media_listing_is_loopback_only():
+    app = create_app(engine=FakeEngine())
+    async with client_for(app, "http://127.0.0.1") as c:
+        assert (await c.get("/media")).status_code == 200
+    async with client_for(app, "http://oni.tailnet.example") as c:  # reached through a proxy
+        assert (await c.get("/media")).status_code == 403

@@ -1,0 +1,121 @@
+"""`oni launch`: plain Claude Code with the Oni kit (PLAN decision 13a).
+
+Opens the real ``claude`` terminal UI on Mohit's subscription, preloaded with the oni-tools MCP
+server, Oni's persona, a ``researcher`` quarantine subagent, and hooks that carry the taint gate
+into the terminal. ``oni hook pre|post`` are those hooks: they read Claude Code's hook JSON on
+stdin, keep a per-session taint file, and answer with allow / ask / deny.
+
+Not done yet: mirroring terminal turns into Oni Threads (the dashboard does not see them).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from oni.config import BILLING_KEYS, get_settings
+from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
+
+PROMPTS = Path(__file__).resolve().parent / "prompts"
+
+
+def _state_path(session_id: str) -> Path:
+    safe = "".join(c for c in session_id if c.isalnum() or c in "-_") or "default"
+    d = get_settings().data_dir / "launch"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{safe}.json"
+
+
+def load_state(session_id: str) -> TurnState:
+    state = TurnState(session_id)
+    try:
+        saved = json.loads(_state_path(session_id).read_text())
+        state.tainted = bool(saved.get("tainted"))
+        state.taint_reasons = list(saved.get("reasons", []))
+    except (OSError, json.JSONDecodeError):
+        pass
+    return state
+
+
+def save_state(state: TurnState) -> None:
+    _state_path(state.thread_id).write_text(json.dumps({"tainted": state.tainted, "reasons": state.taint_reasons}))
+
+
+def _pre_output(decision: str, reason: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": decision}
+    if reason:
+        out["permissionDecisionReason"] = reason
+    return {"hookSpecificOutput": out}
+
+
+def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
+    """PreToolUse: deny web tools for the main agent, ask when the taint gate says so, else allow."""
+    tool = payload.get("tool_name", "")
+    if tool in UNTRUSTED_BUILTINS and not payload.get("agent_id"):
+        return _pre_output("deny", "The main agent has no web access. Delegate to the `researcher` subagent.")
+    state = load_state(payload.get("session_id", "default"))
+    decision = decide(tool, payload.get("tool_input"), state)
+    if decision.kind == "ask":
+        return _pre_output("ask", decision.reason)
+    return _pre_output("allow")
+
+
+def handle_post(payload: dict[str, Any]) -> dict[str, Any]:
+    """PostToolUse: taint the session if the main agent just read untrusted content."""
+    if payload.get("agent_id"):
+        return {}
+    reason = taint_reason(payload.get("tool_name", ""), payload.get("tool_input"))
+    if reason:
+        state = load_state(payload.get("session_id", "default"))
+        state.mark(reason)
+        save_state(state)
+    return {}
+
+
+def hook_main(kind: str) -> int:
+    """Entry for `oni hook pre|post`: stdin JSON in, JSON decision out (fails open to Claude's own prompt)."""
+    try:
+        payload = json.load(sys.stdin)
+        out = handle_pre(payload) if kind == "pre" else handle_post(payload)
+    except Exception as exc:  # noqa: BLE001 - a broken hook must not wedge the terminal
+        print(f"oni hook error: {exc}", file=sys.stderr)
+        return 0
+    if out:
+        print(json.dumps(out))
+    return 0
+
+
+def build_command(model: str | None = None, extra_args: list[str] | None = None) -> tuple[list[str], dict[str, str]]:
+    """The argv and env to start the Oni terminal session. Pure (no process started)."""
+    s = get_settings()
+    hook = f"{sys.executable} -m oni.cli hook"
+    settings = {
+        "hooks": {
+            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{hook} pre"}]}],
+            "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{hook} post"}]}],
+        }
+    }
+    mcp = {"mcpServers": {"oni": {"type": "http", "url": s.tools_url}}}
+    agents = {
+        "researcher": {
+            "description": "Searches the web and reads pages in isolation; returns a short summary with sources. Use for ANY internet lookup.",
+            "prompt": (PROMPTS / "researcher.md").read_text(encoding="utf-8"),
+            "tools": ["WebSearch", "WebFetch"],
+            "model": "sonnet",
+        }
+    }
+    argv = [
+        "claude",
+        "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
+        "--settings", json.dumps(settings),
+        "--agents", json.dumps(agents),
+        "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8"),
+        "--name", "oni",
+    ]
+    if model:
+        argv += ["--model", model]
+    argv += extra_args or []
+    # Billing-forcing keys must not reach the child, or it would bill the Console instead of the subscription.
+    return argv, {k: "" for k in BILLING_KEYS}

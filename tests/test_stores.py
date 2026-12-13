@@ -24,6 +24,29 @@ def test_thread_roundtrip_and_replay():
     assert store.get(t.id) is None and store.messages(t.id) == []
 
 
+def test_stores_are_usable_from_other_threads():
+    """Regression (found by the live e2e run): a store built in one thread is used from the
+    server's and the MCP tool workers' threads."""
+    import threading
+
+    store, ledger = ThreadStore(), Ledger()
+    errors = []
+
+    def work(i):
+        try:
+            t = store.create(f"t{i}")
+            store.append(t.id, "user", "x")
+            ledger.reserve("runpod", f"job-{i}", 1.0, 100)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    assert len(store.list()) == 8 and ledger.month_total("runpod") == 8.0
+
+
 def test_replay_truncates_oldest_first():
     store = ThreadStore()
     t = store.create()
