@@ -631,3 +631,8 @@ keyword-trained reranker. Not done.
   API (uses one of his custom-voice slots; removable in ElevenLabs), the live agent was switched to it, and the script's
   default voice is now `r1KmysJdVYZjJCm4mL3b` (previous: `jP5jSWhfXz3nfQENMtf4`, calm British). A call already in progress keeps
   the old voice; a new call uses the new one. Not listened to by me (no ears).
+
+## 31. Voice speed (2026-12-14)
+
+31.1 With the Jessica voice, 1.1x was "a little too fast". Mohit first asked for 70% of that (0.77x), then changed his mind and said
+  "just make it 1x", so speed is 1.0 (the voice's natural pace), applied to the live agent and as the script default.
