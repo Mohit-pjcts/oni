@@ -395,3 +395,26 @@ or accept a non-`hf_` shape; keeps `.env` mode 600. On this Mac it found NOTHING
 `huggingface-cli login`), so `HF_TOKEN` is still empty: Mohit must create a read token at
 huggingface.co/settings/tokens and either paste it after `HF_TOKEN=` or save it to a file and run the script with `--from`.
 No HF download has been exercised live.
+
+## 21. Private recall set, semantic extra, two dashboard bugs found by rendering (2026-12-14)
+
+21.1 Wrote `evals/private/questions.json` (gitignored): 22 hand-written paraphrase / "which note says X" / deep-fact
+questions plus 3 no-answer questions, drafted from reading 12 Vault notes. `evals/vault_recall.py` gained
+`--only-queries`, `--show-misses`, and a synchronous warm-up.
+21.2 FOUND: the `semantic` extra was never declared in pyproject (README implied it), and `sentence-transformers` was
+not installed, so Vault search had been BM25-only. Also, with a cold embedding cache the index silently stays
+BM25-only until a background warm-up finishes, so a one-shot eval measured BM25 even after the install. Fixed: extra
+declared and installed, `VaultIndex.warm_sync()` added, eval prints which mode it ran. The earlier "0.925 @1" figure
+was BM25-only on keyword queries.
+21.3 Measured (real Vault, hybrid): hand-written 25: recall@1 0.65, @3 0.83-0.87, @5 0.87, wrong note at top ~0.35;
+no-answer questions: 3/3 still return results. Sweep: dense-only and BM25-only each score 0.70 @1 on the hand-written
+set, so dense adds nothing there; at similarity floor 0.3 hybrid scored 0.40 @1 on keyword queries vs 0.89 BM25-only
+(weak dense hits outvoted exact words). Raised `_MIN_DENSE_SIMILARITY` 0.3 -> 0.45 (generated 0.40 -> 0.61 @1, hand-written
+unchanged or better). Deliberately NOT tuned further on 25 questions of my own writing. Open: a title/heading boost,
+and a relevance floor so no-answer questions return nothing, are the next experiments. Mohit should read the misses
+(`--show-misses`) and say which are acceptable.
+21.4 Rendered the dashboard with headless Chrome against a throwaway stack (extension still not connected). Found and
+fixed two real phone bugs: the thread picker never showed (its base `display:none` came after the media query), and with
+zero threads the only picker option was already selected so New thread could not be chosen; the empty state now has a
+button. Only the empty chat view at 1400px and 390px was looked at.
+21.5 Messages Automation is already granted (real query returned services) and ONI_NOTIFY_HANDLE is set. No message sent.

@@ -84,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vault", type=Path, default=None)
     ap.add_argument("--queries", type=Path)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--only-queries", action="store_true", help="skip the generated queries; ask only the --queries file")
+    ap.add_argument("--show-misses", action="store_true", help="print each missed question with the top 3 notes returned")
     args = ap.parse_args(argv)
     s = get_settings()
     root = args.vault or s.vault_dir
@@ -91,13 +93,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no vault at {root}; nothing to measure")
         return 0
     vault = Vault(root, cache_path=s.db_path("vault_embeddings.npz"), embedder=default_embedder())
-    pairs: list[tuple[str, str | None]] = list(generated_queries(vault, args.limit))
+    vault.index.warm_sync()  # without this a cold cache silently measures BM25 only
+    from oni.vault.embed import NullEmbedder
+    mode = "BM25 only (install .[semantic])" if isinstance(vault.index.embedder, NullEmbedder) else "semantic + BM25"
+    print(f"retrieval: {mode}")
+    pairs: list[tuple[str, str | None]] = [] if args.only_queries else list(generated_queries(vault, args.limit))
     if args.queries:
         pairs += [(q, e) for q, e in json.loads(args.queries.read_text())]
     if not pairs:
         print("no questions to ask (vault has no long notes and no --queries given)")
         return 0
     print(json.dumps(evaluate(vault, pairs), indent=2))
+    if args.show_misses:
+        for q, e in pairs:
+            top = [h.path for h in vault.search(q)][:3]
+            if (e and not any(_matches(e, p) for p in top[:1])) or (not e and top):
+                print(f"\n{'MISS' if e else 'NO-HIT RETURNED RESULTS'}: {q}\n  expected: {e}\n  got: {top}")
     return 0
 
 

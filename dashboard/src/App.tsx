@@ -69,7 +69,7 @@ export default function App() {
           <h1>{tab === "chat" ? current?.title ?? "Oni" : tab === "board" ? "Board" : tab === "memory" ? "Memory review" : tab === "background" ? "Brief & automations" : "Media Library"}</h1>
           <Usage health={health} />
         </header>
-        {tab === "media" ? <Media api={api} /> : tab === "board" ? <Board api={api} /> : tab === "memory" ? <Memory api={api} /> : tab === "background" ? <Background api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? "Create a thread to start." : "Start the backend with `oni-server`."}</p>}
+        {tab === "media" ? <Media api={api} /> : tab === "board" ? <Board api={api} /> : tab === "memory" ? <Memory api={api} /> : tab === "background" ? <Background api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? <>Create a thread to start.<br /><button className="primary" onClick={() => void create()}>New thread</button></> : "Start the backend with `oni-server`."}</p>}
       </main>
     </div>
   );

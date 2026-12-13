@@ -28,7 +28,7 @@ Why a standalone tool server: the same tools serve the dashboard, the plain-term
 ## Quick start
 
 ```bash
-uv venv --python 3.12 && uv pip install -e ".[dev]"
+uv venv --python 3.12 && uv pip install -e ".[dev,semantic]"   # semantic = local MiniLM for Vault search
 cp .env.example .env          # fill in keys; leave ANTHROPIC_API_KEY empty
 claude auth status            # must show authMethod claude.ai
 oni-tools                     # tool server on 127.0.0.1
@@ -44,7 +44,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Capability | State |
 |---|---|
 | Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
-| Vault: hybrid search with cited paths, write-back, authorship rules | live-verified; recall on the real Vault: 0.925 @1, 1.0 @5 (40 generated queries, `python -m evals.vault_recall`) |
+| Vault: hybrid search with cited paths, write-back, authorship rules | live-verified. Recall on the real Vault (`python -m evals.vault_recall`): hand-written paraphrase questions 0.65 @1 / 0.87 @5 (a 25-question private set), keyword-style generated queries ~0.6 @1 / 0.9 @5. Weak spots: paraphrases can rank a related note or a Daily Log first, and a question with no answer still returns its nearest notes. Needs `.[semantic]` for the dense half |
 | Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
 | Codex failover engine (read-mostly fallback) | live-verified with a *simulated* Claude limit (`scripts/live_failover.py`); a real limit not yet hit |
 | Board (kanban), memory review queue (daily, approval into the Vault) | live-verified through the model / real Haiku extraction |
@@ -55,7 +55,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Phone channel (`/phone/turn`, Shortcut actions, health sync) | live with real Claude on a throwaway stack |
 | Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
 | Terminal: `oni chat`, `oni launch` | both live-verified |
-| Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; Tauri app compiles but was not launched; pages never viewed (no browser extension) |
+| Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; headless-Chrome render checked for the empty state at desktop and phone width only (the other tabs and a populated chat have not been looked at); Tauri app compiles but was not launched |
 | ElevenLabs, RunPod tools | mocked-HTTP tests only; no live provider calls |
 | Langfuse tracing | optional, off-path tested only; no keys here |
 | Not built | native iPhone app, material-change alerts, realtime voice agent, earbud voice, generative-UI (A2UI), History trace panel |

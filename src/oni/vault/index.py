@@ -38,7 +38,7 @@ FULL_READ_CHARS = 20_000  # longer notes are cut on a plain read (with an outlin
 _BM25_K1, _BM25_B = 1.5, 0.75
 _RRF_K = 60
 _BM25_WEIGHT, _DENSE_WEIGHT = 2.0, 1.0  # keyword-style queries dominate on a personal vault
-_MIN_DENSE_SIMILARITY = 0.3
+_MIN_DENSE_SIMILARITY = 0.45  # measured: 0.3 let weak dense hits outvote exact keywords (STEPS 21)
 _CANDIDATES = 20
 _SYNC_EMBED_LIMIT = 200
 
@@ -287,6 +287,11 @@ class VaultIndex:
             self._embed_missing(self.snapshot())
         except Exception:
             log.exception("vault index warm-up failed")
+
+    def warm_sync(self) -> None:
+        """Embed every missing chunk now, blocking (evals and one-off scripts; servers use warm_in_background)."""
+        if not isinstance(self.embedder, NullEmbedder):
+            self._embed_missing(self.snapshot())
 
     def warm_in_background(self) -> None:
         """Embed missing chunks off the request path (call once at startup)."""
