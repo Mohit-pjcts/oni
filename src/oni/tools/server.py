@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 
 from oni.config import LOOPBACK_HOSTS, get_settings
 from oni.tools import (
+    board_tools,
     codex_tools,
     elevenlabs_tools,
     google_tools,
@@ -29,7 +30,7 @@ log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools]
+MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools]
 
 
 def build_server(ctx: ToolContext | None = None) -> MCPServer:

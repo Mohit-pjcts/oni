@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { OniApi, type Health, type Thread } from "./api";
 import { Chat } from "./components/Chat";
+import { Board } from "./components/Board";
 import { Media } from "./components/Media";
 import { Sidebar } from "./components/Sidebar";
 import { Usage } from "./components/Usage";
@@ -10,7 +11,7 @@ export default function App() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
-  const [tab, setTab] = useState<"chat" | "media">("chat");
+  const [tab, setTab] = useState<"chat" | "board" | "media">("chat");
 
   const refresh = useCallback(async () => {
     try {
@@ -54,12 +55,13 @@ export default function App() {
         <header>
           <nav>
             <button className={tab === "chat" ? "tab on" : "tab"} onClick={() => setTab("chat")}>Chat</button>
+            <button className={tab === "board" ? "tab on" : "tab"} onClick={() => setTab("board")}>Board</button>
             <button className={tab === "media" ? "tab on" : "tab"} onClick={() => setTab("media")}>Media</button>
           </nav>
-          <h1>{tab === "chat" ? current?.title ?? "Oni" : "Media Library"}</h1>
+          <h1>{tab === "chat" ? current?.title ?? "Oni" : tab === "board" ? "Board" : "Media Library"}</h1>
           <Usage health={health} />
         </header>
-        {tab === "media" ? <Media api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? "Create a thread to start." : "Start the backend with `oni-server`."}</p>}
+        {tab === "media" ? <Media api={api} /> : tab === "board" ? <Board api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? "Create a thread to start." : "Start the backend with `oni-server`."}</p>}
       </main>
     </div>
   );

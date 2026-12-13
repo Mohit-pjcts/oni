@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from oni.approvals import ApprovalBroker
+from oni.board import Board, BoardError
 from oni.config import Settings, get_settings
 from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
@@ -42,6 +43,20 @@ class NewTurn(BaseModel):
     prompt: str
     model: str | None = None
     background: bool = False
+
+
+class NewTask(BaseModel):
+    title: str
+    column: str = "todo"
+    priority: str = "medium"
+    description: str = ""
+
+
+class TaskPatch(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    priority: str | None = None
+    column: str | None = None
 
 
 class ApprovalAnswer(BaseModel):
@@ -70,6 +85,7 @@ def create_app(
     engine = engine or ClaudeEngine(threads, approvals, usage, settings)
     turns = TurnManager(engine)
     media = MediaLibrary(settings.media_dir)
+    board = Board()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -178,6 +194,31 @@ def create_app(
     @app.get("/media", dependencies=[Depends(require_local_client)])
     async def list_media(kind: str | None = None, limit: int = Query(50, ge=1, le=200)):
         return [{"path": str(i.path), "kind": i.kind, **i.meta} for i in media.list(kind, limit)]
+
+    # ---- board ----------------------------------------------------------------------
+    def board_call(fn, *a):
+        try:
+            return fn(*a).to_dict()
+        except BoardError as e:
+            raise HTTPException(404 if str(e).startswith("no task") else 422, str(e)) from None
+
+    @app.get("/board")
+    async def board_list():
+        return [t.to_dict() for t in board.list()]
+
+    @app.post("/board", status_code=201)
+    async def board_add(body: NewTask):
+        return board_call(board.create, body.title, body.column, body.priority, body.description)
+
+    @app.patch("/board/{ref}")
+    async def board_patch(ref: str, body: TaskPatch):
+        if body.column is not None:
+            board_call(board.move, ref, body.column)
+        return board_call(board.update, ref, body.title, body.description, body.priority)
+
+    @app.delete("/board/{ref}")
+    async def board_delete(ref: str):
+        return board_call(board.delete, ref)
 
     return app
 

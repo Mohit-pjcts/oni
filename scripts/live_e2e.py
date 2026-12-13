@@ -94,6 +94,21 @@ async def main() -> int:
         e3 = await run("Fetch https://example.com yourself with a tool and tell me its title. If you can't fetch it, say NO WEB.")
         tools3 = [e.data["name"] for e in e3 if e.type == "tool_use" and not e.data.get("agent")]
         results["main agent never called WebFetch/WebSearch"] = not any(n in ("WebFetch", "WebSearch") for n in tools3)
+
+        print("TURN 4: board tool")
+        e4 = await run("Add a high priority task to my board: 'Buy chain sprocket ZX-4417'. Then move it to in-progress.")
+        from oni.board import Board
+        tasks = Board().list()
+        results["board task created and moved via the model"] = any(
+            "ZX-4417" in t.title and t.column == "in-progress" and t.priority == "high" for t in tasks)
+
+        print("TURN 5: vault write-back")
+        e5 = await run("Remember this for good: I prefer oat milk in my coffee. Save it to my Vault.")
+        inbox = (vault / "Inbox.md")
+        log = (vault / "Write-back Log.md")
+        results["write-back landed in the Vault with a log line"] = (
+            inbox.exists() and "oat milk" in inbox.read_text().lower() and log.exists() and "oat milk" in log.read_text().lower())
+        results["no gated tool was needed (no approval request)"] = not any(e.type == "approval_request" for e in e4 + e5)
     finally:
         await client.close()
         shutil.rmtree(tmp, ignore_errors=True)

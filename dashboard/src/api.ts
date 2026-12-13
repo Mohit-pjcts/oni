@@ -19,6 +19,8 @@ export interface Health {
   usage: { five_hour: number | null; seven_day: number | null; status: string | null; resets_at: number | null };
   defer_background: boolean;
 }
+export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string }
+export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
 
 /** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
@@ -71,6 +73,12 @@ export class OniApi {
   stop = (id: string) => this.json<{ stopped: boolean }>(`/threads/${id}/stop`, { method: "POST" });
   answer = (approvalId: string, approved: boolean) =>
     this.json<{ resolved: boolean }>(`/approvals/${approvalId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+  board = () => this.json<Task[]>("/board");
+  addTask = (title: string, column = "todo", priority = "medium") =>
+    this.json<Task>("/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, column, priority }) });
+  patchTask = (ref: string, patch: Partial<Pick<Task, "title" | "description" | "priority" | "column">>) =>
+    this.json<Task>(`/board/${ref}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+  deleteTask = (ref: string) => this.json<Task>(`/board/${ref}`, { method: "DELETE" });
   media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */

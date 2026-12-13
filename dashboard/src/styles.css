@@ -60,3 +60,16 @@ nav { display: flex; gap: 4px; }
 .media-card { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-width: 0; }
 .media-card code { font: 11px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 720px) { .app { grid-template-columns: 1fr; } .sidebar { display: none; } }
+.board { padding: 16px 20px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+.add-task { display: flex; gap: 8px; max-width: 520px; }
+.add-task input, .card select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; }
+.add-task input { flex: 1; }
+.columns { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.column { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.column h2 { font-size: 13px; margin: 0 0 4px; color: var(--muted); font-weight: 600; }
+.card { background: var(--raised); border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 8px; padding: 8px 10px; }
+.card.prio-high { border-left-color: var(--bad); } .card.prio-medium { border-left-color: var(--warn); } .card.prio-low { border-left-color: var(--ok); }
+.card p { margin: 4px 0; } .card small { color: var(--muted); display: block; margin-bottom: 4px; }
+.card-top, .card-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.prio { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 960px) { .columns { grid-template-columns: 1fr 1fr; } }

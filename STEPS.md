@@ -205,3 +205,16 @@ variable for all tests. 135 pass.
 Calendar "token invalid or expired". Needs Mohit's browser re-auth (`npm run auth` in
 `~/mcp-servers/google-calendar-mcp`; the Gmail server's own auth command). So the Gmail/Calendar tools are
 verified only against a fake bridge plus this live failure path, not against real data.
+
+## 11. A6 wave 3: Board, prompt catalog (2026-12-14)
+
+11.1 `oni.board` (SQLite WAL, refs ONI-n never reused) + `board_tools` (5 tools, ungated: local and reversible,
+Mohit's v1 call) + REST `/board` + a dashboard Board tab (columns, move select, add, delete; polls every 4 s so
+Oni's edits show mid-conversation). v1's A2UI rendering of the board is not ported; the tab replaces it.
+Policy fix: the tainted rule `delete_` also caught `delete_board_task`; it is now the exact `delete_vault_note`.
+11.2 `prompts/main.md`: rule 5 now names `vault_writeback` (it writes the log line itself) and a full tool
+catalog (v1's standing lesson: a capability the prompt never names goes unused).
+11.3 Live (`scripts/live_e2e.py`, now 9 checks, real Claude on the subscription): the model added a high-priority
+board task and moved it; wrote "oat milk" through `vault_writeback`, which landed in Inbox + Write-back Log with
+no approval needed. Observed: the model sometimes first calls with a Read-tool-style argument name
+(`file_path`, `task_id`), gets the validation error as data, then retries correctly. 140 tests.

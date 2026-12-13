@@ -70,7 +70,7 @@ TAINTED_ASK_ONI = (
     "elevenlabs_dub",
     "codex_image",
     "codex_run",
-    "delete_",
+    "delete_vault_note",
     "run_claude_code",
 )
 
