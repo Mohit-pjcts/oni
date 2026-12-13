@@ -22,9 +22,13 @@ export interface View {
 
 export const emptyView = (): View => ({ items: [], running: false, tainted: false, sawText: false });
 
+// The voice route appends a spoken-answer instruction to what Oni is asked; it is for the model, not for reading.
+const VOICE_HINT = /\n\n\(This will be read aloud:[\s\S]*\)\s*$/;
+export const stripVoiceHint = (text: string) => text.replace(VOICE_HINT, "");
+
 export function fromHistory(messages: StoredMessage[]): View {
   const v = emptyView();
-  v.items = messages.map((m) => ({ kind: m.role, id: `m${m.id}`, text: m.content }) as Item);
+  v.items = messages.map((m) => ({ kind: m.role, id: `m${m.id}`, text: m.role === "user" ? stripVoiceHint(m.content) : m.content }) as Item);
   return v;
 }
 

@@ -639,3 +639,34 @@ keyword-trained reranker. Not done.
 31.2 Slip worth recording: the interrupted 0.77 command had already edited the script, so my follow-up edit failed its check, and the
   commit titled "speed back to 1.0x" actually still said 0.77 (live agent too). Caught by reading the live agent back, fixed in the
   next commit; pushed history was not rewritten.
+
+## 32. Frontend redesign: wallpaper start screen, then a live three-pane view (2026-12-14)
+
+32.1 ASK: build on the v1 look; start on the wallpaper; once a conversation starts show A (Vault graph, which notes Oni is
+  looking at), B (graph of agents and tools, which one is working) and C (glass bubbles). History gets a "Chat" tab left of
+  "Conversation". Decided in a grilling session: port the whole v1 shell (Tailwind/shadcn tokens, nav rail, wallpaper, History
+  tabs); skip v1 panels with no v2 backend; only the nav rail stays visible, threads become a drawer; the voice panel is
+  gone, the mic lives in the composer and spoken turns appear as bubbles; graphs: whole Vault always visible, every tool its own
+  node clustered by toolbox, clicking a note opens it in Obsidian (`obsidian://open?path=`).
+32.2 OBSIDIAN CODE NOT COPIED, deliberately: Obsidian.app's app.js is proprietary, minified, and tied to its own plugin API
+  (copying it would also be a licence problem), so it was used only as a reference for feel. The graphs use d3-force (layout) and
+  PixiJS (WebGL).
+32.3 COMPUTE ("Obsidian doesn't rev up my computer"): layout runs once in a Web Worker (388 ms for the real graph) and is cached
+  by graph version; the renderer draws on demand, never on a 60 fps timer. Measured (headless Chrome, real backend): zero frames
+  and ~0% CPU idle, ~30 fps only while something pulses, slow fades ~10 fps. Three things mattered, found by measuring:
+  (a) Pixi starts THREE 60 fps tickers (app, shared, system), all stopped now; (b) `backdrop-filter` blur over the page costs the
+  compositor every frame, so big panels, bubbles, chips and the thread rail are opaque tints instead (the drawer keeps its blur);
+  (c) a steady glow is drawn once, not re-animated. First ~15 s after load costs a few % (layout, shader compile): one-time.
+32.4 BACKEND: `GET /vault/graph` (notes + wikilink edges, cached), `GET /agents/graph` (116 nodes recorded from the real tool
+  registrations), `GET /live` (SSE of display-only events from every thread, `vault_touch` derived from search/read tool outputs;
+  all three loopback-only). BUG FOUND LIVE: oni-tools wraps a tool's string as `{"result": "..."}`, so the first `vault_touch`
+  parser saw nothing; unwrapped in `activity.result_text` with a regression test using the real envelope.
+32.5 SMALLER BUGS caught visually: the drawer's own `blur` class collided with Tailwind's `blur` utility (blurred its text);
+  synthetic pointer events threw in `setPointerCapture`; the agent pane's labels overlapped until per-link layout distances were
+  set per kind (supervisor->toolbox long, toolbox->tool short).
+32.6 TESTS: 251 backend (9 new in `tests/test_live_graph.py`), 26 frontend, `tsc` clean, `npm audit --omit=dev` 0 findings.
+  Test threads created by the checks were deleted; three throwaway `/voice/ask` turns ("Where is the COMP2119 Moodle page?")
+  remain in the real Voice thread and in History.
+32.7 NOT VERIFIED: voice inside the split view (needs a mic and spends ElevenLabs credits), the light theme, node drag and the
+  "follow Oni" takeover on a real display, the Tauri `Oni.app` rebuild, and, above all, how it FEELS: smoothness on his display is
+  his call. The approval card was checked with a stubbed approval response, not a real gate.

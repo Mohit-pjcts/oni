@@ -64,6 +64,23 @@ class TurnManager:
         self.engine = engine
         self.trace = trace
         self._runs: dict[str, TurnRun] = {}
+        self._watchers: set[asyncio.Queue[tuple[str, Event]]] = set()  # the dashboard's live graphs
+
+    def watch(self) -> asyncio.Queue[tuple[str, Event]]:
+        """Subscribe to every event of every thread as it happens (typed turns, voice turns, automations alike)."""
+        q: asyncio.Queue[tuple[str, Event]] = asyncio.Queue(maxsize=1000)
+        self._watchers.add(q)
+        return q
+
+    def unwatch(self, q: asyncio.Queue[tuple[str, Event]]) -> None:
+        self._watchers.discard(q)
+
+    def _broadcast(self, thread_id: str, event: Event) -> None:
+        for q in self._watchers:
+            try:
+                q.put_nowait((thread_id, event))
+            except asyncio.QueueFull:  # a stalled watcher must never slow a turn: drop for it
+                pass
 
     def run_for(self, thread_id: str) -> TurnRun | None:
         return self._runs.get(thread_id)
@@ -91,6 +108,7 @@ class TurnManager:
         async def emit(event: Event) -> None:
             if self.trace:
                 self.trace.record(turn_id, request.thread_id, event)
+            self._broadcast(request.thread_id, event)
             await run.publish(event)
 
         try:

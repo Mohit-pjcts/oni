@@ -19,6 +19,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from oni.activity import live_view
+from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
 from oni.approvals import ApprovalBroker
 from oni.automations import AutomationError, AutomationRunner, AutomationStore
@@ -43,6 +45,7 @@ from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
+from oni.vault_graph import VaultGraph
 from oni.voice import VoiceError, credits_left, floor, start_session
 
 log = logging.getLogger(__name__)
@@ -169,6 +172,8 @@ def create_app(
     alerts = AlertService(notifier)
     phone = PhoneStore()
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
+    vault_graph = VaultGraph(vault)
+    agent_graph = build_agent_graph()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -436,6 +441,32 @@ def create_app(
     async def history_turns(thread_id: str | None = None, limit: int = Query(50, ge=1, le=200)):
         titles = {t.id: t.title for t in threads.list()}
         return [{**t, "thread_title": titles.get(t["thread_id"], "(deleted thread)")} for t in trace.turns(thread_id, limit)]
+
+    # ---- live graphs (loopback-only: note names and what Oni is doing right now) ----------
+    @app.get("/vault/graph", dependencies=local)
+    async def vault_graph_endpoint():
+        return vault_graph.get()
+
+    @app.get("/agents/graph", dependencies=local)
+    async def agents_graph_endpoint():
+        return agent_graph
+
+    @app.get("/live", dependencies=local)
+    async def live():
+        """Every thread's activity as small display-only events, for the Vault and agent graphs."""
+        q = turns.watch()
+
+        async def gen():
+            try:
+                while True:
+                    thread_id, event = await q.get()
+                    view = live_view(event.type, event.data)
+                    if view is not None:
+                        yield {"event": event.type, "data": json.dumps({"type": event.type, "data": {**view, "thread_id": thread_id}, "ts": event.ts})}
+            finally:
+                turns.unwatch(q)
+
+        return EventSourceResponse(gen())
 
     @app.get("/history/trace/{turn_id}", dependencies=local)
     async def history_trace(turn_id: str):

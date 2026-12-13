@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { OniApi } from "../api";
-import { useChat } from "../useChat";
+import type { useChat } from "../useChat";
 import { ItemView } from "./ItemView";
 
-export function Chat({ api, threadId, running }: { api: OniApi; threadId: string; running: boolean }) {
-  const { view, error, send, stop, answer } = useChat(api, threadId, running);
+/** The detailed chat (tool calls, results, approvals), for the History tab. Shares its state with the split view. */
+export function Chat({ chat }: { chat: ReturnType<typeof useChat> }) {
+  const { view, error, send, stop, answer } = chat;
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
 
@@ -20,7 +20,7 @@ export function Chat({ api, threadId, running }: { api: OniApi; threadId: string
   return (
     <section className="chat">
       <div className="timeline">
-        {view.items.length === 0 && <p className="empty">Ask Oni anything. It can search your Vault, generate images with Codex, and more.</p>}
+        {view.items.length === 0 && <p className="empty">Nothing here yet. Start a conversation from the home screen.</p>}
         {view.items.map((item) => <ItemView key={item.id} item={item} onAnswer={answer} />)}
         {view.running && <div className="working" aria-live="polite">Working…</div>}
         {error && <div className="banner error">{error}</div>}

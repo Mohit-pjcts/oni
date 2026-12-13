@@ -29,6 +29,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
 from oni.engine.base import TurnRequest
@@ -132,6 +133,7 @@ class CodexEngine:
         yield Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": request.model or "default"})
 
         texts: list[str] = []
+        calls: dict[str, tuple[str, Any]] = {}  # tool_use id -> (name, input), until its result arrives
         codex_thread: str | None = None
         failed: str | None = None
         async for ev in self._runner(self.build_args(prompt, scratch, request.model), scratch, thread.id):
@@ -142,12 +144,16 @@ class CodexEngine:
                 texts.append(item.get("text", ""))
                 yield Event("text", {"text": item.get("text", ""), "agent": None})
             elif kind == "item.started" and item.get("type") == "mcp_tool_call":
+                calls[item["id"]] = (f"mcp__{item['server']}__{item['tool']}", item.get("arguments"))
                 yield Event("tool_use", {"id": item["id"], "name": f"mcp__{item['server']}__{item['tool']}",
                                          "input": item.get("arguments"), "agent": None})
             elif kind == "item.completed" and item.get("type") == "mcp_tool_call":
                 err = item.get("error")
                 yield Event("tool_result", {"id": item["id"], "ok": not err and item.get("status") == "completed",
                                             "preview": (err or {}).get("message", "") if err else _preview(item.get("result"))})
+                name, tool_input = calls.pop(item["id"], ("", None))
+                if name and not err and (touch := vault_touch(name, tool_input, result_text(item.get("result")), self.settings.vault_dir)):
+                    yield Event("vault_touch", {**touch, "agent": None})
             elif kind == "item.started" and item.get("type") == "command_execution":
                 yield Event("tool_use", {"id": item["id"], "name": "Bash", "input": {"command": item.get("command")}, "agent": None})
             elif kind == "item.completed" and item.get("type") == "command_execution":

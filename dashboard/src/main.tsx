@@ -1,10 +1,18 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import "./styles.css";
+import { ThemeProvider } from "./lib/theme";
+import { UiScaleProvider } from "./lib/uiScale";
+import "./index.css";
+import "./legacy.css";
+import "./glass.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ThemeProvider>
+      <UiScaleProvider>
+        <App />
+      </UiScaleProvider>
+    </ThemeProvider>
   </StrictMode>,
 );

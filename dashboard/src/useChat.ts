@@ -6,6 +6,7 @@ import { addUser, applyEvent, emptyView, fromHistory, type View } from "./timeli
 export function useChat(api: OniApi, threadId: string | null, running: boolean) {
   const [view, setView] = useState<View>(emptyView());
   const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const abort = useRef<AbortController | null>(null);
 
   const consume = useCallback(async (stream: AsyncGenerator<import("./api").OniEvent>) => {
@@ -19,6 +20,7 @@ export function useChat(api: OniApi, threadId: string | null, running: boolean) 
   useEffect(() => {
     abort.current?.abort();
     setError(null);
+    setReady(false);
     if (!threadId) {
       setView(emptyView());
       return;
@@ -29,6 +31,7 @@ export function useChat(api: OniApi, threadId: string | null, running: boolean) 
     api.messages(threadId).then(async (m) => {
       if (cancelled) return;
       setView(fromHistory(m));
+      setReady(true);
       if (running) await consume(api.attach(threadId, 0, ctl.signal));
     }).catch((e) => !cancelled && setError(e.message));
     return () => {
@@ -54,5 +57,5 @@ export function useChat(api: OniApi, threadId: string | null, running: boolean) 
 
   const answer = useCallback((id: string, approved: boolean) => api.answer(id, approved).catch((e) => setError(e.message)), [api]);
 
-  return { view, error, send, stop, answer };
+  return { view, error, ready, send, stop, answer };
 }

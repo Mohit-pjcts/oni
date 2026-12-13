@@ -36,6 +36,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest
@@ -85,6 +86,7 @@ class ClaudeEngine:
         self._client_factory = client_factory
         self._running: dict[str, Any] = {}
         self._phone_pending: dict[str, dict[str, Any]] = {}  # tool_use id -> action, until its result arrives
+        self._calls: dict[str, tuple[str, Any, Any]] = {}  # tool_use id -> (name, input, agent), until its result arrives
 
     # ------------------------------------------------------------------ options
 
@@ -292,6 +294,7 @@ class ClaudeEngine:
                 elif isinstance(block, ToolUseBlock):
                     if (action := action_for(block.name, block.input)) is not None:
                         self._phone_pending[block.id] = action
+                    self._calls[block.id] = (block.name, block.input, agent)
                     await emit(Event("tool_use", {
                         "id": block.id, "name": block.name, "input": block.input, "agent": agent,
                     }))
@@ -307,6 +310,9 @@ class ClaudeEngine:
                         "ok": not block.is_error,
                         "preview": _preview(block.content),
                     }))
+                    name, tool_input, agent = self._calls.pop(block.tool_use_id, ("", None, None))
+                    if name and not block.is_error and (touch := vault_touch(name, tool_input, result_text(block.content), self.settings.vault_dir)):
+                        await emit(Event("vault_touch", {**touch, "agent": agent}))
             return last_error
 
         if isinstance(msg, ResultMessage):

@@ -1,0 +1,74 @@
+/* Liquid-glass surfaces for the split view and the start screen: translucent, blurred, with a bright top edge and a soft
+   specular highlight, so they read as glass over the wallpaper rather than as flat cards. */
+.glass-panel {
+  position: relative; overflow: hidden; border-radius: 20px;
+  background: linear-gradient(160deg, rgba(24, 20, 38, 0.62), rgba(10, 8, 18, 0.5));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  /* No backdrop-filter here on purpose: what sits behind the big panels is the already-blurred wallpaper, so a second blur
+     changes nothing you can see, but costs the compositor a full-panel blur on every repaint. Small glass (bubbles, the box)
+     keeps its blur; the thread drawer, which floats over live content, opts in below. */
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.glass-panel.frosted { backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5); background: linear-gradient(160deg, rgba(24, 20, 38, 0.78), rgba(10, 8, 18, 0.72)); }
+.glass-bubble {
+  position: relative; max-width: 86%; padding: 9px 14px; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere;
+  color: rgba(255, 255, 255, 0.94); border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 20px 20px 20px 6px;
+  /* Bubbles sit over the split view's already-blurred wallpaper, so a live backdrop blur would add nothing visible; an
+     opaque-ish tinted fill reads the same as glass and costs the compositor nothing (measured: it was the main idle cost). */
+  background: linear-gradient(140deg, rgba(74, 66, 104, 0.82), rgba(34, 29, 54, 0.78) 60%, rgba(52, 45, 78, 0.8));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -10px 18px rgba(255, 255, 255, 0.04);
+}
+.glass-bubble::before {  /* the specular glint in the top-left corner */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(120% 90% at 12% 0%, rgba(255, 255, 255, 0.22), transparent 55%);
+}
+.glass-bubble.me {
+  align-self: flex-end; border-radius: 20px 20px 6px 20px; white-space: pre-wrap;
+  border-color: rgba(190, 170, 255, 0.5);
+  background: linear-gradient(140deg, rgba(165, 140, 255, 0.5), rgba(109, 79, 209, 0.26) 65%, rgba(155, 135, 245, 0.34));
+}
+.glass-bubble.oni { align-self: flex-start; }
+.glass-bubble.err { border-color: rgba(255, 107, 120, 0.55); background: linear-gradient(140deg, rgba(255, 107, 120, 0.28), rgba(255, 107, 120, 0.08)); }
+.glass-bubble > :first-child { margin-top: 0; }
+.glass-bubble > :last-child { margin-bottom: 0; }
+.glass-bubble.typing { display: inline-flex; gap: 5px; padding: 12px 16px; }
+.glass-bubble.typing i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.8); animation: glass-dot 1.2s infinite ease-in-out; }
+.glass-bubble.typing i:nth-child(2) { animation-delay: 0.15s; } .glass-bubble.typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes glass-dot { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+
+.glass-input {
+  display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(140deg, rgba(66, 59, 96, 0.8), rgba(30, 26, 48, 0.78));
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.glass-input:focus-within { border-color: rgba(190, 170, 255, 0.7); }
+.glass-input textarea { flex: 1; resize: none; background: transparent; border: 0; outline: 0; color: rgba(255, 255, 255, 0.95); font: inherit; font-size: 15px; line-height: 1.5; padding: 7px 0; max-height: 160px; }
+.glass-input textarea::placeholder { color: rgba(255, 255, 255, 0.5); }
+.glass-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 36px; padding: 0 12px; border-radius: 999px;
+  color: rgba(255, 255, 255, 0.92); font-size: 13px; cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06)); transition: background 0.15s, border-color 0.15s;
+}
+.glass-btn:hover:not(:disabled) { border-color: rgba(190, 170, 255, 0.7); }
+.glass-btn:disabled { opacity: 0.4; cursor: default; }
+.glass-btn.primary { background: linear-gradient(140deg, rgba(165, 140, 255, 0.85), rgba(109, 79, 209, 0.7)); border-color: rgba(200, 185, 255, 0.7); }
+.glass-btn.live { border-color: rgba(255, 107, 120, 0.8); animation: glass-live 1.6s infinite; }
+@keyframes glass-live { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 107, 120, 0.45); } 50% { box-shadow: 0 0 0 7px rgba(255, 107, 120, 0); } }
+.glass-chip {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 999px; cursor: pointer;
+  font: 500 0.66rem/1 var(--font-mono); color: rgba(255, 255, 255, 0.78); border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(40, 34, 62, 0.78);
+  transition: border-color 0.15s, color 0.15s;
+}
+.glass-chip:hover { border-color: rgba(190, 170, 255, 0.7); color: #fff; }
+.glass-chip-on { border-color: rgba(190, 170, 255, 0.75); color: #d9ccff; background: rgba(155, 135, 245, 0.18); }
+.glass-approval {
+  border-radius: 16px; padding: 12px 14px; border: 1px solid rgba(240, 182, 74, 0.6);
+  background: linear-gradient(140deg, rgba(240, 182, 74, 0.26), rgba(240, 182, 74, 0.08));
+  backdrop-filter: blur(18px) saturate(1.6); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.split-backdrop { position: fixed; inset: 0; z-index: 0; background-size: cover; background-position: center; filter: blur(26px) brightness(0.55) saturate(1.25); transform: scale(1.12); }
+.split-divider { flex: none; touch-action: none; border-radius: 4px; transition: background 0.15s; }
+.split-divider:hover, .split-divider.on { background: rgba(185, 166, 255, 0.45); }
+@media (prefers-reduced-motion: reduce) { .glass-bubble.typing i, .glass-btn.live { animation: none; } }

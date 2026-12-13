@@ -2,7 +2,7 @@
 
 export type EventType =
   | "turn_started" | "text" | "thinking" | "tool_use" | "tool_result" | "approval_request"
-  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action";
+  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action" | "vault_touch";
 
 export interface OniEvent {
   type: EventType;
@@ -40,6 +40,15 @@ export interface TraceStep {
   result?: { ok?: boolean; preview?: string; took_s: number } | null;
 }
 export interface TurnTrace { summary: TurnSummary; steps: TraceStep[] }
+export interface PendingApproval { id: string; thread_id: string; tool: string; input: unknown; reason: string }
+export interface VaultGraphData {
+  version: string;
+  root: string;
+  nodes: { id: string; title: string; folder: string; degree: number }[];
+  links: [number, number][];
+}
+export interface AgentNodeData { id: string; kind: "supervisor" | "subagent" | "toolbox" | "tool"; label: string; group: string; doc?: string; tool_name?: string }
+export interface AgentGraphData { nodes: AgentNodeData[]; links: [string, string][] }
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number }
 
 /** Parse a stream of SSE text chunks into events. Handles chunks split anywhere, CRLF, and comment pings. */
@@ -128,6 +137,11 @@ export class OniApi {
     this.json<BriefSettings>("/brief", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
   runBrief = () => this.json<{ status: string; text: string; error: string | null }>("/brief/run-now", { method: "POST" });
   deleteBriefEntry = (id: number) => this.json<void>(`/brief/history/${id}`, { method: "DELETE" });
+  approvals = () => this.json<PendingApproval[]>("/approvals");
+  vaultGraph = () => this.json<VaultGraphData>("/vault/graph");
+  agentsGraph = () => this.json<AgentGraphData>("/agents/graph");
+  /** Every thread's activity as small display-only events (loopback-only). Never ends until aborted. */
+  live = (signal?: AbortSignal) => this.stream("/live", { signal });
   media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */

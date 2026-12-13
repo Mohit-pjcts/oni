@@ -22,6 +22,11 @@ oni-tools MCP server (127.0.0.1, streamable HTTP) ◄── mounted by the engin
    vault · board · gmail/calendar · mac · stage · phone · codex · elevenlabs · runpod · media · notify_me
 ```
 
+The dashboard opens on a wallpaper start screen; the first message switches to a three-pane live view: a graph of
+the whole Obsidian Vault (the notes Oni searches and reads light up), a graph of Oni, its subagent and every tool (the
+tool being called pulses), and the conversation as glass bubbles. Both graphs are fed by a display-only `GET /live`
+event stream (loopback-only, no tool inputs or outputs).
+
 Why a standalone tool server: the same tools serve the dashboard, the plain-terminal
 `oni` launcher and, later, a Codex engine for failover when Claude limits are hit.
 
@@ -55,6 +60,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Phone channel (`/phone/turn`, Shortcut actions, health sync) | live with real Claude on a throwaway stack |
 | Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
 | Terminal: `oni chat`, `oni launch` | both live-verified |
+| Live view: Vault graph (556 notes), agent/tool graph, glass chat, History Chat/Conversation tabs, thread drawer | verified in headless Chrome against the real backend with real turns: notes and tools light up from `/live`, approval card (stubbed approval), hover, pan. Idle cost measured at ~0 after load (zero frames drawn). Not verified: voice inside the split view, the light theme, drag/follow on a real display, how smooth it feels |
 | Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; headless-Chrome render checked for the empty state at desktop and phone width only (the other tabs and a populated chat have not been looked at); Tauri app compiles but was not launched |
 | ElevenLabs, RunPod tools | mocked-HTTP tests; key checks live (ElevenLabs, RunPod API, HF, Langfuse OK; RunPod S3 untested, no volume); RunPod pod calls fixed to the real API host but create/terminate not run live (billable) |
 | Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified: text-mode tool round trip with real Oni answers, browser session with a fake microphone, mid-call low-credit notice. NOT verified: a real human voice, the signed `Oni.app` launch (`scripts/bundle_macos_app.py`; needs your click on macOS prompts) |

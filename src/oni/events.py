@@ -24,6 +24,7 @@ EventType = Literal[
     "result",  # {text, session_id, is_error, cost_usd, turns}
     "error",  # {message, kind}
     "phone_action",  # {type: open_app|open_url|run_shortcut, name|url}  for the calling Shortcut to execute
+    "vault_touch",  # {kind: search|read|write, paths: [relative paths], agent}   which notes a tool just touched
     "engine_switch",  # {from, to, reason, resets_at}   failover: the next events come from another engine
 ]
 
