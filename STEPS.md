@@ -636,3 +636,6 @@ keyword-trained reranker. Not done.
 
 31.1 With the Jessica voice, 1.1x was "a little too fast". Mohit first asked for 70% of that (0.77x), then changed his mind and said
   "just make it 1x", so speed is 1.0 (the voice's natural pace), applied to the live agent and as the script default.
+31.2 Slip worth recording: the interrupted 0.77 command had already edited the script, so my follow-up edit failed its check, and the
+  commit titled "speed back to 1.0x" actually still said 0.77 (live agent too). Caught by reading the live agent back, fixed in the
+  next commit; pushed history was not rewritten.
