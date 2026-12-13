@@ -554,3 +554,30 @@ keyword-trained reranker. Not done.
   retry, off, API + loopback). Live: a real Calendar.app read through the service gave a baseline, then no repeat.
   NOT verified: an actual iMessage send (needs the macOS Messages Automation grant; deliberately not triggered) and a
   real event being added/changed while enabled. Calendar was empty for the next 2 days when checked.
+
+## 27. Realtime voice agent (2026-12-14)
+
+27.1 Agent created in Mohit's ElevenLabs account by `scripts/create_voice_agent.py` (idempotent; writes the non-secret
+  `ELEVENLABS_AGENT_ID` to `.env`): voice `jP5jSWhfXz3nfQENMtf4` (Jessica, calm British, chosen by Mohit), TTS
+  `eleven_flash_v2`, auth ON (a conversation can only start from a signed URL, which only this backend can mint),
+  10-minute cap, one client tool `ask_oni`. Left unset, ElevenLabs silently defaulted the LLM to `deepseek-v41-flash`; that
+  LLM reads Oni's spoken answers (which can contain Vault content), so it is pinned to `claude-haiku-5-5` (fast, Anthropic,
+  not deprecated, chosen from the account's live model list).
+27.2 Backend (`voice.py`, loopback-only like History): `GET /voice/session` checks the credit balance (fail closed below
+  `ONI_VOICE_MIN_CREDITS`, default 3000; never overage, PLAN decision 19) and returns a signed URL plus the single "Voice"
+  thread id; `POST /voice/ask` is the `ask_oni` tool: it runs the request as a normal Oni turn in that thread (so it appears in
+  History, uses the same tools, taint gate and approvals) and returns a short answer; a request is told to answer in at most
+  three plain spoken sentences. Approval needed -> returns "look at the screen" (the dashboard has no voice approval path);
+  slow -> "still running". 4 tests: signed session, one reused thread, low credits / no agent / tailnet host refused, ask
+  runs a turn visible in History, slow and gated turns.
+27.3 Dashboard: a Voice tab (`@elevenlabs/client` 1.42.0, ElevenLabs' own package) with start/stop, speaking/listening
+  state, transcript and credits at start. `ask_oni` runs in the browser and calls this Mac's loopback backend: no public URL.
+27.4 LIVE-VERIFIED (text mode, real agent, real Oni): a signed session opened, the agent greeted, said "Let me check.", called
+  `ask_oni`, the backend ran a real Oni turn that read the Vault, and the agent answered aloud-style in ~10-14 s total
+  (e.g. COMP2119 late policy; Moodle page). A short text session cost ~31 credits.
+27.5 NOT VERIFIED, plainly: (a) anything involving the microphone or audio playback: this environment has no mic, so the
+  Voice tab was typechecked and built but never rendered or clicked; (b) the Tauri app: the raw release binary has no
+  microphone usage description/entitlement, so its webview will likely be refused the mic; use Brave/Chrome at
+  `http://127.0.0.1:8765` until the app is bundled with `NSMicrophoneUsageDescription`; (c) an approval arriving mid-call;
+  (d) the plan's "spoken notice when credits run low during a call": only the start-of-session refusal exists.
+  `npm install` reported audit warnings that were not reviewed.

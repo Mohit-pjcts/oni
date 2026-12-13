@@ -12,6 +12,7 @@
     "tauri:build": "VITE_ONI_SAME_ORIGIN=1 vite build && cd src-tauri && cargo build --release"
   },
   "dependencies": {
+    "@elevenlabs/client": "1.42.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",

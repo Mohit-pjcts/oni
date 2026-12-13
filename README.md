@@ -56,7 +56,8 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
 | Terminal: `oni chat`, `oni launch` | both live-verified |
 | Dashboard (chat, board, memory, background, media) + Tauri shell | reducers/client live-verified, builds; headless-Chrome render checked for the empty state at desktop and phone width only (the other tabs and a populated chat have not been looked at); Tauri app compiles but was not launched |
-| ElevenLabs, RunPod tools | mocked-HTTP tests only; no live provider calls |
+| ElevenLabs, RunPod tools | mocked-HTTP tests; key checks live (ElevenLabs, RunPod API, HF, Langfuse OK; RunPod S3 untested, no volume); RunPod pod calls fixed to the real API host but create/terminate not run live (billable) |
+| Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified in text mode (session, tool call, real Oni answer); microphone/browser audio NOT yet tested; needs Brave/Chrome until the app is bundled with mic permission |
 | Langfuse tracing | optional, off-path tested only; no keys here |
 | Not built | native iPhone app, material-change alerts, realtime voice agent, earbud voice, generative-UI (A2UI), History trace panel |
 

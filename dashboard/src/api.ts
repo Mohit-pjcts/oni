@@ -102,6 +102,9 @@ export class OniApi {
     this.json<AlertSettings>("/alerts", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
   checkAlerts = () => this.json<{ status: string; items?: number; lines?: number; error?: string }>("/alerts/check-now", { method: "POST" });
   clearAlerts = () => this.json<void>("/alerts/history", { method: "DELETE" });
+  voiceSession = () => this.json<{ signed_url: string; credits_left: number; thread_id: string }>("/voice/session");
+  voiceAsk = (request: string) =>
+    this.json<{ text: string }>("/voice/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ request }) });
   board = () => this.json<Task[]>("/board");
   addTask = (title: string, column = "todo", priority = "medium") =>
     this.json<Task>("/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, column, priority }) });

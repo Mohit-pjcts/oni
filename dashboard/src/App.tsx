@@ -8,13 +8,14 @@ import { History } from "./components/History";
 import { Media } from "./components/Media";
 import { Sidebar } from "./components/Sidebar";
 import { Usage } from "./components/Usage";
+import { Voice } from "./components/Voice";
 
 export default function App() {
   const api = useMemo(() => new OniApi(), []);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
-  const [tab, setTab] = useState<"chat" | "board" | "memory" | "background" | "media" | "history">("chat");
+  const [tab, setTab] = useState<"chat" | "board" | "memory" | "background" | "media" | "history" | "voice">("chat");
 
   const refresh = useCallback(async () => {
     try {
@@ -63,15 +64,16 @@ export default function App() {
             <button className={tab === "background" ? "tab on" : "tab"} onClick={() => setTab("background")}>Background</button>
             <button className={tab === "media" ? "tab on" : "tab"} onClick={() => setTab("media")}>Media</button>
             <button className={tab === "history" ? "tab on" : "tab"} onClick={() => setTab("history")}>History</button>
+            <button className={tab === "voice" ? "tab on" : "tab"} onClick={() => setTab("voice")}>Voice</button>
           </nav>
           <select className="mobile-threads" aria-label="Thread" value={active ?? ""} onChange={(e) => e.target.value === "__new" ? void create() : (setActive(e.target.value), setTab("chat"))}>
             {threads.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
             <option value="__new">+ New thread</option>
           </select>
-          <h1>{tab === "chat" ? current?.title ?? "Oni" : tab === "board" ? "Board" : tab === "memory" ? "Memory review" : tab === "background" ? "Brief & automations" : tab === "history" ? "History" : "Media Library"}</h1>
+          <h1>{tab === "chat" ? current?.title ?? "Oni" : tab === "board" ? "Board" : tab === "memory" ? "Memory review" : tab === "background" ? "Brief & automations" : tab === "history" ? "History" : tab === "voice" ? "Voice" : "Media Library"}</h1>
           <Usage health={health} />
         </header>
-        {tab === "history" ? <History api={api} /> : tab === "media" ? <Media api={api} /> : tab === "board" ? <Board api={api} /> : tab === "memory" ? <Memory api={api} /> : tab === "background" ? <Background api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? <>Create a thread to start.<br /><button className="primary" onClick={() => void create()}>New thread</button></> : "Start the backend with `oni-server`."}</p>}
+        {tab === "voice" ? <Voice api={api} /> : tab === "history" ? <History api={api} /> : tab === "media" ? <Media api={api} /> : tab === "board" ? <Board api={api} /> : tab === "memory" ? <Memory api={api} /> : tab === "background" ? <Background api={api} /> : current ? <Chat key={current.id} api={api} threadId={current.id} running={!!current.running} /> : <p className="empty">{health ? <>Create a thread to start.<br /><button className="primary" onClick={() => void create()}>New thread</button></> : "Start the backend with `oni-server`."}</p>}
       </main>
     </div>
   );

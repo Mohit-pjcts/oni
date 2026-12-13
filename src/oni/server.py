@@ -43,6 +43,7 @@ from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
+from oni.voice import VoiceError, start_session
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,15 @@ class NewAutomation(BaseModel):
 
 class AutomationPatch(BaseModel):
     enabled: bool
+
+
+# Appended to what the voice agent passes on: the answer is read aloud, so no markdown and no long lists.
+VOICE_HINT = "\n\n(This will be read aloud: answer in at most three plain spoken sentences, no markdown, no lists.)"
+
+
+class VoiceAsk(BaseModel):
+    request: str
+    timeout_s: float = 55.0
 
 
 class AlertsPatch(BaseModel):
@@ -179,6 +189,7 @@ def create_app(
         allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
         allow_methods=["*"], allow_headers=["*"],
     )
+    app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
     app.state.facts, app.state.reviewer, app.state.brief, app.state.phone = facts, reviewer, brief, phone
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
@@ -267,6 +278,44 @@ def create_app(
     @app.get("/brief")
     async def brief_state():
         return {"settings": brief.settings(), "history": brief.history()}
+
+    # ---- realtime voice (loopback-only: mints a signed URL, runs ask_oni) --------------------
+    def voice_thread() -> str:
+        """The one long-lived thread voice turns land in, so a spoken conversation is readable in Chat/History."""
+        found = next((t for t in threads.list() if t.title == "Voice"), None)
+        return (found or threads.create("Voice")).id
+
+    @app.get("/voice/session", dependencies=local)
+    async def voice_session():
+        try:
+            return {**await start_session(app.state.voice_http), "thread_id": voice_thread()}
+        except VoiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post("/voice/ask", dependencies=local)
+    async def voice_ask(body: VoiceAsk):
+        """The agent's ``ask_oni`` client tool: run the request as a normal Oni turn and hand back a short spoken answer."""
+        tid = voice_thread()
+        try:
+            run = turns.start(TurnRequest(tid, body.request.strip() + VOICE_HINT))
+        except Busy:
+            return {"text": "I'm still working on the last thing. Give me a moment and ask again."}
+
+        async def finish() -> str:
+            async for ev in run.stream(0):
+                if ev.type == "approval_request":
+                    return "That needs your approval. Please look at the screen."
+                if ev.type == "result":
+                    return (ev.data.get("text") or "Done.").strip()
+                if ev.type == "error":
+                    return f"That failed: {ev.data.get('message', 'unknown error')}"
+            return "Done."
+
+        try:
+            text = await asyncio.wait_for(finish(), timeout=body.timeout_s)
+        except TimeoutError:
+            return {"text": "That is taking a while. It is still running; check the screen."}
+        return {"text": text[:1500]}
 
     # ---- material-change alerts (opt-in, plain code, calendar only) ------------------------
     @app.get("/alerts")

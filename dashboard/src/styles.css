@@ -100,3 +100,4 @@ nav { display: flex; gap: 4px; }
 .step summary { cursor: pointer; } .step code { font-family: var(--mono); }
 .step pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: 260px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .step pre.out { border-left: 3px solid var(--accent); }
+.voice { padding: 16px; overflow: auto; }
