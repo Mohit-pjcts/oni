@@ -120,6 +120,18 @@ class ClaudeEngine:
                         ),
                     }
                 }
+            # A turn ends when the main agent stops talking, and a background subagent's result would arrive after
+            # that with nowhere to go (a scheduled weather text and a Japan-trip board task both stopped at "I'll
+            # do it once the researcher reports back"). Subagents must run in the foreground so the turn waits.
+            if input_data.get("tool_name") in ("Agent", "Task") and (input_data.get("tool_input") or {}).get("run_in_background"):
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": "Do not run subagents in the background: call it again without "
+                                                    "run_in_background and wait for its result in this turn.",
+                    }
+                }
             return {}
 
         async def post_tool_use(input_data, tool_use_id, context):
@@ -192,6 +204,7 @@ class ClaudeEngine:
                     prompt=_prompt("researcher.md"),
                     tools=["WebSearch", "WebFetch"],
                     model="sonnet",
+                    background=False,  # the turn must wait for the answer (see pre_tool_use)
                 )
             },
             resume=resume,

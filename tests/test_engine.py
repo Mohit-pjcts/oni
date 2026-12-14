@@ -112,6 +112,22 @@ async def test_main_agent_cannot_use_the_web_but_the_researcher_can():
     assert isinstance(outcome["perm_sub"], PermissionResultAllow)
 
 
+async def test_subagents_run_in_the_foreground_so_the_turn_waits_for_them():
+    outcome = {}
+
+    async def script(options, client):
+        pre = options.hooks["PreToolUse"][0].hooks[0]
+        outcome["bg"] = await pre({"tool_name": "Agent", "tool_input": {"subagent_type": "researcher", "run_in_background": True}}, "t", None)
+        outcome["fg"] = await pre({"tool_name": "Agent", "tool_input": {"subagent_type": "researcher"}}, "t", None)
+        outcome["definition"] = options.agents["researcher"].background
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    assert outcome["bg"]["hookSpecificOutput"]["permissionDecision"] == "deny" and outcome["fg"] == {}
+    assert outcome["definition"] is False
+
+
 async def test_taint_then_spend_needs_a_click_and_approve_runs_it():
     outcome = {}
 

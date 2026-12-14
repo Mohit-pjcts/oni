@@ -980,3 +980,17 @@ Rishabh, Oni asked, then wrote Mohit's "frequently contacted one every time" rul
 - Tests: `tests/test_scheduled_tasks.py` (10): parsing, past/empty/bad-repeat rejection, once-only claim, Space pin,
   re-arm, weekday skip, missed + notify, submit failure, cancel, the three tools through MCP.
 - Pre-existing, unrelated: `tests/test_background.py` has 2 failures that also fail with this change stashed.
+
+## 47. A research-then-act turn stopped at "I'll do it once the researcher reports back" (2026-12-15)
+
+Same bug twice: the Japan-Trip board task (recording) and a scheduled "iMessage me the HK weather" at 02:53. Read from
+the real Stream: Oni called the `researcher` via the `Agent` tool and got "Async agent launched successfully ... working
+in the background"; the main agent then said it would finish later and ended its turn. `_drive` returns at the
+`ResultMessage`, so the researcher's answer arrived into a closed turn and nothing sent or added anything.
+- `AgentDefinition(background=False)` on the researcher; `pre_tool_use` denies any `Agent`/`Task` call with
+  `run_in_background`; main prompt gets a "Waiting" rule. Test in `tests/test_engine.py`.
+- Live (isolated instance): "use the researcher for the HK weather, then add a board task" finished in ONE turn with the
+  card created; no async-agent line in the log.
+- Also seen: Oni told Mohit a scheduled call and a 2:53 text "will almost certainly be missed" with the lid closed; the
+  2:53 task did fire (the Mac was held awake by a caffeinate assertion). Oni cannot know the Mac's sleep state; its
+  answer was a guess presented as fact. Rule in code: a task more than 10 min late is marked missed and not run.
