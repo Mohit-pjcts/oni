@@ -1,0 +1,452 @@
+"""The Stream: one conversation with Oni, filed into Spaces (docs/plans/spaces.md).
+
+Mohit types into one place. Each message is routed to a Space (or ``none``), recorded at once (so it
+shows in the Stream while it waits) and queued on that Space. Spaces run in parallel, a Space runs its
+messages one at a time, and at most ``MAX_CONCURRENT`` turns run at once overall.
+
+Each Space has a hidden **session** (a ``kind="space"`` Thread). When a session's context has grown by
+``ROLLOVER_TOKENS`` since its first call, it is closed after the turn: the Working Log is updated and
+the next message starts a fresh session seeded with a small preamble (Space brief, Working Log "Now",
+the last few exchanges). Older detail stays reachable through ``search_conversations`` and the Vault.
+
+Everything that happens is published to watchers as plain dicts (the dashboard's ``/stream/events``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import shutil
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from oni import policy, working_log
+from oni.config import Settings
+from oni.engine.base import TurnRequest
+from oni.events import Event
+from oni.spaces import NO_SPACE, Space, SpaceRegistry
+from oni.threads import Thread, ThreadStore
+from oni.turns import Busy, TurnManager
+from oni.usage import UsageTracker
+
+log = logging.getLogger(__name__)
+
+MAX_CONCURRENT = 3
+ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (fixed system/tool overhead excluded)
+PREAMBLE_TURNS = 4
+PREAMBLE_TURN_CHARS = 900
+CHANNELS = ("dashboard", "talk", "cli", "phone")
+
+
+@dataclass
+class Route:
+    """Where a message goes and why (shown on the chip)."""
+
+    space: str
+    how: str  # pinned | sticky | match | learned | model | none
+    score: float = 0.0
+    suggest: dict[str, Any] | None = None  # {"name", "description"}: offer "make a space?" once
+
+
+Router = Callable[[str, str | None], Awaitable[Route]]
+
+
+@dataclass
+class Item:
+    message_id: int
+    text: str
+    channel: str
+    space: str
+    prompt: str  # what the engine sees (may carry a voice hint); ``text`` is what the Stream shows
+    model: str | None = None
+    queued_at: float = field(default_factory=time.time)
+
+
+async def pinned_or_none(text: str, pinned: str | None) -> Route:
+    """Fallback router: a pinned Space or nothing (the real router lives in ``oni.router``)."""
+    return Route(pinned, "pinned") if pinned else Route(NO_SPACE, "none")
+
+
+class SpaceStream:
+    def __init__(
+        self, threads: ThreadStore, turns: TurnManager, spaces: SpaceRegistry, usage: UsageTracker,
+        settings: Settings, router: Router = pinned_or_none, max_concurrent: int = MAX_CONCURRENT,
+        rollover_tokens: int = ROLLOVER_TOKENS, ask: working_log.Ask | None = None,
+        vault_log: Callable[[str], None] | None = None,
+        learn: Callable[[str, str, str], None] | None = None,
+        suggest: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None,
+    ) -> None:
+        self.threads, self.turns, self.spaces, self.usage, self.settings = threads, turns, spaces, usage, settings
+        self.router = router
+        self.rollover_tokens = rollover_tokens
+        self._ask = ask
+        self._vault_log = vault_log  # Write-back Log line for plain-code changes (re-files)
+        self.learn = learn  # router learning: (text, space, source) for pins and corrections
+        self.suggest = suggest  # "make a space?" for an unfiled message (background, Haiku)
+        self._sem = asyncio.Semaphore(max_concurrent)
+        self._queues: dict[str, deque[Item]] = {}
+        self._workers: dict[str, asyncio.Task] = {}
+        self._running: dict[str, Item] = {}  # space -> the item whose turn is running
+        self._watchers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._session_space: dict[str, str] = {}
+        self._relay: asyncio.Task | None = None
+        self._log_tasks: set[asyncio.Task] = set()
+
+    # ---- watchers -----------------------------------------------------------------------------
+
+    def watch(self) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=2000)
+        self._watchers.add(q)
+        return q
+
+    def unwatch(self, q: asyncio.Queue[dict[str, Any]]) -> None:
+        self._watchers.discard(q)
+
+    def publish(self, type_: str, space: str | None, data: dict[str, Any] | None = None,
+                message_id: int | None = None) -> None:
+        event = {"type": type_, "space": space, "message_id": message_id, "data": data or {}, "ts": time.time()}
+        for q in list(self._watchers):
+            with contextlib.suppress(asyncio.QueueFull):  # a stalled dashboard never slows a turn
+                q.put_nowait(event)
+
+    def start(self) -> None:
+        """Begin relaying engine events (tool calls, text, approvals) into the Stream."""
+        if self._relay is None:
+            self._relay = asyncio.create_task(self._relay_turn_events())
+
+    async def close(self) -> None:
+        for task in [self._relay, *self._workers.values(), *self._log_tasks]:
+            if task:
+                task.cancel()
+
+    async def _relay_turn_events(self) -> None:
+        q = self.turns.watch()
+        try:
+            while True:
+                thread_id, event = await q.get()
+                self._relay_one(thread_id, event)
+        finally:
+            self.turns.unwatch(q)
+
+    def _relay_one(self, thread_id: str, event: Event) -> None:
+        space = self._session_space.get(thread_id)
+        if space is None:
+            thread = self.threads.get(thread_id)
+            if thread is None:
+                return
+            if thread.kind != "space":
+                # A background job (brief, automation, memory pass) only surfaces when it needs Mohit.
+                if event.type == "approval_request":
+                    self.publish("job_approval", None, {**event.data, "job": thread.title, "thread_id": thread_id})
+                return
+            space = thread.project_id or NO_SPACE
+            self._session_space[thread_id] = space
+        item = self._running.get(space)
+        self.publish(f"turn.{event.type}", space, event.data, item.message_id if item else None)
+
+    # ---- submitting ---------------------------------------------------------------------------
+
+    async def submit(self, text: str, channel: str = "dashboard", pinned: str | None = None,
+                     prompt: str | None = None, model: str | None = None) -> dict[str, Any]:
+        """Route, record and queue one message. Returns at once; the turn runs in the background."""
+        text = text.strip()
+        if not text:
+            raise ValueError("empty message")
+        if pinned and pinned != NO_SPACE and self.spaces.get(pinned) is None:
+            raise KeyError(pinned)
+        route = await self.router(text, pinned)
+        if pinned and self.learn:
+            self.learn(text, route.space, "pinned")
+        space = route.space
+        if space != NO_SPACE and (found := self.spaces.get(space)) is not None:
+            space = found.id
+        session = self.threads.session_for(space)
+        mid = self.threads.append(session.id, "user", text, channel=channel)
+        item = Item(mid, text, channel, space, prompt or text, model)
+        position = self._enqueue(item)
+        self.publish("message", space, {"role": "user", "content": text, "channel": channel, "route": route.how,
+                                        "score": route.score, "position": position}, mid)
+        if route.suggest:
+            self.publish("suggest_space", space, route.suggest, mid)
+        elif self.suggest and route.how == "none" and space == NO_SPACE:
+            self._spawn(self._suggest(text, mid))
+        return {"message_id": mid, "space": space, "route": route.how, "score": route.score,
+                "position": position, "suggest": route.suggest}
+
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._log_tasks.add(task)
+        task.add_done_callback(self._log_tasks.discard)
+
+    async def _suggest(self, text: str, message_id: int) -> None:
+        if self.usage.should_defer_background():
+            return
+        try:
+            if proposal := await self.suggest(text):  # type: ignore[misc]
+                self.publish("suggest_space", NO_SPACE, proposal, message_id)
+        except Exception:
+            log.exception("space suggestion failed")
+
+    def _enqueue(self, item: Item) -> int:
+        queue = self._queues.setdefault(item.space, deque())
+        queue.append(item)
+        worker = self._workers.get(item.space)
+        if worker is None or worker.done():
+            self._workers[item.space] = asyncio.create_task(self._work(item.space))
+        return len(queue) - 1  # messages ahead of it in this Space (0 = runs next)
+
+    def queued(self) -> dict[str, list[dict[str, Any]]]:
+        return {space: [{"message_id": i.message_id, "text": i.text[:200], "running": self._running.get(space) is i}
+                        for i in q] for space, q in self._queues.items() if q}
+
+    def busy_spaces(self) -> list[str]:
+        return [s for s, q in self._queues.items() if q]
+
+    def requeue(self, message_id: int, space: str) -> bool:
+        """Chip correction on a queued (not yet running) message: move it to another Space's queue."""
+        for old, q in self._queues.items():
+            for item in list(q):
+                if item.message_id == message_id:
+                    if self._running.get(old) is item:
+                        return False  # running: the chip is locked; Stop, then re-send
+                    q.remove(item)
+                    item.space = space
+                    self.threads.move_messages([message_id], self.threads.session_for(space).id)
+                    self._enqueue(item)
+                    self.publish("refiled", space, {"from": old, "queued": True}, message_id)
+                    return True
+        return False
+
+    def running_message(self, message_id: int) -> bool:
+        return any(i.message_id == message_id for i in self._running.values())
+
+    def is_queued(self, message_id: int) -> bool:
+        return any(i.message_id == message_id for q in self._queues.values() for i in q)
+
+    def correct(self, message_id: int, space: str) -> dict[str, Any]:
+        """The chip was changed: queued moves, running refuses, finished re-files. Teaches the router."""
+        if space != NO_SPACE and self.spaces.get(space) is None:
+            raise KeyError(space)
+        space = self.spaces.get(space).id if space != NO_SPACE else NO_SPACE
+        msg = self.threads.message(message_id)
+        if msg is None or msg.role != "user":
+            raise KeyError(message_id)
+        if self.running_message(message_id):
+            raise RuntimeError("running")
+        if self.learn:
+            self.learn(msg.content, space, "correction")
+        if self.is_queued(message_id):
+            self.requeue(message_id, space)
+            return {"message_id": message_id, "space": space, "queued": True, "files": []}
+        return self.refile(message_id, space)
+
+    def refile(self, message_id: int, space: str) -> dict[str, Any]:
+        """Move a finished exchange to another Space without re-running it (spaces plan decision 14)."""
+        msg = self.threads.message(message_id)
+        if msg is None:
+            raise KeyError(message_id)
+        source = self.threads.get(msg.thread_id)
+        old = (source.project_id if source else None) or NO_SPACE
+        if old == space:
+            return {"message_id": message_id, "space": space, "queued": False, "files": []}
+        reply = self.threads.reply_of(message_id)
+        target = self.threads.session_for(space)
+        self.threads.move_messages([message_id] + ([reply.id] if reply else []), target.id)
+        self.threads.add_carryover(target.id, f"Mohit: {msg.content}\n\nOni: {reply.content if reply else '(no reply)'}")
+        end = (reply.created_at if reply else msg.created_at) + 5
+        files = self._move_turn_files(old, space, msg.created_at - 1, end)
+        if files and self._vault_log:
+            names = ", ".join(Path(f).name for f in files[:6]) + (" …" if len(files) > 6 else "")
+            self._vault_log(f"re-filed a conversation from {old} to {space}; moved its files to the new Oni/ folder: {names}.")
+        self.publish("refiled", space, {"from": old, "queued": False, "files": files}, message_id)
+        return {"message_id": message_id, "space": space, "queued": False, "files": files}
+
+    def _move_turn_files(self, old: str, new: str, start: float, end: float) -> list[str]:
+        """Files the turn *created* in the old Space's Oni/ folder (birth time inside the turn), moved by plain code."""
+        src = self._output_dir(old)
+        dst = self._output_dir(new)
+        if src is None or dst is None or not src.is_dir():
+            return []
+        moved: list[str] = []
+        for path in sorted(src.rglob("*")):
+            if not path.is_file():
+                continue
+            st = path.stat()
+            born = getattr(st, "st_birthtime", st.st_mtime)
+            if not (start <= born <= end):
+                continue
+            target = dst / path.relative_to(src)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            n = 1
+            while target.exists():
+                target = target.with_name(f"{target.stem.rsplit('~', 1)[0]}~{n}{target.suffix}")
+                n += 1
+            shutil.move(str(path), target)
+            moved.append(str(target))
+        return moved
+
+    def _output_dir(self, space: str) -> Path | None:
+        if space == NO_SPACE:
+            return self.settings.data_dir / "scratch"
+        found = self.spaces.get(space)
+        return found.output_dir if found else None
+
+    def cancel_queued(self, message_id: int) -> bool:
+        for space, q in self._queues.items():
+            for item in list(q):
+                if item.message_id == message_id and self._running.get(space) is not item:
+                    q.remove(item)
+                    self.publish("cancelled", space, {}, message_id)
+                    return True
+        return False
+
+    async def stop(self, space: str) -> bool:
+        """Stop the Space's running turn (queued messages stay queued)."""
+        session = self.threads.open_session(space)
+        return bool(session) and await self.turns.stop(session.id)
+
+    # ---- running ------------------------------------------------------------------------------
+
+    async def _work(self, space: str) -> None:
+        queue = self._queues[space]
+        while queue:
+            item = queue[0]
+            async with self._sem:
+                self._running[space] = item
+                try:
+                    await self._run(item)
+                except Exception:
+                    log.exception("stream turn failed in %s", space)
+                    self.publish("turn.error", space, {"message": "the turn failed to start", "kind": "engine"},
+                                 item.message_id)
+                finally:
+                    self._running.pop(space, None)
+                    with contextlib.suppress(ValueError):
+                        queue.remove(item)
+
+    def _context(self, space: str) -> tuple[Space | None, str | None]:
+        found = self.spaces.get(space)
+        if found is None:
+            return None, None
+        out = found.output_dir
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            log.warning("cannot create %s; using scratch", out)
+            return found, None
+        return found, str(out)
+
+    def preamble(self, space: str, session: Thread, exclude: int | None = None) -> str:
+        """Context for a fresh session (~3k tokens at most)."""
+        found = self.spaces.get(space)
+        parts: list[str] = []
+        if found:
+            parts.append(
+                f"You are in the Space **{found.id}**: {found.description or 'no description'}.\n"
+                f"- Home note in the Vault: `{found.note}`. Working Log: `{found.working_log}`.\n"
+                f"- Mohit's files for it: `{found.files}`. Your working folder (save anything you make here): "
+                f"`{found.output_dir}`."
+            )
+            if now := working_log.read_now(self.settings.vault_dir, found):
+                parts.append(f"Working Log, Now:\n{now}")
+        else:
+            parts.append("This message is not filed under any Space.")
+        recent = [m for m in self.threads.recent_exchanges(space, PREAMBLE_TURNS) if m.id != exclude]
+        if recent:
+            lines = [f"{'Mohit' if m.role == 'user' else 'Oni'}: {m.content[:PREAMBLE_TURN_CHARS]}" for m in recent]
+            parts.append("The latest messages in this Space (earlier ones: `search_conversations`, the Vault):\n"
+                         + "\n\n".join(lines))
+        return "\n\n".join(parts)
+
+    async def _run(self, item: Item) -> None:
+        session = self.threads.session_for(item.space)
+        msg = self.threads.message(item.message_id)
+        if msg is None:  # deleted while queued
+            return
+        if msg.thread_id != session.id:  # the session rolled over (or the message was re-filed) while it waited
+            self.threads.move_messages([item.message_id], session.id)
+        self._session_space[session.id] = item.space
+        policy.OUTPUT_DIRS[:] = output_dirs(self.spaces)  # every Space's Oni/ folder counts like scratch
+        found, cwd = self._context(item.space)
+        fresh = session.session_id is None
+        request = TurnRequest(
+            session.id, item.prompt, model=item.model, space=found.id if found else None, cwd=cwd,
+            preamble=self.preamble(item.space, session, exclude=item.message_id) if fresh else None,
+            channel=item.channel, user_recorded=True, user_message_id=item.message_id,
+        )
+        while True:
+            try:
+                run = self.turns.start(request)
+                break
+            except Busy:  # only a Stream worker runs a Space session, so this is a brief overlap at most
+                await asyncio.sleep(0.5)
+        self.threads.set_turn(item.message_id, request.turn_id)
+        self.publish("running", item.space, {"session": session.id, "turn_id": request.turn_id}, item.message_id)
+        async for _ in run.stream():
+            pass
+        if run.task is not None:  # the run counts as finished at its result event; wait for the engine's cleanup too
+            await asyncio.gather(run.task, return_exceptions=True)
+        reply = self.threads.reply_of(item.message_id)
+        self.publish("reply", item.space, {"role": "assistant", "content": reply.content if reply else "",
+                                           "reply_id": reply.id if reply else None}, item.message_id)
+        self._maybe_rollover(item.space, session.id)
+
+    def _maybe_rollover(self, space: str, session_id: str) -> None:
+        session = self.threads.get(session_id)
+        if session is None or session.closed_at:
+            return
+        if session.context_tokens - session.base_tokens < self.rollover_tokens:
+            return
+        self.threads.close_session(session.id)
+        self.publish("rollover", space, {"session": session.id, "tokens": session.context_tokens})
+        self._spawn_log(space, session)
+
+    # ---- Working Log ---------------------------------------------------------------------------
+
+    def _spawn_log(self, space: str, session: Thread) -> None:
+        found = self.spaces.get(space)
+        if found is None:
+            return
+        self._spawn(self._write_log(found, session))
+
+    async def _write_log(self, space: Space, session: Thread) -> None:
+        if self.usage.should_defer_background():
+            return  # the idle check picks it up later (logged_at is still behind)
+        try:
+            kwargs = {"ask": self._ask} if self._ask else {}
+            if await working_log.write(self.settings.vault_dir, space, self.threads, self.threads.get(session.id) or session, **kwargs):
+                self.publish("working_log", space.id, {"note": space.working_log})
+        except Exception:
+            log.exception("working log for %s failed", space.id)
+
+    async def log_idle_sessions(self) -> None:
+        """Ticker: log sessions idle for two hours, and closed sessions the log has not covered yet."""
+        if self.usage.should_defer_background():
+            return
+        for session in self.threads.sessions():
+            space = session.project_id or NO_SPACE
+            if space == NO_SPACE or space in self._running:
+                continue
+            behind = (session.logged_at or 0) < session.updated_at
+            if (session.closed_at and behind) or (not session.closed_at and working_log.due_idle(session)):
+                found = self.spaces.get(space)
+                if found:
+                    await self._write_log(found, session)
+
+    async def close_space(self, space: str) -> None:
+        """Archiving: close the open session and log it."""
+        session = self.threads.open_session(space)
+        if session:
+            self.threads.close_session(session.id)
+            found = self.spaces.get(space)
+            if found:
+                await self._write_log(found, session)
+
+
+def output_dirs(spaces: SpaceRegistry) -> list[Path]:
+    return [s.output_dir for s in spaces.list()]

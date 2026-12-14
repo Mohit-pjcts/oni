@@ -27,6 +27,7 @@ class PendingApproval:
     input: dict[str, Any]
     reason: str
     future: asyncio.Future[bool] = field(repr=False)
+    taint_only: bool = False
 
 
 class ApprovalBroker:
@@ -47,6 +48,7 @@ class ApprovalBroker:
         reason: str,
         emit: Callable[[Event], Awaitable[None]],
         voice_approvable: bool = False,
+        taint_only: bool = False,
     ) -> bool:
         """Ask for approval and wait. Returns True only on an explicit Approve."""
         loop = asyncio.get_running_loop()
@@ -57,6 +59,7 @@ class ApprovalBroker:
             input=tool_input,
             reason=reason,
             future=loop.create_future(),
+            taint_only=taint_only,
         )
         self._pending[approval.id] = approval
         await emit(
@@ -68,6 +71,7 @@ class ApprovalBroker:
                     "input": tool_input,
                     "reason": reason,
                     "voice_approvable": voice_approvable,
+                    "taint_only": taint_only,
                 },
             )
         )
@@ -87,6 +91,15 @@ class ApprovalBroker:
             return False
         approval.future.set_result(approved)
         return True
+
+    def release_taint(self, thread_id: str) -> int:
+        """Approve the thread's pending approvals that exist only because it was tainted (Untaint click)."""
+        count = 0
+        for approval in list(self._pending.values()):
+            if approval.thread_id == thread_id and approval.taint_only and not approval.future.done():
+                approval.future.set_result(True)
+                count += 1
+        return count
 
     def deny_all(self, thread_id: str) -> int:
         """Deny every pending approval of a thread (used when its turn is stopped)."""

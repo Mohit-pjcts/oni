@@ -159,9 +159,10 @@ async def test_form_fill_reports_what_landed_and_what_is_empty(tmp_path, monkeyp
 # ---- policy ----------------------------------------------------------------------------------------------------
 
 
-def test_stage_results_taint_and_the_final_tap_always_asks():
+def test_stage_screen_reads_never_taint_and_the_final_tap_always_asks():
+    # Mohit's call (spaces plan decision 19): reading the screen to pick the next step is trusted.
     for tool in ("backstage", "backstage_look", "backstage_screenshot", "onstage", "iphone", "form_open", "form_fill", "stage_status"):
-        assert taint_reason(f"mcp__oni__{tool}", {}), tool
+        assert taint_reason(f"mcp__oni__{tool}", {}) is None, tool
     assert taint_reason("mcp__oni__stop_backstage", {}) is None
     assert decide("mcp__oni__iphone_confirm", {"run_id": "p1"}, TurnState("t")).kind == "ask"
     assert decide("mcp__oni__backstage", {}, TurnState("t")).kind == "allow"  # ungated by Mohit's v1 decision

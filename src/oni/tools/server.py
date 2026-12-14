@@ -14,9 +14,12 @@ import uvicorn
 from mcp.server.mcpserver import MCPServer
 
 from oni.config import LOOPBACK_HOSTS, get_settings
+from oni.media import SPACE_MEDIA
+from oni.spaces import SpaceRegistry
 from oni.tools import (
     board_tools,
     codex_tools,
+    conversation_tools,
     elevenlabs_tools,
     google_tools,
     mac_tools,
@@ -34,12 +37,42 @@ log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, stage_tools, phone_tools, runpod_volume_tools]
+MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, stage_tools, phone_tools, runpod_volume_tools]
+
+
+class SpaceAwareServer(MCPServer):
+    """Reads the calling session's ``X-Oni-Space`` header so media lands in that Space's ``Oni/media/``.
+
+    The header carries only a Space id; the folder comes from this process's own registry of Vault home
+    notes, so a caller can never point a write at an arbitrary path.
+    """
+
+    def __init__(self, *args, spaces: SpaceRegistry | None = None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.spaces = spaces
+
+    async def call_tool(self, name, arguments, context=None):
+        space = None
+        try:
+            request = context.request_context.request if context is not None else None
+            sid = request.headers.get("x-oni-space") if request is not None else None
+            if sid and self.spaces and (found := self.spaces.get(sid)):
+                space = (found.id, found.media_dir)
+        except (AttributeError, LookupError, TypeError):  # no HTTP request (in-process tests) or no context yet
+            space = None
+        token = SPACE_MEDIA.set(space)
+        try:
+            return await super().call_tool(name, arguments, context)
+        finally:
+            SPACE_MEDIA.reset(token)
 
 
 def build_server(ctx: ToolContext | None = None) -> MCPServer:
     ctx = ctx or ToolContext.build()
-    server = MCPServer("oni-tools", instructions="Oni's tools: Vault memory, media, notifications, paid generation.")
+    spaces = SpaceRegistry(ctx.settings.vault_dir)
+    ctx.media._extra_roots = lambda: [(s.id, s.media_dir) for s in spaces.list()]
+    server = SpaceAwareServer("oni-tools", instructions="Oni's tools: Vault memory, media, notifications, paid generation.",
+                              spaces=spaces)
     for module in MODULES:
         module.register(server, ctx)
     return server

@@ -809,3 +809,45 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
 - Tests: `tests/test_spaces.py` (5). Full suite 266 passed.
 - Vault edits are uncommitted in the Vault repo (Mohit's to commit): 12 home notes, Riya, Trusted
   Sources, Write-back Log.
+
+## 40. Spaces, steps S2–S3: Stream engine, taint by source, router that learns (2026-12-14)
+
+- **Stream** (`oni/stream.py`): `submit` routes, records and queues a message on its Space and returns at once.
+  Spaces run in parallel, one turn at a time within a Space, at most 3 turns overall. A queued message can be
+  moved (chip) or cancelled; a running one cannot (Stop, then re-send). A finished one is **re-filed** without
+  re-running: message and reply move to the target session, the exchange is handed to that session's next turn
+  as carryover, files the turn *created* (birth time inside the turn) move between `Oni/` folders by plain code,
+  and the Write-back Log gets one line when files moved.
+- **Sessions**: each Space has one open hidden session. Rollover after a turn once the prompt has grown
+  20k tokens **over the session's first call**. Measured live: the fixed overhead (Claude Code system prompt,
+  100+ tool schemas, Oni prompt, preamble) is 22,453 tokens, so a raw 20k threshold would roll every turn.
+  A fresh session gets a preamble: Space brief, home note, working folder, Working Log "Now", last 4 exchanges.
+- **Working Log** (`oni/working_log.py`): Haiku writes `{now, log}` JSON, plain code writes the note
+  (`log_of:` frontmatter, never `space:`). Written at rollover, after 2 idle hours (10-minute ticker), on archive;
+  defers above 70% usage. Live: real Haiku wrote a correct log for the MATH2014 test session in 5.1 s (temp Vault).
+- **Engine**: `TurnRequest` gained space, cwd, preamble, channel, turn id, user message id. The Space's
+  `Oni/` folder is the cwd; an `X-Oni-Space` header (id only) lets oni-tools file media under
+  `<files>/Oni/media/` from its own registry (verified over real HTTP: unknown ids fall back to OniMedia).
+  Replays never include messages still queued behind the current one.
+- **Taint by source** (decisions 18–20): Stage screen reads no longer taint; `fetch_web`/`browse_` taint
+  unless the site is trusted; `read_imessages` by name is trusted (names resolve only through Contacts), raw
+  numbers taint; email taints unless every `From:` is a trusted sender. Taint lives on the session until
+  rollover or Untaint. Taint-only approvals carry `taint_only`, which Untaint releases; sends never are.
+  Every Space's `Oni/` folder counts like scratch for writes.
+- **Router** (`oni/router.py`): pinned, then sticky (10 min unless a strong signal elsewhere), then local
+  (id/alias phrase = 1.0; bge-small against Space profiles **plus the titles of the notes in the Space's Vault
+  folder**; learned examples), then Haiku only for close or middling calls. **Learns on its own**: pins and chip
+  corrections become examples (recency-weighted, a later correction replaces the label), listed and deletable
+  per Space. Private 40-message set (`evals/router_eval.py`): first try 26 local right / 14 to the model; with
+  note titles and recalibrated thresholds 38 right, 0 wrong, 2 to the model (both genuinely ambiguous).
+  "Make a space?" suggestions run in the background after queueing, never delaying a message.
+- **API** (`oni/stream_routes.py`, loopback-only): `/spaces` (+ create, archive, stop, untaint, examples,
+  decline), `/router/examples/{id}`, `/trusted`, `/stream` (send, page, search, correct, cancel),
+  `/stream/turn/{id}`, `/stream/events` SSE. `search_conversations` tool in oni-tools.
+- **Bug found live and fixed**: a turn's stream ends at its `result` event, before the engine's cleanup;
+  the next queued turn in the same Space started and the old cleanup then deleted its state (reply lost its
+  turn id; it would also have denied the new turn's approvals). Cleanup is now identity-checked and the Stream
+  waits for the turn task. Regression test in `tests/test_engine_spaces.py`.
+- Live through the real backend: alias route, file saved in `MATH2014/Oni/`, sticky resume, Space switch by
+  alias, re-file to none (learned example), two back-to-back queued turns. Test file removed afterwards.
+- Tests: 293 passed.

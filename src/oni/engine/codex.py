@@ -32,7 +32,7 @@ from typing import Any
 from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
-from oni.engine.base import TurnRequest
+from oni.engine.base import TurnRequest, record_user, take_carryover
 from oni.events import Event
 from oni.threads import ThreadStore
 from oni.tools.codex_tools import parse_jsonl
@@ -122,14 +122,16 @@ class CodexEngine:
         if thread is None:
             yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
             return
-        if not request.user_recorded:
-            self.threads.append(thread.id, "user", request.prompt)
+        carry = take_carryover(self.threads, thread)
+        record_user(self.threads, thread.id, request)
         prompt = (
             PROMPT.read_text(encoding="utf-8")
+            + (f"\n\n## Context for this Space\n\n{request.preamble}" if request.preamble else "")
+            + (f"\n\n{carry}" if carry else "")
             + "\n\n## Conversation so far (the last USER message is the one to answer now)\n\n"
-            + self.threads.replay_prompt(thread.id)
+            + self.threads.replay_prompt(thread.id, upto=request.user_message_id)
         )
-        scratch = self.settings.data_dir / "scratch"
+        scratch = Path(request.cwd) if request.cwd else self.settings.data_dir / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
         yield Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": request.model or "default"})
 
@@ -168,7 +170,8 @@ class CodexEngine:
             yield Event("error", {"message": failed, "kind": "engine"})
             return
         if final:
-            self.threads.append(thread.id, "assistant", final, engine=self.name)
+            self.threads.append(thread.id, "assistant", final, engine=self.name, channel=request.channel,
+                                turn_id=request.turn_id, reply_to=request.user_message_id)
         self.threads.set_session(thread.id, self.name, codex_thread)
         yield Event("result", {"text": final, "session_id": codex_thread, "is_error": False, "cost_usd": None, "turns": len(texts)})
 

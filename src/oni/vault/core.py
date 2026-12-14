@@ -401,6 +401,14 @@ class Vault:
         return new
 
     @_mutates
+    def log_change(self, text: str, now: datetime | None = None) -> None:
+        """One Write-back Log line for a change made by plain code (a re-file, a Space created)."""
+        when = (now or datetime.now(HKT)).astimezone(HKT)
+        log = self._ensure_oni_note(LOG_TITLE, "Append-only changelog. Newest at the top.")
+        line = f"- **{when.strftime('%Y-%m-%d %H:%M')} HKT**: {' '.join(text.split())}"
+        _atomic_write(log, _insert_newest_first(log.read_text(), line))
+
+    @_mutates
     def writeback(self, fact: str, source: str, note: str = INBOX_TITLE, now: datetime | None = None) -> str:
         """Record a durable fact, dated and sourced, then log it (vault README rule 4).
 

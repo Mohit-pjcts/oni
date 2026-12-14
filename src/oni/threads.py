@@ -50,6 +50,7 @@ THREAD_COLUMNS = {
     "kind": "TEXT NOT NULL DEFAULT 'chat'",
     "taint": "TEXT",  # JSON list of reasons while the session is tainted, NULL when clean
     "context_tokens": "INTEGER NOT NULL DEFAULT 0",  # prompt size of the session's last model call
+    "base_tokens": "INTEGER NOT NULL DEFAULT 0",  # prompt size of its first call (system prompt + tools + preamble)
     "carryover": "TEXT",  # text handed to the session's next turn (a re-filed exchange)
     "closed_at": "REAL",  # set when a session rolls over or is closed
     "logged_at": "REAL",  # when the Working Log last covered this session
@@ -73,6 +74,7 @@ class Thread:
     updated_at: float
     taint: str | None = None
     context_tokens: int = 0
+    base_tokens: int = 0
     carryover: str | None = None
     closed_at: float | None = None
     logged_at: float | None = None
@@ -163,14 +165,15 @@ class ThreadStore:
         msgs = [Message(**dict(r)) for r in rows]
         return msgs[-limit:] if limit else msgs
 
-    def replay_prompt(self, thread_id: str, max_chars: int = 60_000) -> str:
+    def replay_prompt(self, thread_id: str, max_chars: int = 60_000, upto: int | None = None) -> str:
         """Render the transcript as text for an engine that has no session to resume.
 
         Used on failover: the new engine starts fresh, so the prior conversation is
         handed over as one block. Oldest turns are dropped first if it exceeds ``max_chars``.
         """
         lines = [
-            f"{m.role.upper()}: {m.content}" for m in self.messages(thread_id) if m.role != "tool"
+            f"{m.role.upper()}: {m.content}" for m in self.messages(thread_id)
+            if m.role != "tool" and (upto is None or m.id <= upto)  # never replay messages still queued behind
         ]
         text = "\n\n".join(lines)
         if len(text) > max_chars:
@@ -202,7 +205,10 @@ class ThreadStore:
         self._conn.execute("UPDATE threads SET closed_at=? WHERE id=? AND closed_at IS NULL", (time.time(), thread_id))
 
     def set_context_tokens(self, thread_id: str, tokens: int) -> None:
-        self._conn.execute("UPDATE threads SET context_tokens=? WHERE id=?", (int(tokens), thread_id))
+        """Record the latest prompt size; the first one becomes the session's fixed baseline."""
+        self._conn.execute(
+            "UPDATE threads SET context_tokens=?, base_tokens=CASE WHEN base_tokens=0 THEN ? ELSE base_tokens END"
+            " WHERE id=?", (int(tokens), int(tokens), thread_id))
 
     def set_logged(self, thread_id: str) -> None:
         self._conn.execute("UPDATE threads SET logged_at=? WHERE id=?", (time.time(), thread_id))
@@ -261,8 +267,15 @@ class ThreadStore:
         ).fetchone()
         return Message(**dict(row)) if row else None
 
+    def delete_message(self, message_id: int) -> None:
+        self._conn.execute("DELETE FROM messages WHERE id=?", (message_id,))
+
+    def set_turn(self, message_id: int, turn_id: str) -> None:
+        self._conn.execute("UPDATE messages SET turn_id=? WHERE id=?", (turn_id, message_id))
+
     def move_messages(self, ids: list[int], thread_id: str) -> None:
-        self._conn.executemany("UPDATE messages SET thread_id=? WHERE id=?", [(thread_id, i) for i in ids])
+        for i in ids:
+            self._conn.execute("UPDATE messages SET thread_id=? WHERE id=?", (thread_id, i))
 
     def last_user_message(self) -> dict[str, Any] | None:
         row = self._conn.execute(

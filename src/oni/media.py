@@ -11,12 +11,19 @@ import json
 import re
 import shutil
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 KINDS = ("image", "audio", "video", "model", "text", "other")
+
+# Set by oni-tools for the duration of one tool call when the calling session belongs to a Space:
+# (space id, that Space's ``<files>/Oni/media`` folder). Generated media then lands beside the Space's
+# files instead of the global Library, and its sidecar records the Space.
+SPACE_MEDIA: ContextVar[tuple[str, Path] | None] = ContextVar("space_media", default=None)
 
 
 @dataclass(frozen=True)
@@ -32,14 +39,16 @@ def _slug(text: str, limit: int = 40) -> str:
 
 
 class MediaLibrary:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, extra_roots: Callable[[], list[tuple[str, Path]]] | None = None) -> None:
         self.root = root
+        self._extra_roots = extra_roots  # every Space's media folder, for listing (the Media tab reads all)
 
     def _dest(self, kind: str, label: str, ext: str) -> Path:
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}")
         now = datetime.now()
-        folder = self.root / kind / now.strftime("%Y-%m")
+        space = SPACE_MEDIA.get()
+        folder = (space[1] if space else self.root) / kind / now.strftime("%Y-%m")
         folder.mkdir(parents=True, exist_ok=True)
         ext = ext.lstrip(".").lower() or "bin"
         dest = folder / f"{now.strftime('%Y%m%d-%H%M%S')}-{_slug(label)}.{ext}"
@@ -50,7 +59,9 @@ class MediaLibrary:
         return dest
 
     def _sidecar(self, dest: Path, kind: str, meta: dict[str, Any]) -> MediaItem:
-        full = {"kind": kind, "file": dest.name, "created_at": time.time(), **meta}
+        space = SPACE_MEDIA.get()
+        full = {"kind": kind, "file": dest.name, "created_at": time.time(),
+                **({"space": space[0]} if space else {}), **meta}
         dest.with_name(dest.name + ".json").write_text(json.dumps(full, indent=2, default=str))
         return MediaItem(dest, kind, full)
 
@@ -68,11 +79,21 @@ class MediaLibrary:
         shutil.copy2(src, dest)
         return self._sidecar(dest, kind, {"source_file": str(src), **meta})
 
-    def list(self, kind: str | None = None, limit: int = 50) -> list[MediaItem]:
+    def roots(self) -> list[tuple[str | None, Path]]:
+        out: list[tuple[str | None, Path]] = [(None, self.root)]
+        if self._extra_roots:
+            out += [(sid, path) for sid, path in self._extra_roots() if path.exists()]
+        return out
+
+    def list(self, kind: str | None = None, limit: int = 50, space: str | None = None) -> list[MediaItem]:
         items: list[MediaItem] = []
-        if not self.root.exists():
-            return items
-        for sidecar in sorted(self.root.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        sidecars: list[Path] = []
+        for sid, root in self.roots():
+            if space is not None and (sid or "none") != space:  # space=None lists every root
+                continue
+            if root.exists():
+                sidecars += list(root.rglob("*.json"))
+        for sidecar in sorted(sidecars, key=lambda p: p.stat().st_mtime, reverse=True):
             media = sidecar.with_name(sidecar.name[: -len(".json")])
             if not media.is_file():
                 continue

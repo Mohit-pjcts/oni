@@ -39,10 +39,11 @@ from claude_agent_sdk import (
 from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
-from oni.engine.base import TurnRequest
+from oni.engine.base import TurnRequest, record_user, take_carryover
 from oni.events import Event
 from oni.phone import action_for
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
+from oni.spaces import load_trusted
 from oni.threads import ThreadStore
 from oni.tools.stage_tools import final_screen_input
 from oni.usage import UsageTracker, is_rate_limit_error
@@ -87,6 +88,8 @@ class ClaudeEngine:
         self._running: dict[str, Any] = {}
         self._phone_pending: dict[str, dict[str, Any]] = {}  # tool_use id -> action, until its result arrives
         self._calls: dict[str, tuple[str, Any, Any]] = {}  # tool_use id -> (name, input, agent), until its result arrives
+        self._states: dict[str, TurnState] = {}  # thread id -> the running turn's gate state (for Untaint)
+        self._requests: dict[str, TurnRequest] = {}  # thread id -> the running turn's request
 
     # ------------------------------------------------------------------ options
 
@@ -96,10 +99,13 @@ class ClaudeEngine:
         emit: Callable[[Event], Any],
         resume: str | None,
         model: str,
+        cwd: str | None = None,
+        space: str | None = None,
     ) -> ClaudeAgentOptions:
         """Isolated options for one turn. Pure apart from reading prompt files."""
-        scratch = self.settings.data_dir / "scratch"
+        scratch = Path(cwd) if cwd else self.settings.data_dir / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
+        trusted = load_trusted(self.settings.vault_dir)
 
         async def pre_tool_use(input_data, tool_use_id, context):
             # Quarantine: only the researcher subagent may touch the web.
@@ -119,9 +125,13 @@ class ClaudeEngine:
         async def post_tool_use(input_data, tool_use_id, context):
             if input_data.get("agent_id"):  # a quarantine reader: its raw reads stay isolated
                 return {}
-            reason = taint_reason(input_data.get("tool_name", ""), input_data.get("tool_input"))
-            if reason and state.mark(reason):
-                await emit(Event("taint", {"tool": input_data.get("tool_name"), "reason": reason}))
+            reason = taint_reason(input_data.get("tool_name", ""), input_data.get("tool_input"),
+                                  response=input_data.get("tool_response"), trusted=trusted)
+            if reason:
+                first = state.mark(reason)
+                self.threads.add_taint(state.thread_id, reason)  # taint lasts for the session, not the turn
+                if first:
+                    await emit(Event("taint", {"tool": input_data.get("tool_name"), "reason": reason}))
             return {}
 
         async def can_use_tool(tool_name, tool_input, ctx):
@@ -147,6 +157,7 @@ class ClaudeEngine:
                 decision.reason,
                 emit,
                 voice_approvable=decision.voice_approvable,
+                taint_only=decision.taint_only,
             )
             if approved:
                 return PermissionResultAllow(updated_input=tool_input)
@@ -164,7 +175,10 @@ class ClaudeEngine:
                 "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
                 "PostToolUse": [HookMatcher(hooks=[post_tool_use])],
             },
-            mcp_servers={"oni": {"type": "http", "url": self.settings.tools_url}},
+            # The Space header lets oni-tools file media under that Space's Oni/media/ (it resolves the
+            # folder from its own registry; no path travels in the header).
+            mcp_servers={"oni": {"type": "http", "url": self.settings.tools_url,
+                                 **({"headers": {"X-Oni-Space": space}} if space else {})}},
             strict_mcp_config=True,  # ignore plugin / claude.ai / user MCP servers
             setting_sources=[],  # ignore ~/.claude settings, hooks, skills, CLAUDE.md
             agents={
@@ -192,19 +206,24 @@ class ClaudeEngine:
             yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
             return
 
-        prior = self.threads.messages(thread.id)
+        upto = request.user_message_id
+        prior = [m for m in self.threads.messages(thread.id) if upto is None or m.id < upto]
         resume = thread.session_id if thread.engine == self.name else None
         prompt = request.prompt
         if resume is None and prior:
             # No session to resume (new engine, or a lost session): rebuild from our transcript.
             prompt = (
-                "Earlier conversation in this thread, for context:\n\n"
-                + self.threads.replay_prompt(thread.id)
+                (f"{request.preamble}\n\n---\n" if request.preamble else "")
+                + "Earlier conversation in this session, for context:\n\n"
+                + self.threads.replay_prompt(thread.id, upto=(upto - 1) if upto else None)
                 + "\n\n---\nNew message from Mohit:\n"
                 + request.prompt
             )
-        if not request.user_recorded:
-            self.threads.append(thread.id, "user", request.prompt)
+        elif resume is None and request.preamble:
+            prompt = f"{request.preamble}\n\n---\nNew message from Mohit:\n{request.prompt}"
+        if carry := take_carryover(self.threads, thread):
+            prompt = carry + prompt
+        record_user(self.threads, thread.id, request)
 
         queue: asyncio.Queue[Any] = asyncio.Queue()
 
@@ -212,9 +231,13 @@ class ClaudeEngine:
             await queue.put(event)
 
         state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist)
+        for reason in thread.taint_reasons:  # the session's taint carries into every turn until rollover/Untaint
+            state.mark(reason)
+        self._states[thread.id] = state
+        self._requests[thread.id] = request
         model = request.model or (BACKGROUND_MODEL if request.background else
                                   os.environ.get("ONI_MODEL", DEFAULT_MODEL))
-        options = self.build_options(state, emit, resume, model)
+        options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space)
         await emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
         task = asyncio.create_task(self._drive(thread.id, prompt, options, emit))
         try:
@@ -227,8 +250,21 @@ class ClaudeEngine:
             if not task.done():
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-            self.approvals.deny_all(thread.id)
-            self._running.pop(thread.id, None)
+            # Clean up only what is still THIS turn's: the next turn on the same session may already have started
+            # (its caller sees our ``result`` event before this generator finishes), and must keep its state.
+            if self._requests.get(thread.id) is request:
+                self.approvals.deny_all(thread.id)
+                self._running.pop(thread.id, None)
+                self._states.pop(thread.id, None)
+                self._requests.pop(thread.id, None)
+
+    def untaint(self, thread_id: str) -> int:
+        """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""
+        self.threads.clear_taint(thread_id)
+        if (state := self._states.get(thread_id)) is not None:
+            state.tainted = False
+            state.taint_reasons.clear()
+        return self.approvals.release_taint(thread_id)
 
     async def _drive(
         self, thread_id: str, prompt: str, options: ClaudeAgentOptions, emit: Callable[[Event], Any]
@@ -284,6 +320,12 @@ class ClaudeEngine:
             agent = msg.parent_tool_use_id
             if msg.error:
                 last_error = msg.error
+            if agent is None and msg.usage:
+                # The prompt size of the main agent's latest call is the session's context size (rollover check).
+                u = msg.usage
+                size = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+                if size:
+                    self.threads.set_context_tokens(thread_id, size)
             for block in msg.content:
                 if isinstance(block, TextBlock) and block.text.strip():
                     if agent is None:
@@ -319,7 +361,10 @@ class ClaudeEngine:
             final = msg.result or "\n\n".join(texts)
             self.threads.set_session(thread_id, self.name, msg.session_id)
             if final and not msg.is_error:  # an error's text ("limit reached") is not part of the conversation
-                self.threads.append(thread_id, "assistant", final, engine=self.name)
+                req = self._requests.get(thread_id)
+                self.threads.append(thread_id, "assistant", final, engine=self.name,
+                                    channel=req.channel if req else None, turn_id=req.turn_id if req else None,
+                                    reply_to=req.user_message_id if req else None)
             if msg.is_error:
                 kind = "rate_limit" if is_rate_limit_error(last_error, msg.api_error_status) else "engine"
                 await emit(Event("error", {

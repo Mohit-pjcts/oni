@@ -25,6 +25,30 @@ class TurnRequest:
     pre_approved: tuple[PreApproval, ...] = ()  # unattended automations only; see policy.PreApproval
     allowlist: tuple[str, ...] | None = None  # restrict the turn to these oni-tools (read-only jobs)
     user_recorded: bool = False  # the user message is already in the transcript (set on failover)
+    # ---- Spaces (docs/plans/spaces.md) ----
+    space: str | None = None  # the Space this session belongs to; oni-tools routes media by it
+    cwd: str | None = None  # working directory for the turn: the Space's ``<files>/Oni/`` folder
+    preamble: str | None = None  # context for a fresh session: profile pointer, Space brief, Now, last turns
+    channel: str | None = None  # where the message came from: dashboard, talk, cli, phone, job
+    turn_id: str | None = None  # set by the TurnManager so the transcript and trace share one id
+    user_message_id: int | None = None  # set once the user message is recorded (replies point at it)
+
+
+def record_user(threads, thread_id: str, request: TurnRequest) -> None:
+    """Append the user message once, even across a failover."""
+    if not request.user_recorded:
+        request.user_message_id = threads.append(
+            thread_id, "user", request.prompt, channel=request.channel, turn_id=request.turn_id
+        )
+        request.user_recorded = True
+
+
+def take_carryover(threads, thread) -> str:
+    """Exchanges re-filed into this session since its last turn, as a context block (consumed)."""
+    if not getattr(thread, "carryover", None):
+        return ""
+    threads.set_carryover(thread.id, None)
+    return ("Moved into this Space from elsewhere in the Stream, for context:\n\n" + thread.carryover + "\n\n---\n")
 
 
 @runtime_checkable

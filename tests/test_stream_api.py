@@ -1,0 +1,122 @@
+"""The Stream and Spaces API through the real app (fake engine, temp Vault)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from oni.config import get_settings
+from oni.server import create_app
+from oni.threads import ThreadStore
+
+from .test_stream import SpaceEngine
+
+
+@pytest.fixture
+def app_and_threads(tmp_path):
+    v = get_settings().vault_dir
+    for sid, alias in (("MATH2014", "calculus"), ("Japan Trip", "Japan")):
+        (v / sid).mkdir(parents=True)
+        (v / sid / "Home.md").write_text(
+            f'---\nspace: "{sid}"\nspace_aliases: ["{alias}"]\nspace_files: "{tmp_path / "files" / sid}"\n---\n# {sid}\n')
+    (v / "Oni — Trusted Sources.md").write_text("# Oni — Trusted Sources\n\n## Sites\n- moodle.hku.hk\n")
+    threads = ThreadStore()
+    engine = SpaceEngine(threads, delay=0.02)
+    return create_app(engine=engine, threads=threads, schedule_jobs=False), threads
+
+
+def client(app, remote=False):
+    transport = httpx.ASGITransport(app=app, client=("203.0.113.9", 5)) if remote else httpx.ASGITransport(app=app)
+    return httpx.AsyncClient(transport=transport, base_url="http://100.64.0.5" if remote else "http://127.0.0.1")
+
+
+async def wait_idle(c) -> None:
+    for _ in range(200):
+        spaces = (await c.get("/spaces")).json()
+        if not any(s["running"] or s["queued"] for s in spaces["spaces"]) and not spaces["none"]["running"]:
+            page = (await c.get("/stream")).json()
+            if not page["queued"]:
+                return
+        await asyncio.sleep(0.02)
+    raise AssertionError("never went idle")
+
+
+async def test_send_page_correct_and_learn(app_and_threads, tmp_path) -> None:
+    app, threads = app_and_threads
+    async with app.router.lifespan_context(app), client(app) as c:
+        listed = (await c.get("/spaces")).json()
+        assert [s["id"] for s in listed["spaces"]] == ["Japan Trip", "MATH2014"]
+        r = await c.post("/stream", json={"text": "calculus: double integrals please"})
+        assert r.status_code == 202 and r.json()["space"] == "MATH2014" and r.json()["route"] == "match"
+        await wait_idle(c)
+        page = (await c.get("/stream")).json()["messages"]
+        assert [(m["role"], m["space"]) for m in page] == [("user", "MATH2014"), ("assistant", "MATH2014")]
+        assert page[0]["turn_id"] and page[1]["turn_id"] == page[0]["turn_id"]
+        assert (await c.get("/stream", params={"space": "Japan Trip"})).json()["messages"] == []
+        assert len((await c.get("/stream", params={"q": "double"})).json()["messages"]) == 2  # message and reply
+
+        mid = page[0]["id"]
+        moved = (await c.patch(f"/stream/{mid}", json={"space": "Japan Trip"})).json()
+        assert moved["space"] == "Japan Trip" and moved["queued"] is False
+        assert [m["space"] for m in (await c.get("/stream")).json()["messages"]] == ["Japan Trip", "Japan Trip"]
+        session = threads.open_session("Japan Trip")
+        assert "double integrals" in session.carryover  # the next turn there gets the moved exchange
+        [ex] = (await c.get("/spaces/Japan Trip/examples")).json()
+        assert ex["source"] == "correction"
+        assert (await c.delete(f"/router/examples/{ex['id']}")).status_code == 204
+        assert (await c.patch(f"/stream/{mid}", json={"space": "Nope"})).status_code == 404
+
+        r = await c.post("/stream", json={"text": "anything", "space": "MATH2014"})
+        assert r.json()["route"] == "pinned"
+        await wait_idle(c)
+        assert (await c.get("/spaces/MATH2014/examples")).json()[0]["source"] == "pinned"
+        assert (await c.post("/stream", json={"text": "x", "space": "Nope"})).status_code == 404
+        assert (await c.post("/stream", json={"text": "x", "channel": "fax"})).status_code == 422
+
+
+async def test_untaint_trust_create_archive(app_and_threads) -> None:
+    app, threads = app_and_threads
+    async with app.router.lifespan_context(app), client(app) as c:
+        s = threads.session_for("MATH2014")
+        threads.add_taint(s.id, "fetch_web read https://evil.com")
+        assert (await c.get("/spaces")).json()["spaces"][1]["tainted"]
+        assert (await c.post("/spaces/MATH2014/untaint")).json() == {"released": 0}
+        assert threads.get(s.id).taint_reasons == []
+
+        assert (await c.post("/trusted", json={"kind": "site", "value": "lib.hku.hk"})).status_code == 204
+        assert "- lib.hku.hk" in (get_settings().vault_dir / "Oni — Trusted Sources.md").read_text()
+        assert (await c.post("/trusted", json={"kind": "shell", "value": "x"})).status_code == 422
+
+        made = (await c.post("/spaces", json={"name": "Driving Test", "description": "Learning to drive"})).json()
+        assert made["id"] == "Driving Test" and "Write-back Log" in str(list(get_settings().vault_dir.rglob("*.md")))
+        assert (await c.post("/spaces", json={"name": "driving test"})).status_code == 422
+        archived = (await c.patch("/spaces/Driving Test", json={"status": "archived"})).json()
+        assert archived["status"] == "archived"
+        assert (await c.post("/spaces/decline", json={"name": "Cooking"})).status_code == 204
+        assert app.state.router.declined("cooking")
+
+
+async def test_stream_endpoints_are_loopback_only(app_and_threads) -> None:
+    app, _ = app_and_threads
+    async with client(app, remote=True) as c:
+        for method, path in (("get", "/spaces"), ("get", "/stream"), ("post", "/stream"), ("get", "/stream/events")):
+            r = await getattr(c, method)(path, **({"json": {"text": "hi"}} if method == "post" else {}))
+            assert r.status_code == 403, path
+
+
+async def test_events_stream_carries_turn_events(app_and_threads) -> None:
+    app, _ = app_and_threads
+    async with app.router.lifespan_context(app), client(app) as c:
+        q = app.state.stream.watch()
+        await c.post("/stream", json={"text": "calculus: hi"})
+        seen = []
+        for _ in range(100):
+            event = await asyncio.wait_for(q.get(), timeout=2)
+            seen.append(event["type"])
+            if event["type"] == "reply":
+                break
+        assert seen[0] == "message" and "running" in seen and "turn.result" in seen
+        assert json.dumps(seen)

@@ -59,6 +59,9 @@ class FailoverEngine:
         async for ev in self.fallback.run_turn(request):
             yield ev
 
+    def untaint(self, thread_id: str) -> int:
+        return self.primary.untaint(thread_id) if hasattr(self.primary, "untaint") else 0
+
     async def stop(self, thread_id: str) -> bool:
         a = await self.primary.stop(thread_id)
         b = await self.fallback.stop(thread_id)

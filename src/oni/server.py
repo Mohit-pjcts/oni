@@ -7,6 +7,7 @@ Session-centric: Threads own the transcript; a Turn runs detached on a Thread an
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
@@ -37,14 +38,18 @@ from oni.local_only import require_local_client
 from oni.media import MediaLibrary
 from oni.notify import Notifier
 from oni.phone import PHONE_MARKER, PhoneStore
+from oni.router import SpaceRouter
 from oni.scheduler import ticker
+from oni.spaces import SpaceRegistry
+from oni.stream import SpaceStream
+from oni.stream_routes import build_stream_router
 from oni.threads import ThreadStore
 from oni.trace_store import TraceStore
 from oni.tracing import setup as setup_tracing
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
-from oni.vault.embed import NullEmbedder
+from oni.vault.embed import MODEL_NAME, Embedder, NullEmbedder, SentenceEmbedder
 from oni.vault_graph import VaultGraph
 from oni.voice import VoiceError, credits_left, floor, start_session
 from oni.writeback_sweep import WritebackSweep
@@ -152,8 +157,13 @@ def create_app(
     settings: Settings | None = None,
     schedule_jobs: bool = True,
     trace: TraceStore | None = None,
+    router_embedder: Embedder | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    if router_embedder is None:
+        # bge-small without the retrieval prefix: the router compares messages with short profiles and examples.
+        has_st = importlib.util.find_spec("sentence_transformers") is not None
+        router_embedder = SentenceEmbedder(MODEL_NAME, max_seq_length=256) if has_st and schedule_jobs else NullEmbedder()
     threads = threads or ThreadStore()
     approvals = approvals or ApprovalBroker()
     usage = usage or UsageTracker()
@@ -163,7 +173,8 @@ def create_app(
             engine = FailoverEngine(engine, CodexEngine(threads, approvals, settings), usage)
     trace = TraceStore() if trace is None else trace
     turns = TurnManager(engine, trace)
-    media = MediaLibrary(settings.media_dir)
+    spaces = SpaceRegistry(settings.vault_dir)
+    media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
     sweep = WritebackSweep(threads, turns, usage, trace)
     notifier = Notifier(settings)
@@ -175,10 +186,20 @@ def create_app(
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
     vault_graph = VaultGraph(vault)
     agent_graph = build_agent_graph()
+    space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder)
+    stream = SpaceStream(threads, turns, spaces, usage, settings, router=space_router.route,
+                         vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        stream.start()
+        if hasattr(router_embedder, "load"):
+            # Load the router's embedding model off the event loop; until then it routes by alias only.
+            loading = asyncio.create_task(asyncio.to_thread(router_embedder.load))
+            loading.add_done_callback(
+                lambda t: t.cancelled() or not t.exception() or log.warning("router embedder failed: %s", t.exception()))
         jobs = [
+            asyncio.create_task(ticker("working log", stream.log_idle_sessions, every=600.0)),
             asyncio.create_task(ticker("memory pass", sweep.run_pending, every=60.0)),
             asyncio.create_task(ticker("automations", automation_runner.run_due)),
             asyncio.create_task(ticker("brief", brief.run_if_due)),
@@ -187,6 +208,7 @@ def create_app(
         yield
         for job in jobs:
             job.cancel()
+        await stream.close()
         for tid in turns.active():
             await turns.stop(tid)
 
@@ -201,6 +223,7 @@ def create_app(
     )
     app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
     app.state.brief, app.state.phone, app.state.sweep = brief, phone, sweep
+    app.state.stream, app.state.spaces, app.state.router = stream, spaces, space_router
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
@@ -531,6 +554,8 @@ def create_app(
         return board_call(board.delete, ref)
 
     app.include_router(build_router(settings, trace, usage))
+    app.include_router(build_stream_router(stream, space_router, spaces, threads, engine, trace,
+                                           settings.vault_dir, vault.log_change))
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen

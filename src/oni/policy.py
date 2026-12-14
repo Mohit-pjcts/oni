@@ -16,9 +16,12 @@ import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from oni.config import get_settings
+
+if TYPE_CHECKING:
+    from oni.spaces import TrustedSources
 
 # --- what counts as untrusted content -------------------------------------------------
 
@@ -39,9 +42,16 @@ UNTRUSTED_ONI_TOOLS = (
     "read_whatsapp",
     "fetch_web",
     "browse_",
-    # Stage returns whatever is on a screen or page (an open email, a web form): untrusted text.
-    "backstage", "onstage", "iphone", "form_", "stage_status",
 )
+# Stage screen reads (backstage, onstage, iphone, form_, stage_status) are deliberately NOT here:
+# Mohit's call (docs/plans/spaces.md decision 19) — reading the screen to pick the next step must not
+# cost him an extra approval. What a Stage run *does* is still gated by Stage itself and by sends.
+
+# Tools whose input names a web address; trusted when the site is in Trusted Sources.
+URL_TOOLS = ("fetch_web", "browse_")
+# Tools that read one person's messages; trusted when that person is a saved contact.
+CONTACT_TOOLS = ("read_imessages", "read_whatsapp")
+EMAIL_TOOLS = ("read_email", "search_email", "get_thread", "list_inbox_threads", "get_inbox_with_threads")
 
 ONI_PREFIX = "mcp__oni__"
 
@@ -89,6 +99,7 @@ class Decision:
     kind: Kind
     reason: str = ""
     voice_approvable: bool = False
+    taint_only: bool = False  # asks only because the session is tainted; an Untaint click releases it
 
 
 # The only actions an unattended automation may be pre-approved for (v1 Phase 24: messaging-shaped only).
@@ -177,25 +188,72 @@ def uses_network(command: str) -> bool:
     return bool(_shell_binaries(command) & NETWORK_BINARIES)
 
 
-def taint_reason(tool_name: str, tool_input: dict[str, Any] | None) -> str | None:
-    """Why this tool's *result* would taint the turn, or None if it would not."""
+def _first_url(tool_input: dict[str, Any]) -> str:
+    for key in ("url", "start_url", "href", "page", "address"):
+        if isinstance(tool_input.get(key), str):
+            return tool_input[key]
+    return ""
+
+
+_PHONE_OR_EMAIL = re.compile(r"^[+\d\s().-]{6,}$|@")
+
+
+def _senders(response: Any) -> list[str]:
+    text = response if isinstance(response, str) else str(response or "")
+    return re.findall(r"(?im)^\s*\W*from\W*:\s*(.+)$", text)
+
+
+def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: Any = None,
+                 trusted: TrustedSources | None = None) -> str | None:
+    """Why this tool's *result* would taint the session, or None if it would not.
+
+    ``trusted`` (from ``Oni — Trusted Sources.md``) exempts known sites and senders: HKU Moodle,
+    a saved contact's messages, an email from an ``@hku.hk`` address. Only unknown sources taint.
+    """
+    tool_input = tool_input or {}
     if tool_name in UNTRUSTED_BUILTINS:
         return f"{tool_name} returned raw web content"
     bare = _bare(tool_name)
     if tool_name.startswith(ONI_PREFIX) and bare.startswith(UNTRUSTED_ONI_TOOLS):
+        if trusted is not None:
+            if bare.startswith(URL_TOOLS):
+                url = _first_url(tool_input)
+                if url and trusted.site_trusted(url):
+                    return None
+                return f"{bare} read {url or 'a web page'}, which is not a trusted site"
+            if bare.startswith(CONTACT_TOOLS):
+                who = str(tool_input.get("contact") or tool_input.get("chat") or tool_input.get("name") or "")
+                if trusted.contacts_trusted and who and not _PHONE_OR_EMAIL.search(who.strip()):
+                    return None  # a name only resolves through Contacts, so this is a saved contact
+                return f"{bare} read messages from {who or 'an unknown sender'}"
+            if bare.startswith(EMAIL_TOOLS):
+                senders = _senders(response)
+                if senders and all(trusted.sender_trusted(x) for x in senders):
+                    return None
         return f"{bare} returned text written by someone else"
-    if tool_name == "Bash" and uses_network((tool_input or {}).get("command", "")):
+    if tool_name == "Bash" and uses_network(tool_input.get("command", "")):
         return "a shell command fetched data from the network"
     return None
 
 
+# Extra folders that count like scratch: every Space's ``<files>/Oni/`` output folder. Set by the server
+# from the Space registry; Oni's own output folder is never a place untrusted content can do harm.
+OUTPUT_DIRS: list[Path] = []
+
+
 def _is_scratch(path: str) -> bool:
-    scratch = (get_settings().data_dir / "scratch").resolve()
+    roots = [(get_settings().data_dir / "scratch"), *OUTPUT_DIRS]
     try:
-        Path(path).expanduser().resolve().relative_to(scratch)
-        return True
-    except (ValueError, OSError):
+        target = Path(path).expanduser().resolve()
+    except OSError:
         return False
+    for root in roots:
+        try:
+            target.relative_to(root.expanduser().resolve())
+            return True
+        except (ValueError, OSError):
+            continue
+    return False
 
 
 def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) -> Decision:
@@ -224,13 +282,13 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     if not state.tainted:
         return Decision("allow")
 
-    why = "this turn read untrusted content (" + "; ".join(state.taint_reasons) + ")"
+    why = "this session read untrusted content (" + "; ".join(state.taint_reasons) + ")"
     if is_oni and _matches(bare, TAINTED_ASK_ONI):
-        return Decision("ask", f"{why}, so {bare} needs your click")
+        return Decision("ask", f"{why}, so {bare} needs your click", taint_only=True)
     if tool_name in WRITE_BUILTINS:
         path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
         if path and not _is_scratch(path):
-            return Decision("ask", f"{why}, so writing {path} needs your click")
+            return Decision("ask", f"{why}, so writing {path} needs your click", taint_only=True)
     if tool_name == "Bash":
-        return Decision("ask", f"{why}, so running a shell command needs your click")
+        return Decision("ask", f"{why}, so running a shell command needs your click", taint_only=True)
     return Decision("allow")

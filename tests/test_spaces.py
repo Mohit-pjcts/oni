@@ -110,3 +110,21 @@ def test_sessions_and_stream(tmp_path: Path) -> None:
     store.add_carryover(fresh.id, "one")
     store.add_carryover(fresh.id, "two")
     assert store.get(fresh.id).carryover == "one\n\ntwo"
+
+
+def test_search_conversations_ranks_by_terms_and_filters_space(tmp_path: Path) -> None:
+    from oni.tools.conversation_tools import search
+
+    store = ThreadStore(tmp_path / "t.sqlite")
+    m = store.session_for("MATH2014")
+    store.append(m.id, "user", "We decided the eigenvalue cheat sheet goes in Oni/cheatsheet.pdf")
+    store.append(m.id, "assistant", "Saved the cheat sheet.")
+    j = store.session_for("Japan Trip")
+    store.append(j.id, "user", "Book the ski cheat days")
+    out = search(store, "what did we decide about the cheat sheet")
+    lines = out.splitlines()[1:]
+    assert "eigenvalue cheat sheet" in lines[0] and "MATH2014" in lines[0]
+    assert "Japan Trip" in search(store, "ski")
+    assert "Japan Trip" not in search(store, "cheat", space="MATH2014")
+    assert search(store, "the of").startswith("Give some words")
+    assert search(store, "zebra").startswith("No earlier messages")

@@ -96,12 +96,14 @@ class TurnManager:
         if self.is_running(request.thread_id):
             raise Busy(request.thread_id)
         run = TurnRun(request.thread_id)
+        request.turn_id = request.turn_id or TraceStore.new_turn_id()  # known to the caller at once
         self._runs[request.thread_id] = run
         run.task = asyncio.create_task(self._drive(run, request))
         return run
 
     async def _drive(self, run: TurnRun, request: TurnRequest) -> None:
-        turn_id = TraceStore.new_turn_id()
+        turn_id = request.turn_id or TraceStore.new_turn_id()
+        request.turn_id = turn_id
         if self.trace:
             self.trace.record_prompt(turn_id, request.thread_id, request.prompt)
 
