@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 from mcp.server.mcpserver import MCPServer
 
+from oni import pronunciation
 from oni.tools.context import ToolContext
 
 API = "https://api.elevenlabs.io/v1"
@@ -121,7 +122,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
             await api.guard(len(text))
             audio = await api.post_audio(
                 f"/text-to-speech/{voice_id or DEFAULT_VOICE}",
-                json={"text": text, "model_id": TTS_MODEL}, params={"output_format": OUTPUT_FORMAT},
+                json=pronunciation.apply(text, {"text": text, "model_id": TTS_MODEL}), params={"output_format": OUTPUT_FORMAT},
             )
             return await _finish("audio", name or text, audio, prompt=text, voice_id=voice_id or DEFAULT_VOICE)
         except ElevenLabsError as e:

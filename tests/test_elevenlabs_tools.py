@@ -95,3 +95,40 @@ async def test_transcribe_and_credits(setup, tmp_path):
     assert await call(server, "elevenlabs_transcribe", path=str(audio)) == "[language: eng]\nhello world"
     assert "10000 ElevenLabs credits left" in await call(server, "elevenlabs_credits")
     assert any(r.url.path.endswith("/speech-to-text") for r in fake.requests)
+
+
+async def test_a_voiceover_naming_mohit_uses_the_pronunciation_dictionary(setup, monkeypatch):
+    import json
+
+    from oni import pronunciation
+
+    monkeypatch.setenv("ELEVENLABS_PRONUNCIATION_ID", "dict123")
+    monkeypatch.setenv("ELEVENLABS_PRONUNCIATION_VERSION", "ver9")
+    server, _, fake = setup()
+    await call(server, "elevenlabs_speech", text="Good morning, Mohit.")
+    body = json.loads(fake.paid()[0].content)
+    assert body["model_id"] == pronunciation.PHONEME_MODEL
+    assert body["pronunciation_dictionary_locators"] == [{"pronunciation_dictionary_id": "dict123", "version_id": "ver9"}]
+    await call(server, "elevenlabs_speech", text="Good morning, everyone.")
+    plain = json.loads(fake.paid()[1].content)
+    assert plain["model_id"] == "eleven_flash_v2_5" and "pronunciation_dictionary_locators" not in plain
+
+
+def test_the_rules_say_moh_hith_with_a_short_i():
+    from oni import pronunciation
+
+    assert pronunciation.IPA == "moʊ.hɪθ"
+    assert all(r["type"] == "phoneme" and r["alphabet"] == "ipa" and r["phoneme"] == "moʊ.hɪθ" for r in pronunciation.RULES)
+    assert pronunciation.apply("Mohit", {"model_id": "m"}) == {"model_id": "m"}  # no dictionary created yet: unchanged
+
+
+def test_the_voice_agent_gets_the_dictionary_when_there_is_one():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("cva", Path(__file__).resolve().parents[1] / "scripts" / "create_voice_agent.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    loc = {"pronunciation_dictionary_id": "d", "version_id": "v"}
+    assert mod.body("voice", loc)["conversation_config"]["tts"]["pronunciation_dictionary_locators"] == [loc]
+    assert "pronunciation_dictionary_locators" not in mod.body("voice")["conversation_config"]["tts"]

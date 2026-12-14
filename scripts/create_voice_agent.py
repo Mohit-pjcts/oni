@@ -38,14 +38,17 @@ TOOL = {
 }
 
 
-def body(voice_id: str) -> dict:
+def body(voice_id: str, dictionary: dict | None = None) -> dict:
+    tts: dict = {"voice_id": voice_id, "model_id": "eleven_flash_v2", "speed": 1.0, "agent_output_audio_format": "pcm_44100"}
+    if dictionary:  # how Mohit's name is said (scripts/create_pronunciation_dictionary.py); flash_v2 applies its phoneme rules
+        tts["pronunciation_dictionary_locators"] = [dictionary]
     return {
         "name": "Oni",
         "conversation_config": {
             "agent": {"first_message": "Hey Mohit, Oni here. What do you need?", "language": "en",
                       "prompt": {"prompt": PROMPT, "llm": LLM, "tools": [TOOL]}},
             # 44.1 kHz output: the default (16 kHz) sounds thin/uncrisp. speed 1.0: 1.1 felt too fast with the Jessica voice (STEPS 31).
-            "tts": {"voice_id": voice_id, "model_id": "eleven_flash_v2", "speed": 1.0, "agent_output_audio_format": "pcm_44100"},
+            "tts": tts,
             "conversation": {"max_duration_seconds": 600},
             # Respond sooner: "normal" eagerness plus no speculative generation felt slow.
             "turn": {"turn_eagerness": "eager", "speculative_turn": True},
@@ -63,12 +66,14 @@ def main() -> int:
     if not headers["xi-api-key"]:
         print("ELEVENLABS_API_KEY is not set in .env")
         return 1
+    dict_id, dict_ver = (env.get("ELEVENLABS_PRONUNCIATION_ID") or "").strip(), (env.get("ELEVENLABS_PRONUNCIATION_VERSION") or "").strip()
+    dictionary = {"pronunciation_dictionary_id": dict_id, "version_id": dict_ver} if dict_id and dict_ver else None
     existing = env.get("ELEVENLABS_AGENT_ID", "").strip()
     if existing:
-        r = httpx.patch(f"{API}/{existing}", headers=headers, json=body(a.voice_id), timeout=30)
+        r = httpx.patch(f"{API}/{existing}", headers=headers, json=body(a.voice_id, dictionary), timeout=30)
         print("updated agent" if r.status_code == 200 else f"update failed: {r.status_code} {r.text[:400]}")
         return 0 if r.status_code == 200 else 1
-    r = httpx.post(f"{API}/create", headers=headers, json=body(a.voice_id), timeout=30)
+    r = httpx.post(f"{API}/create", headers=headers, json=body(a.voice_id, dictionary), timeout=30)
     if r.status_code != 200:
         print(f"create failed: {r.status_code} {r.text[:600]}")
         return 1

@@ -765,3 +765,13 @@ keyword-trained reranker. Not done.
   no tab bar; a real WhatsApp thread's Backstage call opens its real Stage run; a seeded throwaway conversation with one `onstage` call (temp data dir, real journal read-only) shows the
   Onstage entry inline. NOT verified: a live Onstage call from Oni (it screenshots the screen and speaks and draws on it; I did not trigger one).
 36.5 iPhone calls carry a `phone-...` id that Stage keeps only in memory (no step log on disk), so they show their own output (summary and action count) with no expandable run.
+
+## 37. How Oni says "Mohit": moh-hith /moʊ.hɪθ/ (2026-12-14)
+
+37.1 ASK: pronounce "Mohit" as moh-hith, short "i" as in "hit", never "heat". Text cannot carry that; it matters wherever Oni speaks.
+37.2 DONE. ElevenLabs pronunciation dictionary with an IPA phoneme rule (Mohit / mohit / MOHIT), created by `scripts/create_pronunciation_dictionary.py` (id in `.env`, placeholders in
+  `.env.example`) and attached to the realtime voice agent (`create_voice_agent.py`, read back: agent model `eleven_flash_v2`, locator present). Phoneme rules only work on some models
+  (docs: v4, v3, flash_v2; NOT flash_v2_5), so the `elevenlabs_speech` voiceover tool, whose default is flash_v2_5, switches to `eleven_flash_v2` + the dictionary when the text names Mohit
+  (`pronunciation.apply`; English only). Tests added (the request body, the rules, the agent body).
+37.3 NOT VERIFIED BY EAR: I cannot listen. The dictionary stored the rule and the agent holds it, but whether it sounds right is untested. ElevenLabs notes CMU Arpabet is more reliable than IPA on v2
+  models; if it still says "heat", the next step is a CMU rule (M OW1 HH IH0 TH) in the same dictionary. The on-device iPhone voice and Apple voices are not covered.
