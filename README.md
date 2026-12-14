@@ -85,6 +85,8 @@ one click. Paid work is capped (RunPod $20/month, ElevenLabs plan credits only).
 |---|---|
 | `src/oni/` | the package (engine, tools, threads, server, CLI) |
 | `docs/adr/` | architecture decisions |
+| `docs/ONI-GUIDE.md` | the complete A to Z guide to how Oni works |
+| `docs/ONI-VISUAL.html` | the same, as diagrams and screenshots (open in a browser) |
 | `CONTEXT.md` | domain glossary |
 | `spikes/` | throwaway scripts that verify installed SDK behavior |
 | `evals/` | recall and behavior evals (private question sets are gitignored) |

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ago, CostPanel, resetsIn } from "./CostPanel";
+import { ago, CostPanel, resetsIn, usd } from "./CostPanel";
 
 const now = 1_800_000_000;
 
@@ -43,5 +43,12 @@ describe("CostPanel", () => {
     expect(resetsIn(null, now)).toBeNull();
     expect(ago(now - 30, now)).toBe("just now");
     expect(ago(now - 600, now)).toBe("10 min ago");
+  });
+
+  it("never shows negative zero for a balance a fraction of a cent below zero", () => {
+    expect(usd(-0.0031)).toBe("$0.00");
+    expect(usd(4.25)).toBe("$4.25");
+    expect(usd(-1.5)).toBe("-$1.50");
+    expect(usd(undefined)).toBe("—");
   });
 });

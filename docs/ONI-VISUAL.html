@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oni v2, visual guide</title>
+<style>
+  :root{
+    --bg:#0f0f14; --panel:#17171f; --panel2:#1d1d28; --line:#2e2e3d; --text:#e8e8f0; --muted:#9a9ab0;
+    --violet:#a78bfa; --blue:#60a5fa; --green:#4ade80; --amber:#fbbf24; --red:#f87171; --teal:#2dd4bf; --pink:#f472b6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif}
+  header{padding:64px 24px 40px;text-align:center;border-bottom:1px solid var(--line);background:radial-gradient(ellipse at top,#241a3d 0,transparent 65%)}
+  header h1{margin:0;font-size:44px;letter-spacing:-.02em}
+  header h1 span{color:var(--violet)}
+  header p{margin:12px auto 0;max-width:640px;color:var(--muted)}
+  nav{position:sticky;top:0;z-index:5;background:rgba(15,15,20,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+      display:flex;gap:4px;overflow-x:auto;padding:8px 16px;justify-content:center;flex-wrap:wrap}
+  nav a{color:var(--muted);text-decoration:none;font-size:13px;padding:4px 10px;border-radius:6px;white-space:nowrap}
+  nav a:hover{background:var(--panel2);color:var(--text)}
+  main{max-width:1040px;margin:0 auto;padding:16px 24px 96px}
+  section{padding-top:56px}
+  h2{font-size:28px;margin:0 0 6px;letter-spacing:-.01em}
+  h2 .n{color:var(--violet);font-variant-numeric:tabular-nums;margin-right:8px}
+  .lede{color:var(--muted);margin:0 0 20px;max-width:760px}
+  figure{margin:0 0 20px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;overflow-x:auto}
+  figure svg{display:block;width:100%;height:auto;min-width:720px}
+  figcaption{color:var(--muted);font-size:13px;margin-top:10px;max-width:820px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:0 0 20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card b{display:block;margin-bottom:4px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+  .card .tag{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--violet)}
+  .shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel);margin:0 0 20px}
+  .shot img{display:block;width:100%;height:auto}
+  .shot figcaption{padding:10px 16px 14px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 20px;background:var(--panel);border-radius:12px;overflow:hidden}
+  th,td{padding:9px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;background:var(--panel2)}
+  tr:last-child td{border-bottom:0}
+  code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em;background:var(--panel2);padding:1px 6px;border-radius:5px}
+  .ok{color:var(--green)} .warn{color:var(--amber)} .no{color:var(--red)}
+  footer{border-top:1px solid var(--line);padding:28px 24px;text-align:center;color:var(--muted);font-size:13px}
+  /* svg text defaults */
+  svg text{font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif;fill:var(--text);font-size:13px}
+  svg .sm{font-size:11px;fill:var(--muted)}
+  svg .lg{font-size:15px;font-weight:600}
+  svg .mono{font-family:ui-monospace,Menlo,monospace;font-size:11px}
+  svg .box{fill:var(--panel2);stroke:var(--line);stroke-width:1.2}
+  svg .arrow{stroke:var(--muted);stroke-width:1.6;fill:none;marker-end:url(#ah)}
+  svg .arrowv{stroke:var(--violet);stroke-width:1.8;fill:none;marker-end:url(#ahv)}
+  svg .dash{stroke-dasharray:5 4}
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>Oni</span> v2</h1>
+  <p>A personal assistant on your Mac that remembers through notes, acts on your computer, and keeps itself safe
+     by mechanism rather than by asking. This is the picture version; the full text is in <code>ONI-GUIDE.md</code>.</p>
+</header>
+
+<nav>
+  <a href="#big">Big picture</a><a href="#arch">Architecture</a><a href="#life">A message's life</a>
+  <a href="#spaces">Spaces</a><a href="#router">Router</a><a href="#sessions">Sessions</a>
+  <a href="#memory">Memory</a><a href="#safety">Safety</a><a href="#engines">Engines</a>
+  <a href="#tools">Tools</a><a href="#stage">Stage</a><a href="#bg">Background</a>
+  <a href="#limits">Limits</a><a href="#ui">Dashboard</a><a href="#state">Where things live</a><a href="#status">Status</a>
+</nav>
+
+<main>
+
+<!-- 1 ------------------------------------------------------------------>
+<section id="big">
+  <h2><span class="n">1</span>The big picture</h2>
+  <p class="lede">Four ideas hold the whole design together.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">Idea 1</span><b>One conversation, many Spaces</b><p>You type into one Stream. Oni files each message under a Space (a course, a project) so context stays focused.</p></div>
+    <div class="card"><span class="tag">Idea 2</span><b>The Vault is the memory</b><p>Everything durable is a note you can read, edit and version with git. No hidden facts database.</p></div>
+    <div class="card"><span class="tag">Idea 3</span><b>Max capability, mechanical safety</b><p>Real power, defended by isolation and a gate that closes only when something untrusted was read.</p></div>
+    <div class="card"><span class="tag">Idea 4</span><b>Replaceable parts</b><p>Tools live in their own server and Oni owns the transcript, so the engine can swap from Claude to Codex mid-chat.</p></div>
+  </div>
+  <figure>
+    <svg viewBox="0 0 900 250" role="img" aria-label="v1 versus v2">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9a9ab0"/></marker>
+        <marker id="ahv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker>
+      </defs>
+      <text class="lg" x="30" y="30">v1 (frozen, reference)</text>
+      <rect class="box" x="30" y="44" width="180" height="60" rx="10"/><text x="120" y="80" text-anchor="middle">LangGraph supervisor</text>
+      <rect class="box" x="250" y="44" width="180" height="60" rx="10"/><text x="340" y="80" text-anchor="middle">5 specialist agents</text>
+      <rect class="box" x="470" y="44" width="180" height="60" rx="10"/><text x="560" y="80" text-anchor="middle">Anthropic API key</text>
+      <text class="sm" x="680" y="80">pay per token</text>
+      <path class="arrow" d="M210 74H250"/><path class="arrow" d="M430 74H470"/>
+
+      <text class="lg" x="30" y="150" fill="#a78bfa" style="fill:#a78bfa">v2 (this repo)</text>
+      <rect class="box" x="30" y="164" width="180" height="60" rx="10" style="stroke:#a78bfa"/><text x="120" y="200" text-anchor="middle">Claude Agent SDK</text>
+      <rect class="box" x="250" y="164" width="180" height="60" rx="10" style="stroke:#a78bfa"/><text x="340" y="190" text-anchor="middle">one agent + 99 tools</text><text class="sm" x="340" y="208" text-anchor="middle">researcher subagent</text>
+      <rect class="box" x="470" y="164" width="180" height="60" rx="10" style="stroke:#a78bfa"/><text x="560" y="190" text-anchor="middle">claude.ai subscription</text><text class="sm" x="560" y="208" text-anchor="middle">Codex as fallback</text>
+      <text class="sm" x="680" y="200">flat cost</text>
+      <path class="arrowv" d="M210 194H250"/><path class="arrowv" d="M430 194H470"/>
+    </svg>
+    <figcaption>v2 replaces a per-token LangGraph stack with the Agent SDK on your subscription.</figcaption>
+  </figure>
+</section>
+
+<!-- 2 ------------------------------------------------------------------>
+<section id="arch">
+  <h2><span class="n">2</span>What runs on your Mac</h2>
+  <p class="lede">Several small processes, all bound to loopback. The tool server is separate so any brain can use it.</p>
+  <figure>
+    <svg viewBox="0 0 900 440" role="img" aria-label="architecture">
+      <!-- clients -->
+      <text class="sm" x="40" y="22">CLIENTS</text>
+      <rect class="box" x="30" y="30" width="170" height="52" rx="10"/><text x="115" y="54" text-anchor="middle">Dashboard</text><text class="sm" x="115" y="71" text-anchor="middle">React + Tauri</text>
+      <rect class="box" x="30" y="96" width="170" height="52" rx="10"/><text x="115" y="120" text-anchor="middle">oni chat</text><text class="sm" x="115" y="137" text-anchor="middle">terminal client</text>
+      <rect class="box" x="30" y="162" width="170" height="52" rx="10"/><text x="115" y="186" text-anchor="middle">Talk (voice)</text><text class="sm" x="115" y="203" text-anchor="middle">ElevenLabs agent</text>
+      <rect class="box" x="30" y="228" width="170" height="52" rx="10"/><text x="115" y="252" text-anchor="middle">iPhone Shortcuts</text><text class="sm" x="115" y="269" text-anchor="middle">over Tailscale</text>
+      <!-- server -->
+      <rect x="290" y="30" width="270" height="250" rx="14" fill="#1d1535" stroke="#a78bfa" stroke-width="1.5"/>
+      <text class="lg" x="425" y="56" text-anchor="middle">oni-server</text><text class="sm" x="425" y="73" text-anchor="middle">FastAPI · 127.0.0.1:8765</text>
+      <rect class="box" x="310" y="86" width="230" height="30" rx="7"/><text x="425" y="106" text-anchor="middle">Stream scheduler + router</text>
+      <rect class="box" x="310" y="124" width="230" height="30" rx="7"/><text x="425" y="144" text-anchor="middle">Thread store (the transcript)</text>
+      <rect class="box" x="310" y="162" width="230" height="30" rx="7"/><text x="425" y="182" text-anchor="middle">Taint gate + approvals</text>
+      <rect class="box" x="310" y="200" width="230" height="30" rx="7"/><text x="425" y="220" text-anchor="middle">Engine: Claude, or Codex on failover</text>
+      <rect class="box" x="310" y="238" width="230" height="30" rx="7"/><text x="425" y="258" text-anchor="middle">Jobs · brief · alerts · automations</text>
+      <path class="arrow" d="M200 56H290"/><path class="arrow" d="M200 122H290"/><path class="arrow" d="M200 188H290"/><path class="arrow" d="M200 254H290"/>
+      <!-- tools -->
+      <rect x="650" y="30" width="220" height="120" rx="14" fill="#10261f" stroke="#4ade80" stroke-width="1.5"/>
+      <text class="lg" x="760" y="56" text-anchor="middle">oni-tools</text><text class="sm" x="760" y="73" text-anchor="middle">MCP server · :8770</text>
+      <text class="sm" x="760" y="98" text-anchor="middle">99 tools in 13 toolboxes</text>
+      <text class="sm" x="760" y="116" text-anchor="middle">+ RunPod watchdog</text>
+      <text class="sm" x="760" y="134" text-anchor="middle">X-Oni-Space header</text>
+      <path class="arrow" d="M540 215C600 215 600 120 650 120"/>
+      <text class="sm" x="560" y="190">MCP over HTTP</text>
+      <!-- stage -->
+      <rect class="box" x="650" y="170" width="220" height="56" rx="12"/><text x="760" y="194" text-anchor="middle">Stage</text><text class="sm" x="760" y="212" text-anchor="middle">computer use · :3000 (TypeScript)</text>
+      <path class="arrow dash" d="M760 150V170"/>
+      <!-- bottom stores -->
+      <text class="sm" x="40" y="318">STATE ON DISK</text>
+      <rect class="box" x="30" y="326" width="250" height="84" rx="12" style="stroke:#a78bfa"/><text class="lg" x="155" y="352" text-anchor="middle">Vault</text><text class="sm" x="155" y="370" text-anchor="middle">~/Documents/OniVault</text><text class="sm" x="155" y="388" text-anchor="middle">notes · Spaces · git repo</text>
+      <rect class="box" x="310" y="326" width="250" height="84" rx="12"/><text class="lg" x="435" y="352" text-anchor="middle">~/.oni</text><text class="sm" x="435" y="370" text-anchor="middle">SQLite: threads, traces, router,</text><text class="sm" x="435" y="388" text-anchor="middle">board, spend, automations …</text>
+      <rect class="box" x="590" y="326" width="280" height="84" rx="12"/><text class="lg" x="730" y="352" text-anchor="middle">Media Library</text><text class="sm" x="730" y="370" text-anchor="middle">~/Documents/OniMedia</text><text class="sm" x="730" y="388" text-anchor="middle">generated files + sidecar JSON</text>
+      <path class="arrow dash" d="M390 280C390 300 300 310 200 326"/><path class="arrow dash" d="M425 280V326"/><path class="arrow dash" d="M540 270C640 290 700 300 730 326"/>
+    </svg>
+    <figcaption>Dashed lines are storage or helper links. Everything listens on 127.0.0.1; endpoints that expose full tool I/O are loopback-only in code as well.</figcaption>
+  </figure>
+</section>
+
+<!-- 3 ------------------------------------------------------------------>
+<section id="life">
+  <h2><span class="n">3</span>The life of one message</h2>
+  <p class="lede">From a keystroke to a reply, ten steps. If the dashboard disconnects mid-turn, the turn keeps running and a reconnect replays the events.</p>
+  <figure>
+    <svg viewBox="0 0 900 470" role="img" aria-label="message lifecycle">
+      <g class="mono">
+        <!-- row 1 -->
+        <rect class="box" x="20" y="20" width="150" height="70" rx="10"/><text class="lg" x="95" y="46" text-anchor="middle">1 Typed</text><text class="sm" x="95" y="66" text-anchor="middle">POST /stream</text>
+        <rect class="box" x="195" y="20" width="150" height="70" rx="10"/><text class="lg" x="270" y="46" text-anchor="middle">2 Routed</text><text class="sm" x="270" y="66" text-anchor="middle">which Space?</text>
+        <rect class="box" x="370" y="20" width="150" height="70" rx="10"/><text class="lg" x="445" y="46" text-anchor="middle">3 Recorded</text><text class="sm" x="445" y="66" text-anchor="middle">shows at once</text>
+        <rect class="box" x="545" y="20" width="150" height="70" rx="10"/><text class="lg" x="620" y="46" text-anchor="middle">4 Queued</text><text class="sm" x="620" y="66" text-anchor="middle">per-Space, max 3</text>
+        <rect class="box" x="720" y="20" width="150" height="70" rx="10"/><text class="lg" x="795" y="46" text-anchor="middle">5 Started</text><text class="sm" x="795" y="66" text-anchor="middle">session + preamble</text>
+      </g>
+      <path class="arrow" d="M170 55H195"/><path class="arrow" d="M345 55H370"/><path class="arrow" d="M520 55H545"/><path class="arrow" d="M695 55H720"/>
+      <path class="arrow" d="M795 90V130H95V150"/>
+      <!-- row 2 -->
+      <rect class="box" x="20" y="150" width="190" height="82" rx="10" style="stroke:#a78bfa"/><text class="lg" x="115" y="176" text-anchor="middle">6 Engine runs</text><text class="sm" x="115" y="196" text-anchor="middle">Claude Agent SDK</text><text class="sm" x="115" y="212" text-anchor="middle">up to 40 model turns</text>
+      <rect class="box" x="245" y="150" width="190" height="82" rx="10" style="stroke:#fbbf24"/><text class="lg" x="340" y="176" text-anchor="middle">7 Every tool call</text><text class="sm" x="340" y="196" text-anchor="middle">passes the gate; sends</text><text class="sm" x="340" y="212" text-anchor="middle">pause for your click</text>
+      <rect class="box" x="470" y="150" width="190" height="82" rx="10"/><text class="lg" x="565" y="176" text-anchor="middle">8 Events stream</text><text class="sm" x="565" y="196" text-anchor="middle">SSE to the dashboard,</text><text class="sm" x="565" y="212" text-anchor="middle">and into the trace store</text>
+      <rect class="box" x="695" y="150" width="175" height="82" rx="10"/><text class="lg" x="782" y="176" text-anchor="middle">9 Reply stored</text><text class="sm" x="782" y="196" text-anchor="middle">linked to your message</text>
+      <path class="arrow" d="M210 191H245"/><path class="arrow" d="M435 191H470"/><path class="arrow" d="M660 191H695"/>
+      <path class="arrow" d="M782 232V270H445V290"/>
+      <rect class="box" x="300" y="290" width="290" height="70" rx="10"/><text class="lg" x="445" y="316" text-anchor="middle">10 Rollover check</text><text class="sm" x="445" y="336" text-anchor="middle">grown 20k tokens? close, write Working Log</text>
+
+      <!-- approval side -->
+      <rect x="20" y="390" width="850" height="64" rx="12" fill="#2a2210" stroke="#fbbf24"/>
+      <text class="lg" x="40" y="415" style="fill:#fbbf24">When the gate says ask</text>
+      <text class="sm" x="40" y="436">The turn pauses; a card under your message shows the exact arguments. Approve or Deny. No answer in 30 min = deny.</text>
+          </svg>
+  </figure>
+</section>
+
+<!-- 4 ------------------------------------------------------------------>
+<section id="spaces">
+  <h2><span class="n">4</span>Spaces and the Stream</h2>
+  <p class="lede">One timeline for you. Behind it, each Space has its own short-lived session, defined by a note in the Vault.</p>
+  <figure>
+    <svg viewBox="0 0 900 360" role="img" aria-label="stream and spaces">
+      <text class="sm" x="20" y="18">THE STREAM (what you see)</text>
+      <rect class="box" x="20" y="26" width="860" height="170" rx="12"/>
+      <g class="mono">
+        <text x="40" y="54">&gt; make my notes shorter</text><rect x="260" y="40" width="86" height="20" rx="10" fill="#2b2147" stroke="#a78bfa"/><text x="303" y="54" text-anchor="middle" style="fill:#a78bfa">MATH2014</text>
+        <text x="40" y="78" class="sm">⎿ read_file  lecture-3.md</text>
+        <text x="40" y="98" class="sm">⎿ write_file  Oni/notes-short.md</text>
+        <text x="40" y="122">&gt; what is due this week?</text><rect x="260" y="108" width="74" height="20" rx="10" fill="#10261f" stroke="#4ade80"/><text x="297" y="122" text-anchor="middle" style="fill:#4ade80">none</text>
+        <text x="40" y="146" class="sm">⎿ schedule_list</text>
+        <text x="40" y="170">&gt; push the router fix</text><rect x="260" y="156" width="52" height="20" rx="10" fill="#14243a" stroke="#60a5fa"/><text x="286" y="170" text-anchor="middle" style="fill:#60a5fa">Oni</text>
+      </g>
+      <text class="sm" x="520" y="54">Every message carries a Space chip.</text>
+      <text class="sm" x="520" y="72">Tabs filter this one timeline; they are</text>
+      <text class="sm" x="520" y="90">never separate conversations.</text>
+      <text class="sm" x="520" y="124">Channels mix freely: dashboard, Talk,</text>
+      <text class="sm" x="520" y="142">terminal and phone share the Stream.</text>
+
+      <path class="arrow" d="M262 196V226"/><path class="arrow" d="M440 196V226"/><path class="arrow" d="M730 196V226"/>
+      <text class="sm" x="20" y="224">HIDDEN SESSIONS (one per Space)</text>
+      <rect x="20" y="236" width="260" height="104" rx="12" fill="#1d1535" stroke="#a78bfa"/>
+      <text class="lg" x="150" y="260" text-anchor="middle">MATH2014</text><text class="sm" x="150" y="280" text-anchor="middle">home note · files · Working Log</text><text class="sm" x="150" y="298" text-anchor="middle">output → …/MATH2014/Oni/</text><text class="sm" x="150" y="316" text-anchor="middle">queue: runs one message at a time</text>
+      <rect x="310" y="236" width="260" height="104" rx="12" fill="#14243a" stroke="#60a5fa"/>
+      <text class="lg" x="440" y="260" text-anchor="middle">Oni (the project)</text><text class="sm" x="440" y="280" text-anchor="middle">home note · files · Working Log</text><text class="sm" x="440" y="298" text-anchor="middle">runs in parallel with the others</text>
+      <rect x="600" y="236" width="280" height="104" rx="12" fill="#10261f" stroke="#4ade80"/>
+      <text class="lg" x="740" y="260" text-anchor="middle">none (general)</text><text class="sm" x="740" y="280" text-anchor="middle">fits no Space</text><text class="sm" x="740" y="298" text-anchor="middle">scratch folder ~/.oni/scratch</text><text class="sm" x="740" y="316" text-anchor="middle">at most 3 turns run at once overall</text>
+    </svg>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 900 200" role="img" aria-label="home note">
+      <text class="sm" x="20" y="18">A SPACE IS DEFINED BY A VAULT NOTE (YAML frontmatter)</text>
+      <rect class="box" x="20" y="28" width="480" height="150" rx="10"/>
+      <g class="mono">
+        <text x="40" y="54" style="fill:#9a9ab0">---</text>
+        <text x="40" y="74"><tspan style="fill:#a78bfa">space:</tspan> "MATH2014"</text>
+        <text x="40" y="94"><tspan style="fill:#a78bfa">space_aliases:</tspan> ["Math 2014", "calculus"]</text>
+        <text x="40" y="114"><tspan style="fill:#a78bfa">space_description:</tspan> "HKU multivariable calculus"</text>
+        <text x="40" y="134"><tspan style="fill:#a78bfa">space_files:</tspan> "~/Documents/Courses/…/MATH2014"</text>
+        <text x="40" y="154"><tspan style="fill:#a78bfa">space_status:</tspan> active</text>
+        <text x="40" y="170" style="fill:#9a9ab0">---</text>
+      </g>
+      <text class="sm" x="540" y="56">Edit the note in Obsidian: Oni sees it</text>
+      <text class="sm" x="540" y="74">on the next read. No separate Space DB.</text>
+      <text class="sm" x="540" y="104">Oni writes only inside &lt;space_files&gt;/Oni/,</text>
+      <text class="sm" x="540" y="122">media in Oni/media/. The rest is yours.</text>
+      <text class="sm" x="540" y="152">Archived Spaces leave routing and tabs;</text>
+      <text class="sm" x="540" y="170">notes and files stay.</text>
+    </svg>
+  </figure>
+</section>
+
+<!-- 5 ------------------------------------------------------------------>
+<section id="router">
+  <h2><span class="n">5</span>The router: how a message finds its Space</h2>
+  <p class="lede">Cheapest check first. A model is called only when the cheap checks are unsure, and “unsure” means no Space rather than a guess.</p>
+  <figure>
+    <svg viewBox="0 0 900 400" role="img" aria-label="router funnel">
+      <rect class="box" x="20" y="14" width="860" height="52" rx="10" style="stroke:#a78bfa"/><text class="lg" x="40" y="38">1  Pinned</text><text class="sm" x="40" y="56">You typed in a Space tab or set the chip by hand. Final.</text>
+      <rect class="box" x="60" y="80" width="780" height="60" rx="10"/><text class="lg" x="80" y="104">2  Sticky (10 minutes)</text><text class="sm" x="80" y="124">A follow-up stays in the last Space, unless the local match for another Space is strong (≥ 0.85).</text>
+      <rect class="box" x="100" y="154" width="700" height="96" rx="10" style="stroke:#60a5fa"/><text class="lg" x="120" y="178">3  Local, free, about 50 ms</text>
+      <text class="sm" x="120" y="198">Space id or alias in the text scores 1.0. Otherwise embeddings (bge-small) compare the message with:</text>
+      <text class="sm" x="120" y="216">the Space profile · titles of notes in its Vault folder · learned examples (newer weigh a little more).</text>
+      <text class="sm" x="120" y="234">Score ≥ 0.72 and not tied (margin 0.04): route there.</text>
+      <rect class="box" x="140" y="264" width="620" height="56" rx="10" style="stroke:#fbbf24"/><text class="lg" x="160" y="288">4  Haiku, only if close or middling (≥ 0.66)</text><text class="sm" x="160" y="306">Picks among the top four candidates.</text>
+      <rect class="box" x="180" y="334" width="540" height="50" rx="10" style="stroke:#4ade80"/><text class="lg" x="200" y="356">Nothing fits (&lt; 0.66)</text><text class="sm" x="200" y="374">No Space, no model call.</text>
+    </svg>
+    <figcaption>Each level is narrower because fewer messages reach it. Most never leave level 1 to 3.</figcaption>
+  </figure>
+  <div class="cards">
+    <div class="card"><span class="tag">It learns</span><b>Pins and corrections</b><p>Every pin and chip correction is stored as a labelled example in <code>router.sqlite</code>. You can list and delete them; deleting undoes the lesson.</p></div>
+    <div class="card"><span class="tag">It suggests</span><b>Never acts alone</b><p>“Make a Space?” after a longer message that fits nowhere. “Reopen?” when an archived Space is named. “Archive?” after 30 idle days.</p></div>
+    <div class="card"><span class="tag">It can be fixed</span><b>The chip</b><p>Queued: just moves. Running: locked. Finished: re-files the message, reply and created files without re-running.</p></div>
+  </div>
+</section>
+
+<!-- 6 ------------------------------------------------------------------>
+<section id="sessions">
+  <h2><span class="n">6</span>Sessions, rollover and the Working Log</h2>
+  <p class="lede">A session holds only recent context. When it grows too big it closes and a short log carries the story forward, so you never carry a huge window.</p>
+  <figure>
+    <svg viewBox="0 0 900 330" role="img" aria-label="rollover">
+      <text class="sm" x="20" y="18">CONTEXT SIZE OF ONE SPACE SESSION</text>
+      <line x1="40" y1="220" x2="860" y2="220" stroke="#2e2e3d"/><line x1="40" y1="30" x2="40" y2="220" stroke="#2e2e3d"/>
+      <polyline fill="none" stroke="#a78bfa" stroke-width="2.4" points="40,200 110,188 180,170 250,150 320,128 390,104 440,78"/>
+      <line x1="40" y1="78" x2="860" y2="78" stroke="#f87171" stroke-dasharray="6 4"/><text class="sm" x="860" y="68" text-anchor="end" style="fill:#f87171">+20,000 tokens since the first call: roll over</text>
+      <polyline fill="none" stroke="#a78bfa" stroke-width="2.4" points="500,200 570,188 640,172 710,154"/>
+      <line x1="470" y1="30" x2="470" y2="220" stroke="#4ade80" stroke-dasharray="3 5"/>
+      <text class="sm" x="480" y="46" style="fill:#4ade80">fresh session starts small</text>
+      <text class="sm" x="200" y="244" text-anchor="middle">session 1</text><text class="sm" x="640" y="244" text-anchor="middle">session 2</text>
+      <circle cx="440" cy="78" r="5" fill="#f87171"/>
+
+      <rect class="box" x="20" y="262" width="270" height="52" rx="10"/><text class="lg" x="155" y="284" text-anchor="middle">At rollover</text><text class="sm" x="155" y="302" text-anchor="middle">Haiku writes, code saves the note</text>
+      <rect class="box" x="315" y="262" width="270" height="52" rx="10" style="stroke:#a78bfa"/><text class="lg" x="450" y="284" text-anchor="middle">&lt;Space&gt; — Working Log.md</text><text class="sm" x="450" y="302" text-anchor="middle">Now (rewritten) + Log (dated lines)</text>
+      <rect class="box" x="610" y="262" width="270" height="52" rx="10"/><text class="lg" x="745" y="284" text-anchor="middle">Next session gets</text><text class="sm" x="745" y="302" text-anchor="middle">brief · Now · last 4 exchanges</text>
+      <path class="arrow" d="M290 288H315"/><path class="arrow" d="M585 288H610"/>
+    </svg>
+    <figcaption>The Log is also written after two idle hours and on archive. It defers while the subscription is more than 70% used.</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="0 0 900 150" role="img" aria-label="three layers of memory">
+      <rect x="20" y="20" width="270" height="110" rx="12" fill="#17171f" stroke="#2e2e3d"/>
+      <text class="lg" x="155" y="46" text-anchor="middle">Session context</text><text class="sm" x="155" y="70" text-anchor="middle">Last few messages, verbatim</text><text class="sm" x="155" y="90" text-anchor="middle">Lifetime: until rollover</text><text class="sm" x="155" y="112" text-anchor="middle" style="fill:#fbbf24">short</text>
+      <rect x="315" y="20" width="270" height="110" rx="12" fill="#17171f" stroke="#2e2e3d"/>
+      <text class="lg" x="450" y="46" text-anchor="middle">Working Log</text><text class="sm" x="450" y="70" text-anchor="middle">Per-Space “Now” plus dated log</text><text class="sm" x="450" y="90" text-anchor="middle">Lifetime: Now is rewritten, Log stays</text><text class="sm" x="450" y="112" text-anchor="middle" style="fill:#60a5fa">medium</text>
+      <rect x="610" y="20" width="270" height="110" rx="12" fill="#1d1535" stroke="#a78bfa"/>
+      <text class="lg" x="745" y="46" text-anchor="middle">Vault</text><text class="sm" x="745" y="70" text-anchor="middle">Facts, decisions, people, projects</text><text class="sm" x="745" y="90" text-anchor="middle">Lifetime: permanent, yours, in git</text><text class="sm" x="745" y="112" text-anchor="middle" style="fill:#4ade80">long</text>
+    </svg>
+  </figure>
+</section>
+
+<!-- 7 ------------------------------------------------------------------>
+<section id="memory">
+  <h2><span class="n">7</span>Memory: the Vault</h2>
+  <p class="lede">Reading is a local, three-stage search. Writing is autonomous but accountable: every write is dated, sourced and logged.</p>
+  <figure>
+    <svg viewBox="0 0 900 300" role="img" aria-label="vault search pipeline">
+      <rect class="box" x="20" y="108" width="130" height="64" rx="10"/><text class="lg" x="85" y="136" text-anchor="middle">Query</text><text class="sm" x="85" y="154" text-anchor="middle">search_vault</text>
+      <rect class="box" x="200" y="30" width="190" height="70" rx="10" style="stroke:#fbbf24"/><text class="lg" x="295" y="56" text-anchor="middle">BM25 keywords</text><text class="sm" x="295" y="76" text-anchor="middle">exact names, codes</text>
+      <rect class="box" x="200" y="180" width="190" height="70" rx="10" style="stroke:#60a5fa"/><text class="lg" x="295" y="206" text-anchor="middle">Dense embeddings</text><text class="sm" x="295" y="226" text-anchor="middle">bge-small, meaning</text>
+      <rect class="box" x="440" y="108" width="170" height="64" rx="10" style="stroke:#a78bfa"/><text class="lg" x="525" y="136" text-anchor="middle">Rank fusion</text><text class="sm" x="525" y="154" text-anchor="middle">reciprocal rank (RRF)</text>
+      <rect class="box" x="650" y="108" width="140" height="64" rx="10" style="stroke:#a78bfa"/><text class="lg" x="720" y="136" text-anchor="middle">Rerank</text><text class="sm" x="720" y="154" text-anchor="middle">cross-encoder</text>
+      <rect class="box" x="810" y="100" width="76" height="80" rx="10" style="stroke:#4ade80"/><text class="lg" x="848" y="128" text-anchor="middle">Top</text><text class="sm" x="848" y="146" text-anchor="middle">path +</text><text class="sm" x="848" y="162" text-anchor="middle">heading</text>
+      <path class="arrow" d="M150 128L200 70"/><path class="arrow" d="M150 152L200 212"/>
+      <path class="arrow" d="M390 65L440 125"/><path class="arrow" d="M390 215L440 155"/>
+      <path class="arrow" d="M610 140H650"/><path class="arrow" d="M790 140H810"/>
+      <text class="sm" x="20" y="285">All local and free, about 40 ms. Nothing clear? The result is flagged LOW CONFIDENCE and Oni retries once, then admits it is not in your notes.</text>
+    </svg>
+  </figure>
+  <div class="cards">
+    <div class="card"><span class="tag">Measured</span><b>98% in the top 10</b><p>On 47 questions mined from real use. First place only 38% for keyword-style queries, 79% for self-written questions.</p></div>
+    <div class="card"><span class="tag">Write</span><b><code>vault_writeback</code></b><p>Adds a dated, sourced line to the right note (or Inbox), skips duplicates, logs it in the Write-back Log.</p></div>
+    <div class="card"><span class="tag">Authorship</span><b><code>oni: true</code></b><p>Update and delete only touch notes Oni made. A note you wrote is never silently changed. Deletes go to <code>_trash/</code>.</p></div>
+    <div class="card"><span class="tag">Safety net</span><b>Write-back sweep</b><p>After a chat goes quiet, Haiku rereads only what you and Oni said (never tool output) and saves anything durable that slipped.</p></div>
+  </div>
+</section>
+
+<!-- 8 ------------------------------------------------------------------>
+<section id="safety">
+  <h2><span class="n">8</span>Safety: quarantine, taint, gates</h2>
+  <p class="lede">The threat is prompt injection: a web page or email that talks to Oni. The defence sits on the execution side, in three layers, not in trying to filter text.</p>
+  <figure>
+    <svg viewBox="0 0 900 360" role="img" aria-label="three safety layers">
+      <rect class="box" x="20" y="30" width="170" height="64" rx="10"/><text class="lg" x="105" y="58" text-anchor="middle">Web page / email</text><text class="sm" x="105" y="76" text-anchor="middle">written by strangers</text>
+      <!-- layer 1 -->
+      <rect x="230" y="14" width="200" height="96" rx="12" fill="#2a1a1a" stroke="#f87171"/><text class="lg" x="330" y="38" text-anchor="middle" style="fill:#f87171">1  Quarantine</text>
+      <text class="sm" x="330" y="58" text-anchor="middle">tool-less researcher reads it</text><text class="sm" x="330" y="74" text-anchor="middle">returns a short summary</text><text class="sm" x="330" y="90" text-anchor="middle">with source URLs</text>
+      <path class="arrow" d="M190 62H230"/>
+      <!-- main agent -->
+      <rect class="box" x="480" y="30" width="170" height="64" rx="10" style="stroke:#a78bfa"/><text class="lg" x="565" y="58" text-anchor="middle">Main Oni agent</text><text class="sm" x="565" y="76" text-anchor="middle">no web access</text>
+      <path class="arrow" d="M430 62H480"/>
+      <!-- layer 2 -->
+      <path class="arrow dash" d="M565 94V150"/>
+      <rect x="440" y="150" width="250" height="84" rx="12" fill="#2a2210" stroke="#fbbf24"/><text class="lg" x="565" y="174" text-anchor="middle" style="fill:#fbbf24">2  Taint</text>
+      <text class="sm" x="565" y="194" text-anchor="middle">raw untrusted text reached it?</text><text class="sm" x="565" y="210" text-anchor="middle">session marked ⚠ tainted</text><text class="sm" x="565" y="226" text-anchor="middle">until Untaint or rollover</text>
+      <!-- layer 3 -->
+      <path class="arrow" d="M440 192H330"/>
+      <rect x="130" y="150" width="200" height="84" rx="12" fill="#10261f" stroke="#4ade80"/><text class="lg" x="230" y="174" text-anchor="middle" style="fill:#4ade80">3  Gate</text>
+      <text class="sm" x="230" y="194" text-anchor="middle">every tool call:</text><text class="sm" x="230" y="210" text-anchor="middle">allow · ask · deny</text><text class="sm" x="230" y="226" text-anchor="middle">pure functions in policy.py</text>
+      <path class="arrow" d="M230 234V270"/>
+      <rect class="box" x="130" y="270" width="200" height="58" rx="10" style="stroke:#fbbf24"/><text class="lg" x="230" y="296" text-anchor="middle">Approval card</text><text class="sm" x="230" y="314" text-anchor="middle">you click Approve / Deny</text>
+      <text class="sm" x="700" y="190">Clean session: only the always-ask</text><text class="sm" x="700" y="206">list is gated.</text>
+      <text class="sm" x="700" y="232">Tainted: spending, shell, writes</text><text class="sm" x="700" y="248">outside Oni/ and more also ask.</text>
+    </svg>
+  </figure>
+  <table>
+    <tr><th>Class</th><th>Examples</th><th>When it asks</th></tr>
+    <tr><td><b class="no">Always ask</b></td><td><code>send_email</code> <code>send_imessage</code> Gmail label/filter writes, Google and Apple Calendar create/update/delete, <code>run_shortcut</code>, <code>iphone_confirm</code>, any edit to Trusted Sources</td><td>Every time, tainted or not</td></tr>
+    <tr><td><b class="warn">Ask when tainted</b></td><td><code>runpod_*</code>, ElevenLabs speech/sound/music, <code>codex_image</code>, <code>codex_run</code>, <code>delete_vault_note</code>, any shell command, writes outside <code>Oni/</code></td><td>Only after untrusted content was read</td></tr>
+    <tr><td><b class="ok">Ungated by choice</b></td><td>Board, Vault writes (authorship-checked), Stage tools, <code>open_url_in_brave</code>, Apple Calendar delete, <code>compose_whatsapp</code> (draft only), <code>notify_me</code></td><td>Never; each is a recorded decision</td></tr>
+  </table>
+  <table>
+    <tr><th>What it touched</th><th>Taints the session?</th></tr>
+    <tr><td>Vault reads, your files, Board, Calendar, Journal</td><td class="ok">Never</td></tr>
+    <tr><td>Stage screen reads (Backstage, Onstage, iPhone, forms)</td><td class="ok">Never (your call)</td></tr>
+    <tr><td>Web content in the main agent</td><td class="warn">Yes, unless the site is in Trusted Sources</td></tr>
+    <tr><td>Email</td><td class="warn">Only if some sender is not trusted</td></tr>
+    <tr><td>iMessages</td><td class="warn">Unless the person is a saved contact</td></tr>
+    <tr><td>Shell commands that use the network</td><td class="no">Yes</td></tr>
+  </table>
+</section>
+
+<!-- 9 ------------------------------------------------------------------>
+<section id="engines">
+  <h2><span class="n">9</span>Engines and failover</h2>
+  <p class="lede">Claude is the brain. If it hits its usage limit, the same turn re-runs on Codex with the full transcript, because Oni owns the conversation.</p>
+  <figure>
+    <svg viewBox="0 0 900 290" role="img" aria-label="failover">
+      <rect class="box" x="20" y="100" width="150" height="64" rx="10"/><text class="lg" x="95" y="128" text-anchor="middle">Your turn</text><text class="sm" x="95" y="146" text-anchor="middle">transcript is Oni's</text>
+      <rect x="230" y="100" width="190" height="64" rx="12" fill="#1d1535" stroke="#a78bfa"/><text class="lg" x="325" y="128" text-anchor="middle">Claude engine</text><text class="sm" x="325" y="146" text-anchor="middle">Agent SDK, subscription</text>
+      <path class="arrow" d="M170 132H230"/>
+      <path class="arrow" d="M420 120C470 120 500 60 560 60"/>
+      <text class="sm" x="440" y="52" style="fill:#4ade80">ok: reply</text>
+      <rect class="box" x="560" y="30" width="170" height="60" rx="10" style="stroke:#4ade80"/><text class="lg" x="645" y="56" text-anchor="middle">Reply</text><text class="sm" x="645" y="74" text-anchor="middle">full tool set</text>
+      <path class="arrow" d="M420 150C470 150 500 210 560 210"/>
+      <text class="sm" x="430" y="236" style="fill:#f87171">rate limit</text>
+      <rect x="560" y="170" width="300" height="80" rx="12" fill="#2a2210" stroke="#fbbf24"/><text class="lg" x="710" y="194" text-anchor="middle">engine_switch → Codex</text>
+      <text class="sm" x="710" y="214" text-anchor="middle">same turn, replayed; read-mostly tool allowlist;</text><text class="sm" x="710" y="230" text-anchor="middle">sticks until the limit resets, then Claude resumes</text>
+    </svg>
+    <figcaption>Codex mode has no sends, spending, deletes or Mac control: <code>codex exec</code> cannot pause for a click, so those edges are absent rather than gated. Background jobs never fail over.</figcaption>
+  </figure>
+</section>
+
+<!-- 10 ----------------------------------------------------------------->
+<section id="tools">
+  <h2><span class="n">10</span>The tools</h2>
+  <p class="lede">107 nodes in the agent graph: 99 Oni tools, Claude's 6 built-ins, and the researcher's 2 web tools. Counts below come from the live graph.</p>
+  <figure>
+    <svg viewBox="0 0 900 400" role="img" aria-label="tools per toolbox">
+      <g id="bars"></g>
+    </svg>
+    <figcaption>Bar length = number of tools in the toolbox.</figcaption>
+  </figure>
+  <div class="shot">
+    <img src="img/agents.png" alt="The live agent graph: Oni at the centre with toolboxes around it" loading="lazy">
+    <figcaption>The live agent pane (maximised). Oni in the centre, each toolbox a hub, each tool a dot. A tool lights up while it runs.</figcaption>
+  </div>
+</section>
+
+<!-- 11 ----------------------------------------------------------------->
+<section id="stage">
+  <h2><span class="n">11</span>Stage: Oni on your screen</h2>
+  <p class="lede">A separate TypeScript service Oni drives over HTTP. Oni plans; Stage executes.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">Backstage</span><b>Background agents</b><p>One agent per app and goal, working through the accessibility tree without taking over your screen. Up to 8 tasks per call.</p></div>
+    <div class="card"><span class="tag">Onstage</span><b>Explains the screen</b><p>One screenshot to Claude vision, spoken aloud and drawn as an overlay.</p></div>
+    <div class="card"><span class="tag">iPhone</span><b>Your real phone</b><p>Via iPhone Mirroring. It stops before the final order or pay tap and asks through <code>iphone_confirm</code>.</p></div>
+    <div class="card"><span class="tag">Forms</span><b>Web forms</b><p>Open, read, fill, press, log in. Answers come from the Vault; personal details are never invented.</p></div>
+  </div>
+</section>
+
+<!-- 12 ----------------------------------------------------------------->
+<section id="bg">
+  <h2><span class="n">12</span>Work done without you</h2>
+  <p class="lede">All of it runs on Haiku, yields when the subscription is busy, never fails over to Codex, and is visible in the dashboard.</p>
+  <figure>
+    <svg viewBox="0 0 900 270" role="img" aria-label="background jobs">
+      <line x1="30" y1="130" x2="870" y2="130" stroke="#2e2e3d" stroke-width="2"/>
+      <text class="sm" x="30" y="150">a day on the Mac</text>
+      <g>
+        <circle cx="120" cy="130" r="7" fill="#a78bfa"/><text class="lg" x="120" y="100" text-anchor="middle">Daily brief</text><text class="sm" x="120" y="86" text-anchor="middle">set hour (HKT)</text><text class="sm" x="120" y="172" text-anchor="middle">read-only, cited,</text><text class="sm" x="120" y="188" text-anchor="middle">sent to your phone</text>
+        <circle cx="300" cy="130" r="7" fill="#fbbf24"/><text class="lg" x="300" y="100" text-anchor="middle">Alerts</text><text class="sm" x="300" y="86" text-anchor="middle">periodic, no model</text><text class="sm" x="300" y="172" text-anchor="middle">calendar changes,</text><text class="sm" x="300" y="188" text-anchor="middle">plain code diff</text>
+        <circle cx="480" cy="130" r="7" fill="#60a5fa"/><text class="lg" x="480" y="100" text-anchor="middle">Automations</text><text class="sm" x="480" y="86" text-anchor="middle">on schedule or Run now</text><text class="sm" x="480" y="172" text-anchor="middle">may send to exact</text><text class="sm" x="480" y="188" text-anchor="middle">recipients, clean runs only</text>
+        <circle cx="660" cy="130" r="7" fill="#4ade80"/><text class="lg" x="660" y="100" text-anchor="middle">Working Log</text><text class="sm" x="660" y="86" text-anchor="middle">rollover · 2 h idle · archive</text><text class="sm" x="660" y="172" text-anchor="middle">Haiku writes words,</text><text class="sm" x="660" y="188" text-anchor="middle">code writes the note</text>
+        <circle cx="820" cy="130" r="7" fill="#f472b6"/><text class="lg" x="820" y="100" text-anchor="middle">Write-back sweep</text><text class="sm" x="820" y="86" text-anchor="middle">after a chat goes quiet</text><text class="sm" x="820" y="172" text-anchor="middle">saves durable facts</text><text class="sm" x="820" y="188" text-anchor="middle">that were missed</text>
+      </g>
+      <rect x="30" y="218" width="840" height="34" rx="8" fill="#2a2210" stroke="#fbbf24"/><text class="sm" x="450" y="239" text-anchor="middle" style="fill:#fbbf24">Above 70% of a Claude usage window, background work is deferred and retried hourly, never skipped.</text>
+    </svg>
+  </figure>
+</section>
+
+<!-- 13 ----------------------------------------------------------------->
+<section id="limits">
+  <h2><span class="n">13</span>Limits and cost</h2>
+  <p class="lede">On subscriptions the numbers that matter are how much of each allowance is left. The Cost tab reads four sources, independently.</p>
+  <div class="shot">
+    <img src="img/cost.png" alt="The Cost tab: Claude, Codex, ElevenLabs and RunPod cards" loading="lazy">
+    <figcaption>The Cost tab. Claude and Codex show usage windows, ElevenLabs shows credits left, RunPod shows spend against the $20 monthly cap and the account balance.</figcaption>
+  </div>
+  <table>
+    <tr><th>Guard</th><th>Value</th><th>Where</th></tr>
+    <tr><td>RunPod monthly cap</td><td>$20, 2 pods at once, 6 h per pod, billable calls never retried</td><td><code>spend.py</code>, <code>runpod_tools.py</code></td></tr>
+    <tr><td>ElevenLabs</td><td>Plan credits only, never overage; Talk refuses below 3,000</td><td><code>voice.py</code></td></tr>
+    <tr><td>Background work</td><td>Pauses above 70% of a Claude window</td><td><code>usage.py</code></td></tr>
+    <tr><td>Model turns per message</td><td>40</td><td><code>engine/claude.py</code></td></tr>
+    <tr><td>Concurrent turns</td><td>3 overall; 1 per Space</td><td><code>stream.py</code></td></tr>
+    <tr><td>Approval timeout</td><td>30 minutes, then auto-deny</td><td><code>approvals.py</code></td></tr>
+  </table>
+</section>
+
+<!-- 14 ----------------------------------------------------------------->
+<section id="ui">
+  <h2><span class="n">14</span>The dashboard</h2>
+  <p class="lede">Three panes in the Chat tab, seven more tabs on the left rail.</p>
+  <figure>
+    <svg viewBox="0 0 900 360" role="img" aria-label="dashboard layout">
+      <rect x="10" y="10" width="880" height="340" rx="14" fill="#101018" stroke="#2e2e3d"/>
+      <rect x="22" y="22" width="46" height="316" rx="8" class="box"/>
+      <g class="sm"><text x="45" y="50" text-anchor="middle">Chat</text><text x="45" y="82" text-anchor="middle">Journal</text><text x="45" y="114" text-anchor="middle">Cost</text><text x="45" y="146" text-anchor="middle">Board</text><text x="45" y="178" text-anchor="middle">Cal</text><text x="45" y="210" text-anchor="middle">Auto</text><text x="45" y="242" text-anchor="middle">Brief</text><text x="45" y="274" text-anchor="middle">Media</text></g>
+      <rect x="80" y="22" width="380" height="316" rx="10" fill="#17171f" stroke="#a78bfa"/>
+      <text class="lg" x="270" y="48" text-anchor="middle">A  Vault graph</text>
+      <g stroke="#3a3a55"><line x1="270" y1="180" x2="180" y2="120"/><line x1="270" y1="180" x2="360" y2="130"/><line x1="270" y1="180" x2="200" y2="260"/><line x1="270" y1="180" x2="350" y2="250"/><line x1="180" y1="120" x2="130" y2="170"/><line x1="360" y1="130" x2="400" y2="200"/></g>
+      <g><circle cx="270" cy="180" r="9" fill="#a78bfa"/><circle cx="180" cy="120" r="6" fill="#60a5fa"/><circle cx="360" cy="130" r="6" fill="#4ade80"/><circle cx="200" cy="260" r="6" fill="#f472b6"/><circle cx="350" cy="250" r="6" fill="#fbbf24"/><circle cx="130" cy="170" r="5" fill="#9a9ab0"/><circle cx="400" cy="200" r="5" fill="#9a9ab0"/></g>
+      <text class="sm" x="270" y="318" text-anchor="middle">notes glow when searched, ring when read or written</text>
+      <rect x="472" y="22" width="406" height="150" rx="10" fill="#17171f" stroke="#60a5fa"/>
+      <text class="lg" x="675" y="48" text-anchor="middle">B  Agent graph</text>
+      <g stroke="#3a3a55"><line x1="675" y1="108" x2="590" y2="80"/><line x1="675" y1="108" x2="770" y2="82"/><line x1="675" y1="108" x2="600" y2="145"/><line x1="675" y1="108" x2="780" y2="140"/></g>
+      <circle cx="675" cy="108" r="10" fill="#a78bfa"/><circle cx="590" cy="80" r="6" fill="#4ade80"/><circle cx="770" cy="82" r="6" fill="#f472b6"/><circle cx="600" cy="145" r="6" fill="#fbbf24"/><circle cx="780" cy="140" r="6" fill="#2dd4bf"/>
+      <rect x="472" y="184" width="406" height="154" rx="10" fill="#17171f" stroke="#fbbf24"/>
+      <text class="lg" x="675" y="208" text-anchor="middle">C  The Stream</text>
+      <g class="sm"><text x="486" y="232">All · MATH2014 · Oni · +   (tabs)</text><text x="486" y="252">&gt; message … [chip]</text><text x="486" y="270">⎿ tool call … result</text><text x="486" y="288">reply, approvals inline</text></g>
+      <rect x="486" y="298" width="378" height="28" rx="8" class="box"/><text class="sm" x="498" y="316">composer: text · attach · Talk · Space chip · Send</text>
+    </svg>
+    <figcaption>Drag the dividers to resize; any pane maximises. A and B dim to the selected Space when you are in a Space tab.</figcaption>
+  </figure>
+  <table>
+    <tr><th>Tab</th><th>What it does</th></tr>
+    <tr><td>Journal</td><td>One note per day under <code>Diary/</code> in the Vault, written by you. Oni can read every entry.</td></tr>
+    <tr><td>Cost</td><td>Claude and Codex windows, ElevenLabs credits, RunPod spend and balance.</td></tr>
+    <tr><td>Board</td><td>Drag-and-drop kanban you and Oni both edit; cards show a Space chip.</td></tr>
+    <tr><td>Calendar</td><td>Semester timetable, exams, deadlines and study blocks.</td></tr>
+    <tr><td>Automations</td><td>Recurring goals, optional pre-approved sends, full run history.</td></tr>
+    <tr><td>Brief &amp; alerts</td><td>Daily brief and calendar-change alert settings and history.</td></tr>
+    <tr><td>Media</td><td>Everything generated, filterable by kind and Space.</td></tr>
+  </table>
+</section>
+
+<!-- 15 ----------------------------------------------------------------->
+<section id="state">
+  <h2><span class="n">15</span>Where everything lives</h2>
+  <figure>
+    <svg viewBox="0 0 900 330" role="img" aria-label="file tree">
+      <g class="mono">
+        <text x="20" y="28" class="lg" style="fill:#a78bfa">~/Documents/OniVault/   (git)</text>
+        <text x="40" y="50" class="sm">your notes · Space home notes · &lt;Space&gt; — Working Log.md</text>
+        <text x="40" y="68" class="sm">Oni — Trusted Sources.md · Write-back Log.md · Inbox · Diary/ · _trash/ · _conflicts/</text>
+        <text x="20" y="108" class="lg" style="fill:#4ade80">&lt;space_files&gt;/Oni/</text>
+        <text x="40" y="130" class="sm">a Space's output; media in Oni/media/   (e.g. …/Courses/sem_3/MATH2014/Oni/)</text>
+        <text x="20" y="170" class="lg" style="fill:#60a5fa">~/.oni/</text>
+        <text x="40" y="192" class="sm">threads.sqlite   every message, session, taint, carry-over</text>
+        <text x="40" y="210" class="sm">traces.sqlite    every tool call, result, approval, error</text>
+        <text x="40" y="228" class="sm">router.sqlite    learned routing examples · declined suggestions</text>
+        <text x="40" y="246" class="sm">board · spend · runpod · automations · brief · alerts · sweep · phone .sqlite</text>
+        <text x="40" y="264" class="sm">vault_embeddings-*.npz   cached chunk embeddings · scratch/ · backup/</text>
+        <text x="20" y="304" class="lg" style="fill:#fbbf24">~/Documents/OniMedia/</text>
+        <text x="40" y="324" class="sm">&lt;kind&gt;/&lt;YYYY-MM&gt;/&lt;stamp&gt;-&lt;slug&gt;.&lt;ext&gt;  + .json sidecar (prompt, engine, cost, Space)</text>
+      </g>
+    </svg>
+  </figure>
+</section>
+
+<!-- 16 ----------------------------------------------------------------->
+<section id="status">
+  <h2><span class="n">16</span>What is verified and what is not</h2>
+  <p class="lede">“Verified” means exercised against the real running system, not only unit-tested.</p>
+  <table>
+    <tr><th>Area</th><th>State</th></tr>
+    <tr><td>Subscription engine, taint gate, quarantine, approvals</td><td class="ok">Live end to end</td></tr>
+    <tr><td>Vault search and write-back</td><td class="ok">Live</td></tr>
+    <tr><td>Spaces, router, Stream, rollover, Working Log, re-file</td><td class="ok">Live through the real backend, plus Chrome checks</td></tr>
+    <tr><td>Cost tab (all four providers)</td><td class="ok">Live</td></tr>
+    <tr><td>Codex image, coding, review</td><td class="ok">Live</td></tr>
+    <tr><td>Codex failover</td><td class="warn">Simulated Claude limit; a real one has not been hit</td></tr>
+    <tr><td>Mac tools</td><td class="warn">Reads live; sends and writes mocked</td></tr>
+    <tr><td>Stage</td><td class="warn">Status, look and one Calculator run live; iPhone and forms mocked</td></tr>
+    <tr><td>ElevenLabs and RunPod tools</td><td class="warn">Mocked HTTP; RunPod create/terminate never run live (billable)</td></tr>
+    <tr><td>Realtime voice</td><td class="warn">Text round trip and a fake-microphone session; not a real human voice</td></tr>
+    <tr><td>Reopen and archive suggestion cards</td><td class="warn">Unit-tested only</td></tr>
+    <tr><td>Gmail and Google Calendar</td><td class="no">Tokens expired; re-authorise (parked)</td></tr>
+    <tr><td>Native iPhone app, earbud voice, generative UI, workflows</td><td class="no">Not built in v2</td></tr>
+  </table>
+</section>
+
+</main>
+
+<footer>Oni v2 visual guide · written from the code on 2026-12-14 · text version: <code>ONI-GUIDE.md</code></footer>
+
+<script>
+// Tool counts per toolbox, taken from the live agent graph (GET /agents/graph).
+const data = [["mac",25],["google",22],["stage",14],["vault",6],["built-in",6],["board",5],["elevenlabs",5],["runpod",5],
+              ["schedule",4],["phone",4],["codex",3],["runpod_volume",3],["misc",2],["conversation",1]];
+const colors = ["#4ade80","#f472b6","#fb923c","#a78bfa","#9a9ab0","#2dd4bf","#c084fc","#67e8f9","#818cf8","#f9a8d4","#d8b4fe","#fde047","#fbbf24","#93c5fd"];
+const g = document.getElementById("bars"), NS = "http://www.w3.org/2000/svg", max = 25, x0 = 150, w = 660, rowH = 27;
+data.forEach(([name, n], i) => {
+  const y = 12 + i * rowH;
+  const mk = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; g.appendChild(e); };
+  mk("text", { x: x0 - 12, y: y + 15, "text-anchor": "end", class: "mono" }, name);
+  mk("rect", { x: x0, y, width: Math.max(6, (n / max) * w), height: 20, rx: 4, fill: colors[i], opacity: .85 });
+  mk("text", { x: x0 + Math.max(6, (n / max) * w) + 8, y: y + 15, class: "sm" }, String(n));
+});
+</script>
+</body>
+</html>

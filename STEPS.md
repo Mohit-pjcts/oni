@@ -934,3 +934,26 @@ the real `X-Oni-Space` header path), 22 dashboard tests (new: reopen reducer, st
 task; the task came back tagged `Oni`. Removed the task, the two messages, their trace events and the router
 example it learned. Not exercised live: the reopen and archive cards (they would need an archived or 30-day-idle
 Space, i.e. an edit to a Vault note) - covered by the reducer/router tests only.
+
+## 45. The A to Z guide and the visual guide (2026-12-14)
+
+Asked for one markdown file explaining Oni v2 end to end, and one with pictures and diagrams.
+
+- `docs/ONI-GUIDE.md`: 22 sections, from what Oni is through the life of one message, Spaces and the router, the
+  Vault, the safety model, engines, tools, Stage, background work, limits, stores, config, repo layout, ADRs, what is
+  verified, recipes, troubleshooting and an A to Z glossary. Written from the code and the live system, not from the
+  README, and then fact-checked: the tool counts came from the live `/agents/graph` (99 Oni tools, 107 nodes with
+  the 6 built-ins and the researcher's 2 web tools, so the first draft's "107 tools" was wrong), and three claims
+  I had written from memory were dropped or corrected (a tool-failure circuit breaker and a phone-channel text-only
+  rule that v2 does not have, and what `phone.sqlite` holds).
+- `docs/ONI-VISUAL.html`: one self-contained page, 16 sections, 15 inline SVG diagrams plus a bar chart drawn from
+  the live toolbox counts. Checked by rendering every section in headless Chrome and reading the screenshots; that
+  caught an arrow through a label, a label sitting on its dashed line and text touching its box edge, all fixed.
+- `docs/img/agents.png` and `cost.png`: real screenshots of the maximised agent pane and the Cost tab. Chosen
+  because they show only tool names and limit numbers; a Stream or Vault-graph screenshot would show Mohit's
+  messages and note titles, so the Stream and Vault panes are drawn as diagrams instead.
+- Found by the screenshot: the Cost tab showed RunPod's balance as `$-0.00` (a balance a fraction of a cent below
+  zero rounded to negative zero). `usd()` now returns `$0.00`, with a test.
+
+Verified: dashboard vitest, `tsc`, `build:served`, Cost tab re-screenshotted showing `$0.00`. Not verified: the
+HTML in Safari or on a narrow phone-width viewport (min width of each diagram is 720px, so it scrolls sideways there).

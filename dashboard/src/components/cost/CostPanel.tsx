@@ -29,7 +29,12 @@ export function ago(ts: number | null | undefined, now = Date.now() / 1000): str
   return `${Math.round(s / 86400)} days ago`;
 }
 
-const usd = (n: number | undefined) => (n === undefined ? "—" : `$${n.toFixed(2)}`);
+/** Dollars; a balance that rounds to zero (RunPod's is a fraction of a cent below it) reads $0.00, never "$-0.00". */
+export const usd = (n: number | undefined) => {
+  if (n === undefined) return "—";
+  const r = Math.round(n * 100) / 100;
+  return r === 0 ? "$0.00" : `${r < 0 ? "-" : ""}$${Math.abs(r).toFixed(2)}`;
+};
 
 function Bar({ label, used, resets, detail }: { label: string; used: number | null | undefined; resets?: number | null; detail?: string }) {
   const known = used !== null && used !== undefined;
