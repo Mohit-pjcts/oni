@@ -752,3 +752,16 @@ keyword-trained reranker. Not done.
   - benchmark (private, read-only): 63 hand-written questions recall@1 0.70 / @3 0.91 / @5 0.95, no-hit false positives 0/3; held-out 1043 generated: @5 0.92. Same band as 21.3.
 35.8 NOT VERIFIED: drag-and-drop reorder in a real browser (backend `position` is tested); Calendar manual add/edit by click; the Tauri app was not rebuilt; the iPhone/phone PWA cannot reach
   the new loopback-only tabs; no real Gmail/Google Calendar. The `daily` helper in `scheduler.py` is now unused.
+
+## 36. Stage and Onstage live in the conversation, not in tabs (2026-12-14)
+
+36.1 ASK: no separate Stage / Onstage tabs; every Stage call, Backstage or Onstage, belongs in the conversation where it was made.
+36.2 DONE. History now has no tab bar, just the conversation. A Backstage call already expanded to its Stage run (id parsed from its output; STEPS 35.4). An `onstage`
+  call now expands to its journal entry (question, window, each spoken step with its drawn-shape count, model, cost): `stage_history.attach_onstage` matches Stage's
+  `explain-journal.jsonl` by question text and nearest time (within 180 s) when `/history/trace` is served; Stage's journal has no link back to Oni, so this is a match, not an id.
+  Removed `StageRunsList`, `OnstageList`, `fetchStageRuns`, `fetchOnstageJournal`; `OnstageEntryCard` is its own file. Backend `/stage/runs` and `/stage/onstage` stay (loopback-only).
+36.3 CONSEQUENCE: Stage runs nobody asked Oni for (hotkey, Stage's own panel) and old journal entries now appear nowhere in the dashboard. They are still on disk under Stage's `runs/`.
+36.4 VERIFIED: 259 backend tests (one new: matching picks the same question nearest in time, ignores other questions/tools/no-match), tsc, vitest, build. In headless Chrome:
+  no tab bar; a real WhatsApp thread's Backstage call opens its real Stage run; a seeded throwaway conversation with one `onstage` call (temp data dir, real journal read-only) shows the
+  Onstage entry inline. NOT verified: a live Onstage call from Oni (it screenshots the screen and speaks and draws on it; I did not trigger one).
+36.5 iPhone calls carry a `phone-...` id that Stage keeps only in memory (no step log on disk), so they show their own output (summary and action count) with no expandable run.

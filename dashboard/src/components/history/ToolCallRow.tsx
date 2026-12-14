@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Disclosure } from "./Disclosure";
 import { AssistantEventView, UnknownEventView } from "./EventViews";
 import { JsonBlock } from "./JsonBlock";
+import { OnstageEntryCard } from "./OnstageEntryCard";
 import { RenderBoundary } from "./RenderBoundary";
 import { StageRunLoader } from "./StageRunLoader";
 import { TextBlock } from "./TextBlock";
@@ -193,6 +194,20 @@ export function ToolCallRow({
           buttonClassName="gap-1.5"
         >
           <StageRunLoader runId={event.stage_run_id} />
+        </Disclosure>
+      )}
+
+      {event.onstage_entry && (
+        <Disclosure
+          className="pb-1 pl-5"
+          label={
+            <>
+              <span className="panel-label">Onstage</span> <span>{event.onstage_entry.question}</span>
+            </>
+          }
+          buttonClassName="gap-1.5"
+        >
+          <OnstageEntryCard entry={event.onstage_entry} />
         </Disclosure>
       )}
 

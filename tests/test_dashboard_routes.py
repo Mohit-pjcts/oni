@@ -226,3 +226,23 @@ def test_calendar_note_rewrite_keeps_the_notes_existing_frontmatter(tmp_path):
     assert "para: resource" in text and "created: 2026-10-18" in text
     assert f"updated: {date.today().isoformat()}" in text and "updated: 2026-11-02" not in text
     assert "Dentist" in text
+
+
+def test_an_onstage_call_gets_its_journal_entry_by_question_and_time(tmp_path, monkeypatch):
+    import json
+
+    from oni import stage_history
+
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    monkeypatch.setenv("STAGE_RUNS_DIR", str(runs))
+    rows = [{"t": "2026-12-14T08:00:05.000Z", "question": "How do I crop?", "steps": [{"say": "Click Crop", "shapes": 1}]},
+            {"t": "2026-12-14T08:00:07.000Z", "question": "Something else", "steps": []},
+            {"t": "2026-12-14T09:30:00.000Z", "question": "How do I crop?", "steps": [{"say": "later"}]}]
+    (runs / stage_history.JOURNAL_FILE).write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    call = {"kind": "tool", "name": "onstage", "input": {"question": " How do I crop? "}, "started_at": "2026-12-14T08:00:00+00:00"}
+    other = {"kind": "tool", "name": "backstage", "input": {}, "started_at": "2026-12-14T08:00:00+00:00"}
+    lonely = {"kind": "tool", "name": "onstage", "input": {"question": "Never asked"}, "started_at": "2026-12-14T08:00:00+00:00"}
+    stage_history.attach_onstage([{"events": [call, other, lonely]}])
+    assert call["onstage_entry"]["steps"][0]["say"] == "Click Crop"  # same question, nearest in time (not the 09:30 one)
+    assert "onstage_entry" not in other and "onstage_entry" not in lonely

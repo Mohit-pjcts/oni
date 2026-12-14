@@ -58,6 +58,7 @@ export interface TraceToolEvent {
   ended_at?: string | null;
   duration_ms?: number | null;
   stage_run_id?: string | null;
+  onstage_entry?: OnstageEntry | null;  // the journal entry an `onstage` call produced
   surfaces?: A2UISurface[];
   extras?: Record<string, unknown>;
   children?: TraceChild[] | null;
@@ -595,16 +596,7 @@ export async function fetchHistoryTrace(threadId?: string, opts: { limit?: numbe
   if (opts.before !== undefined) params.set("before", String(opts.before));
   return request<HistoryTrace>(`/history/trace?${params}`);
 }
-export async function fetchStageRuns(opts: { limit?: number; before?: string } = {}): Promise<StageRunsPage> {
-  const params = new URLSearchParams();
-  if (opts.limit !== undefined) params.set("limit", String(opts.limit));
-  if (opts.before) params.set("before", opts.before);
-  return request<StageRunsPage>(`/stage/runs${params.size ? `?${params}` : ""}`);
-}
 export const fetchStageRun = (runId: string) => request<StageRunDetail>(`/stage/runs/${encodeURIComponent(runId)}`);
-export async function fetchOnstageJournal(limit = 50): Promise<OnstageEntry[]> {
-  return (await request<{ entries: OnstageEntry[] }>(`/stage/onstage?limit=${limit}`)).entries;
-}
 
 // ---- Cost ---------------------------------------------------------------------------------
 export async function fetchCost(): Promise<CostStats> { return request<CostStats>("/cost"); }

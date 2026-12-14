@@ -37,6 +37,7 @@ import os
 import re
 from collections import deque
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -235,6 +236,33 @@ def list_onstage(limit: int) -> dict[str, Any]:
     newest: deque[dict[str, Any]] = deque(maxlen=limit)
     newest.extend(_read_lines(runs_dir() / JOURNAL_FILE))
     return {"entries": list(reversed(newest))}
+
+
+def _when(value: Any) -> float | None:
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except ValueError:
+        return None
+
+
+def attach_onstage(turns: list[dict[str, Any]], window: float = 180.0) -> None:
+    """Give each `onstage` tool event in a conversation trace the journal entry it produced (``onstage_entry``).
+
+    Stage keeps its own journal with no link back to Oni, so the match is by question text and time: the entry
+    with the same question written closest to the call's start, within ``window`` seconds. No match, no entry."""
+    calls = [e for t in turns for e in t["events"] if e.get("kind") == "tool" and e.get("name") == "onstage"]
+    if not calls:
+        return
+    journal = [(_when(j.get("t")), j) for j in list_onstage(500)["entries"]]
+    for call in calls:
+        question = str((call.get("input") or {}).get("question", "")).strip()
+        start = _when(call.get("started_at"))
+        if start is None:
+            continue
+        best = min(((abs(w - start), j) for w, j in journal if w is not None and str(j.get("question", "")).strip() == question
+                    and abs(w - start) <= window), key=lambda pair: pair[0], default=None)
+        if best:
+            call["onstage_entry"] = best[1]
 
 
 router = APIRouter(prefix="/stage", dependencies=[Depends(require_local_client)])

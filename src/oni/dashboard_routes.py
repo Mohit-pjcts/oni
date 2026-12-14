@@ -23,7 +23,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-from oni import calendar_store, diary_store
+from oni import calendar_store, diary_store, stage_history
 from oni.config import Settings
 from oni.local_only import require_local_client
 from oni.tools.elevenlabs_tools import ElevenLabs, ElevenLabsError
@@ -99,7 +99,9 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tra
     # ---- Conversation: one thread's full trace ------------------------------------------------
     @router.get("/history/trace")
     async def thread_trace(thread_id: str, limit: int = Query(30, ge=1, le=200), before: int | None = Query(None, ge=0)):
-        return trace.thread_trace(thread_id, limit, before)
+        page = trace.thread_trace(thread_id, limit, before)
+        stage_history.attach_onstage(page["turns"])  # an Onstage call shows its journal entry in the conversation
+        return page
 
     # ---- Journal: one Note per day under Diary/ in the Vault ---------------------------------
     def entry(e: diary_store.DiaryEntry) -> dict[str, Any]:
