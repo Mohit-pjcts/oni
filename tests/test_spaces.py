@@ -128,3 +128,13 @@ def test_search_conversations_ranks_by_terms_and_filters_space(tmp_path: Path) -
     assert "Japan Trip" not in search(store, "cheat", space="MATH2014")
     assert search(store, "the of").startswith("Give some words")
     assert search(store, "zebra").startswith("No earlier messages")
+
+
+def test_stream_jump_to_date_reads_forward(tmp_path: Path) -> None:
+    store = ThreadStore(tmp_path / "t.sqlite")
+    s = store.session_for("Oni")
+    for i in range(5):
+        store.append(s.id, "user", f"m{i}")
+    store._conn.execute("UPDATE messages SET created_at = id * 100")
+    assert [m["content"] for m in store.stream(since=250, limit=2)] == ["m2", "m3"]
+    assert [m["content"] for m in store.stream(limit=2)] == ["m3", "m4"]

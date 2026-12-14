@@ -143,6 +143,12 @@ class TraceStore:
         return {"thread_id": thread_id, "total_turns": len(order),
                 "turns": [self._conversation_turn(i, order[i]) for i in range(start, stop)]}
 
+    def conversation_turn(self, turn_id: str) -> dict | None:
+        """One turn in the Conversation shape (assistant text, tool calls with results, approvals, taint)."""
+        if not self._db.execute("SELECT 1 FROM trace_events WHERE turn_id=? LIMIT 1", (turn_id,)).fetchone():
+            return None
+        return self._conversation_turn(0, turn_id)
+
     def _conversation_turn(self, index: int, turn_id: str) -> dict:
         ev = self._events(turn_id)
         results = {e["data"].get("id"): e for e in ev if e["type"] == "tool_result"}

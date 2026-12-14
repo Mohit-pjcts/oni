@@ -851,3 +851,17 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
 - Live through the real backend: alias route, file saved in `MATH2014/Oni/`, sticky resume, Space switch by
   alias, re-file to none (learned example), two back-to-back queued turns. Test file removed afterwards.
 - Tests: 293 passed.
+
+## 41. Spaces S4 — the Stream dashboard (2026-12-14)
+
+The dashboard opens onto the split view. Panel C stays mounted across navigation. Space tabs scope graph activity,
+the transcript and the composer. Users can search, jump to a local date, page in either direction, inspect traces,
+handle approvals, re-file messages and forget learned examples. Stream snapshots include pending approvals and
+running turn IDs so reconnecting clients can rebuild the view. A queued item moved while waiting for a global slot
+must be read from its current queue when the slot opens.
+
+Chrome mounted all three panes on 8765. Against a separate running backend with a temporary Vault, the subscription
+engine and a simulated Stage service, Chrome showed an automatic tab, chip, tool line and Stage detail, re-filed
+a completed exchange, searched it and jumped to a date. The first Trusted Sources edit went through without a gate.
+Added a policy check and repeated the edit. Declining the inline gate left the test note intact. No real Stage
+operation or ElevenLabs call was exercised. Backend 296 passed, Vitest 18 passed, TypeScript and served build passed.

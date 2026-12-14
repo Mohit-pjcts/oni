@@ -1,4 +1,4 @@
-import { BookOpen, CalendarClock, CalendarDays, DollarSign, History, Image, Kanban, MessageSquare, PanelLeft, SquarePen, Zap, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarClock, CalendarDays, DollarSign, History, Image, Kanban, MessageSquare, Zap, type LucideIcon } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
@@ -29,15 +29,9 @@ function RailButton({ label, icon: Icon, active = false, onClick, testId }: { la
   );
 }
 
-/** v1's left icon rail, with this app's destinations plus the thread list, a new chat and the theme toggle. */
-export function NavRail({ activeTab, onChange, onThreads, onNew, glass = false }: {
-  activeTab: Tab; onChange: (t: Tab) => void; onThreads: () => void; onNew: () => void; glass?: boolean;
-}) {
+export function NavRail({ activeTab, onChange }: { activeTab: Tab; onChange: (t: Tab) => void }) {
   return (
-    <nav aria-label="Views" className={cn("relative z-20 flex h-screen w-[52px] shrink-0 flex-col items-center gap-1 border-r py-3", glass ? "border-graphite/20 bg-card/60 backdrop-blur-md" : "border-graphite/30 bg-void")}>
-      <RailButton label="Threads" icon={PanelLeft} onClick={onThreads} testId="nav-rail-threads" />
-      <RailButton label="New chat" icon={SquarePen} onClick={onNew} testId="nav-rail-new" />
-      <div className="my-1 h-px w-6 bg-graphite/30" />
+    <nav aria-label="Views" className="relative z-20 flex h-screen w-[52px] shrink-0 flex-col items-center gap-1 border-r border-graphite/30 bg-void py-3">
       {NAV_ITEMS.map((i) => <RailButton key={i.value} label={i.label} icon={i.icon} active={activeTab === i.value} onClick={() => onChange(i.value)} testId={`nav-rail-${i.value}`} />)}
       <div className="mt-auto"><ThemeToggle /></div>
     </nav>

@@ -15,6 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from oni import stage_history
+from oni.approvals import ApprovalBroker
+from oni.config import get_settings
+from oni.dashboard_routes import attachment_note
 from oni.local_only import require_local_client
 from oni.router import SpaceRouter
 from oni.spaces import NO_SPACE, SpaceRegistry, add_trusted
@@ -29,6 +33,7 @@ class Send(BaseModel):
     text: str
     space: str | None = None  # pinned: typed in a Space tab or the chip was set
     channel: str = "dashboard"
+    attachments: list[str] = []  # paths returned by POST /uploads
 
 
 class Correct(BaseModel):
@@ -56,7 +61,8 @@ class Decline(BaseModel):
 
 
 def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceRegistry, threads: ThreadStore,
-                        engine: Any, trace: TraceStore | None, vault_dir, vault_log=None) -> APIRouter:
+                        engine: Any, trace: TraceStore | None, vault_dir, vault_log=None,
+                        approvals: ApprovalBroker | None = None) -> APIRouter:
     api = APIRouter(dependencies=[Depends(require_local_client)])
 
     def space_or_404(sid: str):
@@ -161,7 +167,8 @@ def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceR
         if body.channel not in CHANNELS:
             raise HTTPException(422, f"channel must be one of {CHANNELS}")
         try:
-            return await stream.submit(body.text, channel=body.channel, pinned=body.space or None)
+            prompt = body.text + attachment_note(get_settings(), body.attachments) if body.attachments else None
+            return await stream.submit(body.text, channel=body.channel, pinned=body.space or None, prompt=prompt)
         except KeyError:
             raise HTTPException(404, "unknown space") from None
         except ValueError as exc:
@@ -169,18 +176,34 @@ def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceR
 
     @api.get("/stream")
     async def page(before: int | None = None, limit: int = Query(50, ge=1, le=200), space: str | None = None,
-                   q: str | None = None, since: float | None = None):
-        rows = threads.stream(before=before, limit=limit, space=space, query=q or None, since=since)
-        return {"messages": rows, "queued": stream.queued()}
+                   q: str | None = None, since: float | None = None, after: int | None = None):
+        rows = threads.stream(before=before, limit=limit, space=space, query=q or None, since=since, after=after)
+        return {"messages": rows, "queued": stream.queued(), "running": stream.running(), "approvals": pending()}
+
+    def pending() -> list[dict[str, Any]]:
+        """Every pending approval. A Space turn's carries its message (the card shows inline under it after a reload);
+        anything else (a background job) has ``space`` None and ``job`` set to what asked."""
+        out = []
+        for a in approvals.pending() if approvals else []:
+            thread = threads.get(a.thread_id)
+            base = {"id": a.id, "tool": a.tool, "input": a.input, "reason": a.reason, "taint_only": a.taint_only}
+            if thread is not None and thread.kind == "space":
+                sid = thread.project_id or NO_SPACE
+                running = stream.running().get(sid)
+                out.append({**base, "space": sid, "message_id": running["message_id"] if running else None, "job": None})
+            else:
+                out.append({**base, "space": None, "message_id": None, "job": thread.title if thread else a.thread_id})
+        return out
 
     @api.get("/stream/turn/{turn_id}")
     async def turn_detail(turn_id: str):
         """Every tool call, thinking block and approval of one turn (scroll-back in panel C)."""
         if trace is None:
             raise HTTPException(404, "no trace store")
-        detail = trace.turn(turn_id)
+        detail = trace.conversation_turn(turn_id)
         if detail is None:
             raise HTTPException(404, "unknown turn")
+        stage_history.attach_onstage([detail])  # an Onstage call expands to the journal entry it produced
         return detail
 
     @api.patch("/stream/{message_id}")
@@ -204,14 +227,15 @@ def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceR
 
         async def gen():
             try:
-                yield {"event": "hello", "data": json.dumps({"queued": stream.queued()})}
+                yield {"event": "hello", "data": json.dumps({"data": {"type": "hello"}, "ts": time.time()})}
                 while True:
                     try:
                         event = await asyncio.wait_for(q.get(), timeout=15)
                     except TimeoutError:
                         yield {"event": "ping", "data": "{}"}
                         continue
-                    yield {"event": event["type"], "data": json.dumps(event, default=str)}
+                    # The whole event rides in "data" (the dashboard's SSE parser keeps only data and ts).
+                    yield {"event": event["type"], "data": json.dumps({"data": event, "ts": event["ts"]}, default=str)}
             finally:
                 stream.unwatch(q)
 

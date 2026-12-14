@@ -143,6 +143,8 @@ class SpaceStream:
                 # A background job (brief, automation, memory pass) only surfaces when it needs Mohit.
                 if event.type == "approval_request":
                     self.publish("job_approval", None, {**event.data, "job": thread.title, "thread_id": thread_id})
+                elif event.type == "approval_resolved":
+                    self.publish("job_resolved", None, {"id": event.data["id"]})
                 return
             space = thread.project_id or NO_SPACE
             self._session_space[thread_id] = space
@@ -203,6 +205,14 @@ class SpaceStream:
     def queued(self) -> dict[str, list[dict[str, Any]]]:
         return {space: [{"message_id": i.message_id, "text": i.text[:200], "running": self._running.get(space) is i}
                         for i in q] for space, q in self._queues.items() if q}
+
+    def running(self) -> dict[str, dict[str, Any]]:
+        """Space -> the running message (id, turn id once started)."""
+        out = {}
+        for space, item in self._running.items():
+            msg = self.threads.message(item.message_id)
+            out[space] = {"message_id": item.message_id, "turn_id": msg.turn_id if msg else None}
+        return out
 
     def busy_spaces(self) -> list[str]:
         return [s for s, q in self._queues.items() if q]
@@ -315,8 +325,10 @@ class SpaceStream:
     async def _work(self, space: str) -> None:
         queue = self._queues[space]
         while queue:
-            item = queue[0]
             async with self._sem:
+                if not queue:  # cancelled or moved while waiting for a global slot
+                    break
+                item = queue[0]
                 self._running[space] = item
                 try:
                     await self._run(item)

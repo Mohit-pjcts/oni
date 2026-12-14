@@ -457,6 +457,13 @@ def create_app(
     async def live():
         """Every thread's activity as small display-only events, for the Vault and agent graphs."""
         q = turns.watch()
+        space_of: dict[str, str | None] = {}
+
+        def space_for(thread_id: str) -> str | None:
+            if thread_id not in space_of:
+                t = threads.get(thread_id)
+                space_of[thread_id] = (t.project_id or "none") if t is not None and t.kind == "space" else None
+            return space_of[thread_id]
 
         async def gen():
             try:
@@ -464,7 +471,8 @@ def create_app(
                     thread_id, event = await q.get()
                     view = live_view(event.type, event.data)
                     if view is not None:
-                        yield {"event": event.type, "data": json.dumps({"type": event.type, "data": {**view, "thread_id": thread_id}, "ts": event.ts})}
+                        data = {**view, "thread_id": thread_id, "space": space_for(thread_id)}
+                        yield {"event": event.type, "data": json.dumps({"type": event.type, "data": data, "ts": event.ts})}
             finally:
                 turns.unwatch(q)
 
@@ -555,7 +563,7 @@ def create_app(
 
     app.include_router(build_router(settings, trace, usage))
     app.include_router(build_stream_router(stream, space_router, spaces, threads, engine, trace,
-                                           settings.vault_dir, vault.log_change))
+                                           settings.vault_dir, vault.log_change, approvals))
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen

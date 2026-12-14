@@ -120,3 +120,14 @@ async def test_events_stream_carries_turn_events(app_and_threads) -> None:
                 break
         assert seen[0] == "message" and "running" in seen and "turn.result" in seen
         assert json.dumps(seen)
+
+
+async def test_attachments_reach_the_engine_but_not_the_stream(app_and_threads) -> None:
+    app, _ = app_and_threads
+    async with app.router.lifespan_context(app), client(app) as c:
+        up = (await c.post("/uploads", files={"file": ("notes.txt", b"hello", "text/plain")})).json()
+        await c.post("/stream", json={"text": "calculus: read this", "attachments": [up["path"], "/etc/passwd"]})
+        await wait_idle(c)
+        engine = app.state.turns.engine
+        assert up["path"] in engine.requests[-1].prompt and "/etc/passwd" not in engine.requests[-1].prompt
+        assert (await c.get("/stream")).json()["messages"][0]["content"] == "calculus: read this"

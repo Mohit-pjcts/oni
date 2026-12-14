@@ -22,7 +22,7 @@ const linkLength = (a: AgentGraphData["nodes"][number], b: AgentGraphData["nodes
 const versionOf = (g: AgentGraphData) => `v3:${g.nodes.length}:${g.nodes.reduce((h, n) => (h * 31 + n.id.length + n.id.charCodeAt(n.id.length - 1)) | 0, 7)}`;
 
 /** Pane B: Oni, its subagents and every tool grouped by toolbox, with the active agent and tool lit in real time. */
-export function AgentPane({ api, bus }: { api: OniApi; bus: LiveBus }) {
+export function AgentPane({ api, bus, scope }: { api: OniApi; bus: Pick<LiveBus, "subscribe">; scope?: string | null }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<GraphView | null>(null);
   const [working, setWorking] = useState<string[]>([]);
@@ -101,7 +101,7 @@ export function AgentPane({ api, bus }: { api: OniApi; bus: LiveBus }) {
     <div className="relative h-full w-full overflow-hidden" data-testid="agent-pane">
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute left-3 top-2.5 font-mono text-[0.68rem] tracking-wide text-paper/70">
-        AGENTS{count !== null ? ` · ${count} tools` : ""}
+        AGENTS{count !== null ? ` · ${count} tools` : ""}{scope && ` · ${scope}`}
       </div>
       {working.length > 0 && (
         <div className="pointer-events-none absolute right-3 top-2.5 max-w-[60%] truncate font-mono text-[0.68rem] text-accent-signal" aria-live="polite">

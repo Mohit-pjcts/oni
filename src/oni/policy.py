@@ -223,7 +223,7 @@ def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: An
                 return f"{bare} read {url or 'a web page'}, which is not a trusted site"
             if bare.startswith(CONTACT_TOOLS):
                 who = str(tool_input.get("contact") or tool_input.get("chat") or tool_input.get("name") or "")
-                if trusted.contacts_trusted and who and not _PHONE_OR_EMAIL.search(who.strip()):
+                if who and (trusted.sender_trusted(who) or (trusted.contacts_trusted and not _PHONE_OR_EMAIL.search(who.strip()))):
                     return None  # a name only resolves through Contacts, so this is a saved contact
                 return f"{bare} read messages from {who or 'an unknown sender'}"
             if bare.startswith(EMAIL_TOOLS):
@@ -264,6 +264,15 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
 
     if state.allowlist is not None and not (is_oni and bare in state.allowlist):
         return Decision("deny", f"{bare} is not available to this background job")
+
+    from oni.spaces import TRUSTED_NOTE
+
+    if tool_name in WRITE_BUILTINS or bare in {"update_vault_note", "delete_vault_note", "write_vault_note", "vault_writeback"}:
+        target = next((str(tool_input[k]) for k in ("file_path", "notebook_path", "note", "title", "path") if tool_input.get(k)), "")
+        if Path(target).stem.casefold() == Path(TRUSTED_NOTE).stem.casefold():
+            return Decision("ask", "Changing Trusted Sources needs your approval")
+    if tool_name == "Bash" and "trusted sources" in str(tool_input.get("command", "")).replace("\\", "").casefold():
+        return Decision("ask", "This command references Trusted Sources")
 
     if is_oni and bare in SEND_ARGS:
         missing = [a for a in SEND_ARGS[bare] if not tool_input.get(a)]

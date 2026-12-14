@@ -235,8 +235,9 @@ class ThreadStore:
     # ---- the Stream: every Space session's messages as one timeline ------------------------
 
     def stream(self, before: int | None = None, limit: int = 50, space: str | None = None,
-               query: str | None = None, since: float | None = None) -> list[dict[str, Any]]:
-        """Newest-last page of the Stream. ``before`` pages back; ``space`` filters to one Space."""
+               query: str | None = None, since: float | None = None, after: int | None = None) -> list[dict[str, Any]]:
+        """A page of the Stream, oldest first. ``before`` pages back from a message; ``since`` (jump to a date) reads
+        forward from a time instead; ``space`` filters to one Space; ``query`` is a plain substring search."""
         sql = ("SELECT m.*, t.project_id AS space FROM messages m JOIN threads t ON t.id = m.thread_id"
                " WHERE t.kind='space' AND m.role IN ('user','assistant')")
         args: list[Any] = []
@@ -246,16 +247,20 @@ class ThreadStore:
         if space is not None:
             sql += " AND t.project_id = ?"
             args.append(space)
+        if after is not None:
+            sql += " AND m.id > ?"
+            args.append(after)
         if since is not None:
             sql += " AND m.created_at >= ?"
             args.append(since)
         if query:
             sql += " AND m.content LIKE ? ESCAPE '\\'"
             args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-        sql += " ORDER BY m.id DESC LIMIT ?"
+        forward = (since is not None or after is not None) and before is None
+        sql += " ORDER BY m.id " + ("ASC" if forward else "DESC") + " LIMIT ?"
         args.append(limit)
         rows = [dict(r) for r in self._conn.execute(sql, args).fetchall()]
-        return list(reversed(rows))
+        return rows if forward else list(reversed(rows))
 
     def message(self, message_id: int) -> Message | None:
         row = self._conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()

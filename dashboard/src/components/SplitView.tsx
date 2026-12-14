@@ -1,3 +1,4 @@
+import { Maximize2, Minimize2 } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 const KEY = "oni-split";
@@ -57,7 +58,13 @@ export function SplitView({ a, b, c }: { a: ReactNode; b: ReactNode; c: ReactNod
         <div ref={right} style={rightHidden ? { display: "none" } : undefined} className="flex min-w-0 flex-1 flex-col">
           <section style={{ height: max === "b" ? "100%" : `${frac.row * 100}%`, ...hide("b") }} className="glass-panel min-h-0 animate-in fade-in slide-in-from-top-2 duration-500" aria-label="Agent graph">{b}</section>
           {!max && <div role="separator" aria-orientation="horizontal" aria-label="Resize panes" className={`split-divider h-4 cursor-row-resize ${dragging === "row" ? "on" : ""}`} onPointerDown={drag("row")} />}
-          <section style={hide("c")} className="glass-panel min-h-0 flex-1 animate-in fade-in slide-in-from-bottom-2 duration-500" aria-label="Chat">{c}</section>
+          <section style={hide("c")} className="glass-panel min-h-0 flex-1 animate-in fade-in slide-in-from-bottom-2 duration-500" aria-label="Chat">
+            <button type="button" aria-label={max === "c" ? "Restore Stream" : "Maximize Stream"}
+                    className="absolute right-1 top-1 z-20 rounded p-1 text-paper/70 hover:text-paper" onClick={() => ctl.toggle("c")}>
+              {max === "c" ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            </button>
+            {c}
+          </section>
         </div>
       </div>
     </Ctl.Provider>

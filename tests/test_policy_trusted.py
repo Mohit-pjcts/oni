@@ -45,3 +45,14 @@ def test_space_output_folder_counts_like_scratch(tmp_path: Path, monkeypatch) ->
     assert decide("Write", {"file_path": str(out / ".." / "escape.md")}, tainted).kind == "ask"
     send = decide("mcp__oni__send_imessage", {"recipient": "a", "message": "b"}, tainted)
     assert send.kind == "ask" and not send.taint_only  # sends always ask, Untaint never releases them
+
+
+def test_trusted_note_edit_always_asks():
+    from oni.policy import TurnState, decide
+
+    for tainted in (False, True):
+        state = TurnState("test", tainted=tainted)
+        for tool, args in [("Edit", {"file_path": "/vault/Oni — Trusted Sources.md"}),
+                           ("mcp__oni__update_vault_note", {"note": "Oni — Trusted Sources"})]:
+            decision = decide(tool, args, state)
+            assert decision.kind == "ask" and not decision.taint_only

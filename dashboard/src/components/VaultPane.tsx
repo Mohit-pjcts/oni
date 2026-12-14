@@ -12,7 +12,7 @@ const radiusOf = (degree: number) => Math.min(14, 2.2 + Math.sqrt(degree) * 0.9)
 const obsidianUrl = (root: string, id: string) => `obsidian://open?path=${encodeURIComponent(`${root}/${id}`)}`;
 
 /** Pane A: the whole Vault as a graph, with the notes Oni searches and reads lighting up as it works. */
-export function VaultPane({ api, bus }: { api: OniApi; bus: LiveBus }) {
+export function VaultPane({ api, bus, scope }: { api: OniApi; bus: Pick<LiveBus, "subscribe">; scope?: string | null }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<GraphView | null>(null);
   const follow = useRef(true);
@@ -99,7 +99,7 @@ export function VaultPane({ api, bus }: { api: OniApi; bus: LiveBus }) {
     <div className="relative h-full w-full overflow-hidden" data-testid="vault-pane">
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute left-3 top-2.5 font-mono text-[0.68rem] tracking-wide text-paper/70">
-        VAULT{info ? ` · ${info.notes} notes · ${info.links.toLocaleString()} links` : ""}
+        VAULT{info ? ` · ${info.notes} notes · ${info.links.toLocaleString()} links` : ""}{scope && ` · ${scope}`}
       </div>
       {error && <div className="absolute inset-x-4 top-9 rounded-md border border-alarm/40 bg-alarm/10 px-3 py-2 text-xs text-alarm">{error === "GET /vault/graph -> 403" ? "The Vault graph is only available on this Mac." : error}</div>}
       <div className="absolute bottom-3 right-3 flex gap-2">
