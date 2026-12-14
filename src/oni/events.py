@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 EventType = Literal[
+    "submitted",  # Stream receipt, including message_id and routed Space
     "turn_started",  # {thread_id, engine}
     "text",  # {text}                  assistant text block (final text of a step)
     "thinking",  # {text}

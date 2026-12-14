@@ -61,6 +61,17 @@ class OniClient:
             async for event in parse_sse(r.aiter_lines()):
                 yield event
 
+    async def stream_turn(self, prompt: str, model: str | None = None, space: str | None = None) -> AsyncIterator[Event]:
+        async with self._http.stream("POST", "/stream/cli", params={"space": space} if space else {},
+                                     json={"prompt": prompt, "model": model}) as response:
+            response.raise_for_status()
+            async for event in parse_sse(response.aiter_lines()):
+                yield event
+
+    async def stop_message(self, message_id: int) -> None:
+        response = await self._http.post(f"/stream/{message_id}/stop")
+        response.raise_for_status()
+
     async def answer(self, approval_id: str, approved: bool) -> None:
         r = await self._http.post(f"/approvals/{approval_id}", json={"approved": approved})
         r.raise_for_status()

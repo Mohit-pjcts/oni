@@ -35,13 +35,13 @@ def client(app, base="http://127.0.0.1"):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base)
 
 
-async def test_session_returns_signed_url_and_one_reused_voice_thread(app):
+async def test_session_returns_signed_url_without_creating_a_thread(app):
     async with client(app) as c:
         a = (await c.get("/voice/session")).json()
         b = (await c.get("/voice/session")).json()
         assert a["signed_url"].startswith("wss://") and a["credits_left"] == 51434 - 6201 and a["agent_id"] == "agent_x"
-        assert a["thread_id"] == b["thread_id"]  # the same "Voice" thread every time
-        assert [t["title"] for t in (await c.get("/threads")).json()].count("Voice") == 1
+        assert "thread_id" not in a and "thread_id" not in b
+        assert (await c.get("/threads")).json() == []
 
 
 async def test_session_refuses_on_low_credits_missing_agent_and_off_loopback(app, monkeypatch):
@@ -67,12 +67,12 @@ async def test_credits_endpoint_flags_low_balance_and_is_loopback_only(app):
         assert (await c.get("/voice/credits")).status_code == 403
 
 
-async def test_ask_oni_runs_a_normal_turn_in_the_voice_thread(app):
+async def test_ask_oni_records_clean_talk_text(app):
     async with client(app) as c:
         r = (await c.post("/voice/ask", json={"request": "what is on today"})).json()
         assert r["text"].startswith("echo: what is on today") and "read aloud" in r["text"]
-        [turn] = (await c.get("/history/turns")).json()  # visible in History under the Voice thread
-        assert turn["thread_title"] == "Voice" and turn["prompt"].startswith("what is on today")
+        [message] = (await c.get("/stream")).json()["messages"]
+        assert message["content"] == "what is on today" and message["channel"] == "talk"
 
 
 class Slow(FakeEngine):

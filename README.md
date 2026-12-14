@@ -22,10 +22,15 @@ oni-tools MCP server (127.0.0.1, streamable HTTP) ◄── mounted by the engin
    vault · board · gmail/calendar · mac · stage · phone · codex · elevenlabs · runpod · media · notify_me
 ```
 
-The dashboard opens on a wallpaper start screen; the first message switches to a three-pane live view: a graph of
-the whole Obsidian Vault (the notes Oni searches and reads light up), a graph of Oni, its subagent and every tool (the
-tool being called pulses), and the conversation as glass bubbles. Both graphs are fed by a display-only `GET /live`
-event stream (loopback-only, no tool inputs or outputs). The chat, History and the other tabs are Oni v1's own components, talking to Oni v2 through a thin client (`dashboard/src/lib/api.ts`). Not ported: v1's Claude Code tab (Oni v2 has no such delegate), Workflows (nothing produces them) and generated UI.
+The dashboard opens directly onto the Vault graph, agent graph and **Stream**. The Stream combines dashboard
+messages, Talk requests, `oni chat` and phone turns. Search or jump to a date to find an older exchange.
+Expand a tool line to inspect its recorded input and output. Approvals appear beside the turn that requested them.
+
+In **All**, Oni infers a Space from recent activity, Vault aliases and learned examples. Select a Space tab to pin
+the destination and scope activity on both graphs. Change the chip to move a queued message or re-file a finished
+exchange. A running turn must be stopped first. Open **+** and the book icon to inspect or forget learned examples.
+Each Space has its own queue, Working Log and output folder. The Media view can filter across those folders.
+The Stream and its controls are available on the Mac over loopback. Shortcuts use the phone endpoint.
 
 Why a standalone tool server: the same tools serve the dashboard, the plain-terminal
 `oni` launcher and, later, a Codex engine for failover when Claude limits are hit.
@@ -38,10 +43,10 @@ cp .env.example .env          # fill in keys; leave ANTHROPIC_API_KEY empty
 claude auth status            # must show authMethod claude.ai
 oni-tools                     # tool server on 127.0.0.1
 oni-server                    # backend API
-oni chat                      # terminal client
+oni chat                      # route automatically, or use oni chat --space MATH2014
 oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
 cd dashboard && npm install && npm run dev    # web dashboard on :5173
-cd dashboard && npm run build:served          # the backend then serves it at :8765 (phone PWA over Tailscale)
+cd dashboard && npm run build:served          # the backend then serves it at :8765 on the Mac
 ```
 
 ## What works (and how it was checked)
@@ -60,9 +65,8 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Stage client (Backstage, Onstage, iPhone, forms) | live against the real Stage: status, look, one Calculator run; iPhone/forms/screenshots mocked |
 | Phone channel (`/phone/turn`, Shortcut actions, health sync) | live with real Claude on a throwaway stack |
 | Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
+| Stream and Space tabs | Chrome checked routing, a simulated Stage run, inline approval, re-filing, search, date navigation, pane maximization and Media filtering. Same-Space CLI, Talk and phone requests were exercised through a temporary backend. |
 | Terminal: `oni chat`, `oni launch` | both live-verified |
-| Live view: Vault graph (556 notes), agent/tool graph, glass chat, History Chat/Conversation tabs, thread drawer | verified in headless Chrome against the real backend with real turns: notes and tools light up from `/live`, approval card (stubbed approval), hover, pan. Idle cost measured at ~0 after load (zero frames drawn). Not verified: voice inside the split view, the light theme, drag/follow on a real display, how smooth it feels |
-| Dashboard: v1's chat, History (Conversation with Backstage/iPhone calls linked to Stage runs, Stage, Onstage), Journal, Cost, Board, Calendar, Automations, Brief & alerts, Media + Tauri shell | reducers/client live-verified, builds; headless-Chrome render checked for the empty state at desktop and phone width only (the other tabs and a populated chat have not been looked at); Tauri app compiles but was not launched |
 | ElevenLabs, RunPod tools | mocked-HTTP tests; key checks live (ElevenLabs, RunPod API, HF, Langfuse OK; RunPod S3 untested, no volume); RunPod pod calls fixed to the real API host but create/terminate not run live (billable) |
 | Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified: text-mode tool round trip with real Oni answers, browser session with a fake microphone, mid-call low-credit notice. NOT verified: a real human voice, the signed `Oni.app` launch (`scripts/bundle_macos_app.py`; needs your click on macOS prompts) |
 | Langfuse tracing | optional, off-path tested only; no keys here |

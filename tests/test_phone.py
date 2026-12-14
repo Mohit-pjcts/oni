@@ -76,14 +76,15 @@ def client(app):
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.2")
 
 
-async def test_phone_turn_returns_reply_and_actions_and_reuses_one_thread(tmp_path):
+async def test_phone_turn_returns_reply_and_actions_in_the_stream(tmp_path):
     engine = PhoneEngine(lambda r: [Event("phone_action", {"type": "open_app", "name": "Maps"}), Event("result", {"text": "Opening Maps.", "is_error": False})])
     app = create_app(engine=engine, schedule_jobs=False)
     async with client(app) as c:
         a = (await c.post("/phone/turn", json={"message": "open maps", "location": "Central"})).json()
         b = (await c.post("/phone/turn", json={"message": "again"})).json()
     assert a["content"] == "Opening Maps." and a["phone_actions"] == [{"type": "open_app", "name": "Maps"}] and a["type"] == "message"
-    assert a["thread_id"] == b["thread_id"]  # one standing "iPhone" thread
+    assert a["thread_id"] == b["thread_id"]
+    assert [(m["content"], m["channel"]) for m in app.state.threads.stream()] == [("open maps", "phone"), ("again", "phone")]
     req = engine.requests[0]
     assert req.prompt.startswith(PHONE_MARKER) and "open maps" in req.prompt and "Central" in req.prompt
 

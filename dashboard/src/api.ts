@@ -109,7 +109,7 @@ export class OniApi {
     this.json<AlertSettings>("/alerts", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
   checkAlerts = () => this.json<{ status: string; items?: number; lines?: number; error?: string }>("/alerts/check-now", { method: "POST" });
   clearAlerts = () => this.json<void>("/alerts/history", { method: "DELETE" });
-  voiceSession = () => this.json<{ signed_url: string; credits_left: number; thread_id: string }>("/voice/session");
+  voiceSession = () => this.json<{ signed_url: string; credits_left: number }>("/voice/session");
   voiceCredits = () => this.json<{ credits_left: number; floor: number; low: boolean }>("/voice/credits");
   voiceAsk = (request: string) =>
     this.json<{ text: string }>("/voice/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ request }) });
@@ -136,7 +136,12 @@ export class OniApi {
   agentsGraph = () => this.json<AgentGraphData>("/agents/graph");
   /** Every thread's activity as small display-only events (loopback-only). Never ends until aborted. */
   live = (signal?: AbortSignal) => this.stream("/live", { signal });
-  media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+  media = (kind?: string, space?: string) => {
+    const params = new URLSearchParams();
+    if (kind) params.set("kind", kind);
+    if (space) params.set("space", space);
+    return this.json<MediaItem[]>(`/media${params.size ? "?" + params : ""}`);
+  };
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */
   turn = (id: string, prompt: string, signal?: AbortSignal, attachments: string[] = []) =>

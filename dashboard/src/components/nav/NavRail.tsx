@@ -1,12 +1,11 @@
-import { BookOpen, CalendarClock, CalendarDays, DollarSign, History, Image, Kanban, MessageSquare, Zap, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarClock, CalendarDays, DollarSign, Image, Kanban, MessageSquare, Zap, type LucideIcon } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
-export type Tab = "chat" | "history" | "journal" | "cost" | "board" | "calendar" | "automations" | "background" | "media";
+export type Tab = "chat" | "journal" | "cost" | "board" | "calendar" | "automations" | "background" | "media";
 
 const NAV_ITEMS: { value: Tab; label: string; icon: LucideIcon }[] = [
   { value: "chat", label: "Chat", icon: MessageSquare },
-  { value: "history", label: "History", icon: History },
   { value: "journal", label: "Journal", icon: BookOpen },
   { value: "cost", label: "Cost", icon: DollarSign },
   { value: "board", label: "Board", icon: Kanban },

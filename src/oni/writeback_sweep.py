@@ -100,7 +100,7 @@ class WritebackSweep:
         busy = set(self.turns.active())
         out = []
         for t in self.threads.list(limit=200):
-            if t.kind != "chat" or t.id in busy or now - t.updated_at < QUIET_SECONDS:
+            if t.kind not in {"chat", "space"} or t.id in busy or now - t.updated_at < QUIET_SECONDS:
                 continue
             fresh = [m for m in self.threads.messages(t.id) if m.id > self._cursor(t.id)]
             if fresh:

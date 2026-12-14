@@ -52,33 +52,40 @@ reach the Vault at the next sync. Not a second Vault: it has no
 independent identity.
 _Avoid_: vault (on the phone), mirror, backup
 
-**Thread**:
-A single conversation with Oni — the checkpointed unit `thread_store.py`
-(Phase 15) registers and `/chat`/`/resume` operate on. Predates this file;
-named here for the first time because Project (below) now sits above it.
-Always lives on the Mac and is shared with the dashboard.
-_Avoid_: conversation; and **chat**, which now means something narrower (below)
+**Stream**
 
-**Project**:
-A named grouping of Threads in the dashboard's sidebar — `Oni → Project →
-Thread`, replacing the old flat thread list (dashboard redesign port,
-PLAN.md). Deliberately NOT named "Vault" despite the mockup's own code using
-that word for this same tree — that would collide with the Vault entry
-above.
-_Avoid_: vault, folder
+The single timeline of messages and replies from the dashboard, Talk, terminal chat and the Mac phone endpoint.
+Space tabs filter it. Background jobs surface pending approvals in All.
+
+**Space**
+
+A flat area of work defined by a Vault home note. Its aliases and description inform routing. Each Space owns
+a queue, a hidden session and an output folder under `Oni/`. General conversation uses the `none` destination.
+
+**Working Log**
+
+A Space note whose bounded Now section seeds the next session. The Log section records dated session summaries.
+Rollover, idle time and archive trigger updates, subject to the background usage limit.
+
+**Trusted Source**
+
+A source whose contents may enter a session without tainting it. The user maintains site and sender rules in
+`Oni — Trusted Sources.md`. Untaint clears session taint and releases actions held solely by it.
+
+**Thread**
+
+An internal transcript record for a Space session or background job. A Space can span many sessions over time.
 
 **Chat**:
 A conversation held with the on-device Oni inside the iPhone app (Phase 30).
 Stored only on the phone, uses only the five Vault tools, and cannot become a
-Thread or move to the Mac. The Oni tab's "This iPhone" side lists Chats; its
-"Mac" side lists Threads (Phase 31).
+Thread or move to the Mac. The Mac phone endpoint uses the Stream.
 _Avoid_: thread, conversation
 
 **Detached turn**:
 A turn started from the iPhone app that the Mac keeps running if the phone's
 connection drops (Phase 31). The stream is only an observer; the app finds the
-finished answer, or a gate waiting for it, when it reopens. Dashboard turns are
-not detached — closing their connection still cancels them.
+finished answer, or a gate waiting for it, when it reopens. Dashboard turns also continue after disconnect.
 _Avoid_: background job, queued turn
 
 ## Oni v2 additions

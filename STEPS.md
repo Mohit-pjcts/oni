@@ -865,3 +865,18 @@ engine and a simulated Stage service, Chrome showed an automatic tab, chip, tool
 a completed exchange, searched it and jumped to a date. The first Trusted Sources edit went through without a gate.
 Added a policy check and repeated the edit. Declining the inline gate left the test note intact. No real Stage
 operation or ElevenLabs call was exercised. Backend 296 passed, Vitest 18 passed, TypeScript and served build passed.
+
+## 42. Spaces S5 — channel and dashboard cutover (2026-12-14)
+
+Talk, terminal chat and the phone endpoint submit to the Stream. Each caller follows its own queued item's
+buffered run so concurrent clients cannot consume another message's reply. The spoken response hint and phone
+location stay in the engine prompt. The memory pass includes Space sessions. Removed the drawer, chat panel
+and History destination. Media filters by Space before applying the item limit.
+
+Backend 297 passed, Vitest 18 passed, TypeScript and served build passed. Three simultaneous requests through
+the CLI, Talk endpoint and phone endpoint on an isolated running backend produced three matching replies and
+channel labels in one Space. Chrome on 8765 checked maximize/restore, draft retention across navigation, the
+Media query and removal of History. No phone was connected and no voice provider session was opened.
+
+Runtime cleanup pending confirmation. The sweep backup matches the old threads and messages. The router has
+the named correction plus two extra pins from test messages 135 and 136. No runtime records deleted.

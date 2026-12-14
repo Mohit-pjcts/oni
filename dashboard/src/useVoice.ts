@@ -8,7 +8,7 @@ export type VoicePhase = "idle" | "connecting" | "live";
 export interface VoiceControls { phase: VoicePhase; speaking: boolean; credits: number | null; start: () => void; stop: () => void }
 
 /** Realtime voice: ElevenLabs' fast agent talks; real work goes to Oni through the `ask_oni` client tool (loopback). */
-export function useVoice(api: OniApi, onThread: (threadId: string) => void) {
+export function useVoice(api: OniApi) {
   const [phase, setPhase] = useState<VoicePhase>("idle");
   const [speaking, setSpeaking] = useState(false);
   const [lines, setLines] = useState<VoiceLine[]>([]);
@@ -45,7 +45,6 @@ export function useVoice(api: OniApi, onThread: (threadId: string) => void) {
     try {
       const s = await api.voiceSession();
       setCredits(s.credits_left);
-      onThread(s.thread_id);
       conv.current = await Conversation.startSession({
         signedUrl: s.signed_url,
         clientTools: {
@@ -63,7 +62,7 @@ export function useVoice(api: OniApi, onThread: (threadId: string) => void) {
     } catch (e) {
       setError((e as Error).message); setPhase("idle");
     }
-  }, [api, onThread]);
+  }, [api]);
 
   const stop = useCallback(async () => {
     await conv.current?.endSession(); conv.current = null; setPhase("idle"); setSpeaking(false);

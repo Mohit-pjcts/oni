@@ -90,3 +90,15 @@ def test_hook_ignores_subagent_reads_and_sends_always_ask():
     assert ok["hookSpecificOutput"]["permissionDecision"] == "allow"
     send = handle_pre({"session_id": "s2", "tool_name": "mcp__oni__send_email", "tool_input": {"to": ["a@b.c"], "subject": "s", "body": "b"}})
     assert send["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+async def test_cli_stream_follows_its_own_message():
+    app = create_app(engine=FakeEngine(), schedule_jobs=False)
+    client = OniClient("http://127.0.0.1", transport=httpx.ASGITransport(app=app))
+    try:
+        events = [event async for event in client.stream_turn("ping", space="none")]
+        assert [e.type for e in events] == ["submitted", "turn_started", "text", "result"]
+        [message] = app.state.threads.stream()
+        assert message["id"] == events[0].data["message_id"] and message["channel"] == "cli"
+    finally:
+        await client.close()

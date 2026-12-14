@@ -31,7 +31,7 @@ from oni.engine.base import TurnRequest
 from oni.events import Event
 from oni.spaces import NO_SPACE, Space, SpaceRegistry
 from oni.threads import Thread, ThreadStore
-from oni.turns import Busy, TurnManager
+from oni.turns import Busy, TurnManager, TurnRun
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
@@ -64,6 +64,7 @@ class Item:
     space: str
     prompt: str  # what the engine sees (may carry a voice hint); ``text`` is what the Stream shows
     model: str | None = None
+    started: asyncio.Future[TurnRun | None] | None = None
     queued_at: float = field(default_factory=time.time)
 
 
@@ -154,7 +155,8 @@ class SpaceStream:
     # ---- submitting ---------------------------------------------------------------------------
 
     async def submit(self, text: str, channel: str = "dashboard", pinned: str | None = None,
-                     prompt: str | None = None, model: str | None = None) -> dict[str, Any]:
+                     prompt: str | None = None, model: str | None = None,
+                     started: asyncio.Future[TurnRun | None] | None = None) -> dict[str, Any]:
         """Route, record and queue one message. Returns at once; the turn runs in the background."""
         text = text.strip()
         if not text:
@@ -169,7 +171,7 @@ class SpaceStream:
             space = found.id
         session = self.threads.session_for(space)
         mid = self.threads.append(session.id, "user", text, channel=channel)
-        item = Item(mid, text, channel, space, prompt or text, model)
+        item = Item(mid, text, channel, space, prompt or text, model, started)
         position = self._enqueue(item)
         self.publish("message", space, {"role": "user", "content": text, "channel": channel, "route": route.how,
                                         "score": route.score, "position": position}, mid)
@@ -179,6 +181,19 @@ class SpaceStream:
             self._spawn(self._suggest(text, mid))
         return {"message_id": mid, "space": space, "route": route.how, "score": route.score,
                 "position": position, "suggest": route.suggest}
+
+    async def submit_and_follow(self, text: str, channel: str, *, prompt: str | None = None,
+                                model: str | None = None, pinned: str | None = None):
+        """Follow this exact queued item, including when a chip correction changes its destination."""
+        started = asyncio.get_running_loop().create_future()
+        receipt = await self.submit(text, channel, prompt=prompt, model=model, pinned=pinned, started=started)
+        yield Event("submitted", receipt)
+        run = await asyncio.shield(started)
+        if run is None:
+            yield Event("error", {"kind": "cancelled", "message": "Message cancelled or unable to start"})
+            return
+        async for event in run.stream():
+            yield event
 
     def _spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -311,6 +326,8 @@ class SpaceStream:
             for item in list(q):
                 if item.message_id == message_id and self._running.get(space) is not item:
                     q.remove(item)
+                    if item.started and not item.started.done():
+                        item.started.set_result(None)
                     self.publish("cancelled", space, {}, message_id)
                     return True
         return False
@@ -337,6 +354,8 @@ class SpaceStream:
                     self.publish("turn.error", space, {"message": "the turn failed to start", "kind": "engine"},
                                  item.message_id)
                 finally:
+                    if item.started and not item.started.done():
+                        item.started.set_result(None)
                     self._running.pop(space, None)
                     with contextlib.suppress(ValueError):
                         queue.remove(item)
@@ -397,6 +416,8 @@ class SpaceStream:
                 break
             except Busy:  # only a Stream worker runs a Space session, so this is a brief overlap at most
                 await asyncio.sleep(0.5)
+        if item.started and not item.started.done():
+            item.started.set_result(run)
         self.threads.set_turn(item.message_id, request.turn_id)
         self.publish("running", item.space, {"session": session.id, "turn_id": request.turn_id}, item.message_id)
         async for _ in run.stream():

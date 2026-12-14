@@ -32,15 +32,14 @@ def render(event: Event, out=sys.stdout) -> None:
         print(f"{RED}error ({d.get('kind')}): {d.get('message')}{RESET}", file=out)
 
 
-async def chat(url: str, thread_id: str | None, model: str | None) -> int:
+async def chat(url: str, space: str | None, model: str | None) -> int:
     client = OniClient(url)
     try:
         await client.health()
     except httpx.HTTPError:
         print(f"Can't reach the Oni backend at {url}. Start it with `oni-server`.", file=sys.stderr)
         return 1
-    tid = thread_id or (await client.new_thread("terminal"))["id"]
-    print(f"{DIM}thread {tid} · /quit to exit · Ctrl-C stops a running turn{RESET}")
+    print(f"{DIM}Stream · /quit to exit · Ctrl-C stops a running turn{RESET}")
     loop = asyncio.get_running_loop()
     try:
         while True:
@@ -53,17 +52,22 @@ async def chat(url: str, thread_id: str | None, model: str | None) -> int:
             if not prompt:
                 continue
             try:
-                async for event in client.turn(tid, prompt, model):
+                message_id = None
+                async for event in client.stream_turn(prompt, model, space):
+                    if event.type == "submitted":
+                        message_id = event.data["message_id"]
+                        print(f"{DIM}→ {event.data['space']}{RESET}")
                     render(event)
                     if event.type == "approval_request":
                         d = event.data
                         print(f"{YELLOW}Approve {d['tool']}? {d['reason']}\n  {str(d['input'])[:200]}{RESET}")
                         ans = (await loop.run_in_executor(None, input, "approve? [y/N] ")).strip().lower()
                         await client.answer(d["id"], ans in {"y", "yes"})
-            except KeyboardInterrupt:
-                await client.stop(tid)
+            except (KeyboardInterrupt, asyncio.CancelledError):
+                if message_id is not None:
+                    await client.stop_message(message_id)
                 print(f"{DIM}stopped{RESET}")
-            except RuntimeError as exc:
+            except (RuntimeError, httpx.HTTPError) as exc:
                 print(f"{RED}{exc}{RESET}")
     finally:
         await client.close()
@@ -96,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--url", default=default_url, help=f"backend URL (default {default_url})")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("chat", help="chat with Oni in the terminal (via the backend)")
-    c.add_argument("--thread", help="continue an existing thread id")
+    c.add_argument("--space", help="pin messages to a Space")
     c.add_argument("--model", help="model alias, e.g. sonnet or haiku")
     sub.add_parser("threads", help="list threads")
     sub.add_parser("health", help="backend status and subscription usage")
@@ -119,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         child_env = {k: v for k, v in os.environ.items() if k not in blanked}
         os.execvpe(cmd[0], cmd, child_env)
     if args.cmd == "chat":
-        return asyncio.run(chat(args.url, args.thread, args.model))
+        return asyncio.run(chat(args.url, args.space, args.model))
     return asyncio.run(show(args.url, args.cmd))
 
 

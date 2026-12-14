@@ -291,15 +291,10 @@ def create_app(
         return {"settings": brief.settings(), "history": brief.history()}
 
     # ---- realtime voice (loopback-only: mints a signed URL, runs ask_oni) --------------------
-    def voice_thread() -> str:
-        """The one long-lived thread voice turns land in, so a spoken conversation is readable in Chat/History."""
-        found = next((t for t in threads.list() if t.title == "Voice"), None)
-        return (found or threads.create("Voice")).id
-
     @app.get("/voice/session", dependencies=local)
     async def voice_session():
         try:
-            return {**await start_session(app.state.voice_http), "thread_id": voice_thread()}
+            return await start_session(app.state.voice_http)
         except VoiceError as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -315,14 +310,13 @@ def create_app(
     @app.post("/voice/ask", dependencies=local)
     async def voice_ask(body: VoiceAsk):
         """The agent's ``ask_oni`` client tool: run the request as a normal Oni turn and hand back a short spoken answer."""
-        tid = voice_thread()
-        try:
-            run = turns.start(TurnRequest(tid, body.request.strip() + VOICE_HINT, os.environ.get("ONI_VOICE_MODEL") or None))
-        except Busy:
-            return {"text": "I'm still working on the last thing. Give me a moment and ask again."}
+        request = body.request.strip().removesuffix(VOICE_HINT).strip()
+        if not request:
+            raise HTTPException(422, "empty request")
 
         async def finish() -> str:
-            async for ev in run.stream(0):
+            async for ev in stream.submit_and_follow(request, "talk", prompt=request + VOICE_HINT,
+                                                     model=os.environ.get("ONI_VOICE_MODEL") or None):
                 if ev.type == "approval_request":
                     return "That needs your approval. Please look at the screen."
                 if ev.type == "result":
@@ -384,20 +378,17 @@ def create_app(
         """One non-streaming turn for an Action Button / Share Sheet Shortcut: returns the reply plus any
         ``phone_actions`` for the Shortcut to execute locally. Text-only gates cannot be answered from a
         Shortcut, so an approval request is declined and reported (v1 behaviour)."""
-        thread_id = body.thread_id or next((t.id for t in threads.list() if t.title == "iPhone" and t.kind == "chat"), None)
-        if thread_id is None:
-            thread_id = threads.create("iPhone").id
-        thread_or_404(thread_id)
+        if not body.message.strip():
+            raise HTTPException(422, "empty message")
+        thread_id = None
         message = PHONE_MARKER + "\n\n" + body.message
         if body.location:
             message += f"\n\n[Current location, from the phone: {body.location}]"
-        try:
-            run = turns.start(TurnRequest(thread_id, message))
-        except Busy:
-            raise HTTPException(409, "a turn is already running on this thread") from None
         reply, actions, held, error = "", [], [], None
-        async for ev in run.stream():
-            if ev.type == "phone_action":
+        async for ev in stream.submit_and_follow(body.message, "phone", prompt=message):
+            if ev.type == "submitted":
+                mid = ev.data["message_id"]
+            elif ev.type == "phone_action":
                 actions.append(ev.data)
             elif ev.type == "approval_request":
                 held.append(ev.data["tool"].removeprefix("mcp__oni__"))
@@ -406,6 +397,8 @@ def create_app(
                 reply = ev.data.get("text", "")
             elif ev.type == "error":
                 error = ev.data.get("message")
+        if stored := threads.message(mid):
+            thread_id = stored.thread_id
         if held and not reply:
             reply = f"I held back {', '.join(sorted(set(held)))}: it needs your approval, which only works on the Mac or in the Oni app."
         return {"type": "error" if error and not reply else "message", "content": reply or (error or ""),
@@ -415,6 +408,24 @@ def create_app(
     async def phone_health_sync(body: HealthSync):
         snap = phone.save("health", body.content)
         return {"kind": snap.kind, "synced_at": snap.synced_at}
+
+    @app.post("/stream/cli", dependencies=local)
+    async def cli_turn(body: NewTurn, space: str | None = None):
+        if not body.prompt.strip():
+            raise HTTPException(422, "empty message")
+        if space and space != "none" and not spaces.get(space):
+            raise HTTPException(404, "unknown Space")
+        return _sse(stream.submit_and_follow(body.prompt, "cli", model=body.model, pinned=space))
+
+    @app.post("/stream/{message_id}/stop", dependencies=local)
+    async def stop_message(message_id: int):
+        if stream.cancel_queued(message_id):
+            threads.delete_message(message_id)
+            return {"stopped": True}
+        for space, running in stream.running().items():
+            if running["message_id"] == message_id:
+                return {"stopped": await stream.stop(space)}
+        return {"stopped": False}
 
     # ---- threads --------------------------------------------------------------------
     @app.get("/threads")
@@ -533,8 +544,8 @@ def create_app(
 
     # ---- media (loopback-only: lists local file paths) ------------------------------
     @app.get("/media", dependencies=[Depends(require_local_client)])
-    async def list_media(kind: str | None = None, limit: int = Query(50, ge=1, le=200)):
-        return [{"path": str(i.path), "kind": i.kind, **i.meta} for i in media.list(kind, limit)]
+    async def list_media(kind: str | None = None, space: str | None = None, limit: int = Query(50, ge=1, le=200)):
+        return [{"path": str(i.path), "kind": i.kind, **i.meta} for i in media.list(kind, limit, space)]
 
     # ---- board ----------------------------------------------------------------------
     def board_call(fn, *a):

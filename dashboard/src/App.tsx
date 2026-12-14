@@ -9,7 +9,6 @@ import { CalendarPanel } from "./components/calendar/CalendarPanel";
 import { StreamPanel } from "./components/stream/StreamPanel";
 import { InterruptGate } from "./components/chat/InterruptGate";
 import { CostPanel } from "./components/cost/CostPanel";
-import { HistoryPanel } from "./components/history/HistoryPanel";
 import { JournalPanel } from "./components/journal/JournalPanel";
 import { Media } from "./components/Media";
 import { BrandMark } from "./components/nav/BrandMark";
@@ -53,7 +52,7 @@ export default function App() {
   }, [api]);
   useEffect(() => { void refresh(); const id = setInterval(refresh, 5000); return () => clearInterval(id); }, [refresh]);
 
-  const voice = useVoice(api, useCallback(() => {}, []));
+  const voice = useVoice(api);
 
   // The live feed tells us about approvals raised by turns this chat didn't start (voice, automations, another client).
   useEffect(() => {
@@ -106,7 +105,6 @@ export default function App() {
               <Usage health={health} />
             </header>
             <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1">
-              <TabsContent value="history" className="min-h-0"><HistoryPanel key={turnTick} /></TabsContent>
               <TabsContent value="journal" className="min-h-0"><JournalPanel key={`j-${turnTick}`} /></TabsContent>
               <TabsContent value="cost" className="min-h-0"><CostPanel key={`c-${turnTick}`} /></TabsContent>
               <TabsContent value="board" className="h-full min-h-0"><KanbanBoard key={`b-${turnTick}`} /></TabsContent>
