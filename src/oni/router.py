@@ -227,11 +227,27 @@ class SpaceRouter:
                 out[r["space"]] = (score, "learned")
         return out
 
+    def archived_mentioned(self, text: str) -> str | None:
+        """An archived Space named outright (id or alias) in the message, to offer "reopen?"."""
+        low = text.lower()
+        for s in self.spaces.list(include_archived=True):
+            if s.active:
+                continue
+            names = (s.id, *s.aliases)
+            if any(_phrase_in(n, low) for n in names) or any(len(_compact(n)) >= 5 and _compact(n) in _compact(low) for n in names):
+                return s.id
+        return None
+
     # ---- routing ------------------------------------------------------------------------------
 
     async def route(self, text: str, pinned: str | None) -> Route:
         if pinned:
             return Route(pinned, "pinned", 1.0)
+        found = await self._route(text)
+        found.reopen = self.archived_mentioned(text)
+        return found
+
+    async def _route(self, text: str) -> Route:
         scores = await asyncio.to_thread(self.scores, text)
         ranked = sorted(scores.items(), key=lambda kv: kv[1][0], reverse=True)
         best_id, (best, how) = ranked[0] if ranked else (NO_SPACE, (0.0, "none"))

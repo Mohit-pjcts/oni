@@ -307,6 +307,7 @@ export interface BoardTask {
   position: number;
   created_at: string;
   updated_at: string;
+  space?: string | null;  // the Space it was made in
 }
 
 export interface DiaryEntry {
@@ -580,7 +581,7 @@ const refs = new Map<string, string>();  // task id -> ref, because v2 addresses
 const board = (t: Task): BoardTask => {
   refs.set(t.id, t.ref);
   return { id: t.id, ref: t.ref, column: t.column as BoardColumnId, priority: t.priority as BoardPriority, title: t.title,
-           description: t.description, position: t.position, created_at: t.updated_at, updated_at: t.updated_at };
+           description: t.description, position: t.position, created_at: t.updated_at, updated_at: t.updated_at, space: t.space ?? null };
 };
 export async function fetchBoardTasks(): Promise<BoardTask[]> { return (await oni.board()).map(board); }
 export async function createBoardTask(p: { column: BoardColumnId; title: string; description?: string; priority?: BoardPriority }): Promise<BoardTask> {

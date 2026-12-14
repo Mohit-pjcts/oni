@@ -19,7 +19,7 @@ export interface Health {
   usage: { five_hour: number | null; seven_day: number | null; status: string | null; resets_at: number | null };
   defer_background: boolean;
 }
-export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string }
+export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string; space?: string | null }
 export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
 export interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }

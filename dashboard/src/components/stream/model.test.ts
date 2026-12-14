@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialState, needsQuote, reduce } from "./model";
 import { openTabs, type TabSpace } from "./SpaceTabs";
 import { trustFor } from "@/lib/stream";
+import { staleSpaces } from "./StreamPanel";
 
 describe("Stream", () => {
   it("tracks one exchange through its tool, approval, interleaved reply and re-file", () => {
@@ -48,5 +49,27 @@ describe("Stream", () => {
     expect(trustFor("read messages from +12345678")).toEqual({ kind: "sender", value: "+12345678" });
     expect(trustFor("read messages from an unknown sender")).toBeNull();
     expect(trustFor("WebSearch returned raw web content")).toBeNull();
+  });
+});
+
+describe("reopen offers", () => {
+  it("collects one offer per archived Space and clears it on dismissal", () => {
+    let s = initialState();
+    const ev = (id: number, space: string) => ({ type: "suggest_reopen", space: "none", message_id: id, data: { space }, ts: 1 });
+    s = reduce(s, { type: "event", event: ev(7, "Japan Trip") });
+    s = reduce(s, { type: "event", event: ev(8, "Japan Trip") });
+    expect(s.reopens).toEqual([{ messageId: 7, space: "Japan Trip" }]);
+    expect(reduce(s, { type: "dismissReopen", messageId: 7 }).reopens).toEqual([]);
+  });
+});
+
+describe("archive offers", () => {
+  const day = 86400, now = 1_800_000_000;
+  const sp = (id: string, status: string, ago: number | null) => ({ id, status, last_at: ago === null ? null : now - ago * day });
+  it("offers only active Spaces idle for over 30 days, and not again right after Keep", () => {
+    const spaces = [sp("Old", "active", 45), sp("Fresh", "active", 3), sp("Gone", "archived", 90), sp("Never", "active", null), sp("Kept", "active", 60)];
+    expect(staleSpaces(spaces, {}, now)).toEqual([{ id: "Old", days: 45 }, { id: "Kept", days: 60 }]);
+    expect(staleSpaces(spaces, { Kept: now - 5 * day }, now).map((s) => s.id)).toEqual(["Old"]);
+    expect(staleSpaces(spaces, { Kept: now - 40 * day }, now).map((s) => s.id)).toEqual(["Old", "Kept"]);
   });
 });

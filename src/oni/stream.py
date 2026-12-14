@@ -51,6 +51,7 @@ class Route:
     how: str  # pinned | sticky | match | learned | model | none
     score: float = 0.0
     suggest: dict[str, Any] | None = None  # {"name", "description"}: offer "make a space?" once
+    reopen: str | None = None  # an archived Space the message names: offer "reopen?"
 
 
 Router = Callable[[str, str | None], Awaitable[Route]]
@@ -175,12 +176,14 @@ class SpaceStream:
         position = self._enqueue(item)
         self.publish("message", space, {"role": "user", "content": text, "channel": channel, "route": route.how,
                                         "score": route.score, "position": position}, mid)
+        if route.reopen:
+            self.publish("suggest_reopen", space, {"space": route.reopen}, mid)
         if route.suggest:
             self.publish("suggest_space", space, route.suggest, mid)
         elif self.suggest and route.how == "none" and space == NO_SPACE:
             self._spawn(self._suggest(text, mid))
         return {"message_id": mid, "space": space, "route": route.how, "score": route.score,
-                "position": position, "suggest": route.suggest}
+                "position": position, "suggest": route.suggest, "reopen": route.reopen}
 
     async def submit_and_follow(self, text: str, channel: str, *, prompt: str | None = None,
                                 model: str | None = None, pinned: str | None = None):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from mcp.server.mcpserver import MCPServer
 
 from oni.board import Board, BoardError
+from oni.media import current_space
 from oni.tools.context import ToolContext
 
 
@@ -22,7 +23,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     def add_board_task(title: str, column: str = "todo", priority: str = "medium", description: str = "") -> str:
         """Add a task to the board. column: todo|in-progress|in-review|done. priority: high|medium|low."""
         try:
-            return "Added " + board.create(title, column, priority, description).line()
+            return "Added " + board.create(title, column, priority, description, space=current_space()).line()
         except BoardError as e:
             return f"Error: {e}"
 

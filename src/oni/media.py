@@ -26,6 +26,12 @@ KINDS = ("image", "audio", "video", "model", "text", "other")
 SPACE_MEDIA: ContextVar[tuple[str, Path] | None] = ContextVar("space_media", default=None)
 
 
+def current_space() -> str | None:
+    """The Space of the turn calling an oni-tools tool (set from the ``X-Oni-Space`` header), or None."""
+    found = SPACE_MEDIA.get()
+    return found[0] if found else None
+
+
 @dataclass(frozen=True)
 class MediaItem:
     path: Path

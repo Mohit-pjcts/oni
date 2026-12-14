@@ -295,6 +295,7 @@ function BoardCardBody({
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1">
           <Chip>{item.ref}</Chip>
+          {item.space && <Chip>{item.space}</Chip>}
           <Chip className="flex items-center gap-1">
             <span className={cn("inline-block size-1.5 rounded-full", priority.dotClass)} />
             {priority.label}

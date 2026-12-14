@@ -16,6 +16,7 @@ from mcp.server.mcpserver import MCPServer
 
 from oni import calendar_store
 from oni.calendar_store import CalendarEditError, CalendarEvent
+from oni.media import current_space
 from oni.tools.context import ToolContext
 
 DEFAULT_DAYS = 14
@@ -63,7 +64,8 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         """Add an event to Mohit's dashboard Calendar. `date` is YYYY-MM-DD; `kind` is class, tutorial, study, exam or
         deadline; times are 24h HH:MM in Hong Kong time. `end_date` makes it a multi-day window."""
         try:
-            fields = {"title": title, "date": date, "kind": kind, "course": course, "start_time": start_time or None,
+            # In a Space turn an untagged event is tagged with the Space (a course Space's id is the course code).
+            fields = {"title": title, "date": date, "kind": kind, "course": course or current_space() or "", "start_time": start_time or None,
                       "end_time": end_time or None, "end_date": end_date or None, "location": location or None,
                       "weight": weight or None}
             return "Added " + line(calendar_store.add_events([fields])[0])

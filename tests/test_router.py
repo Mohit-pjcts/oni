@@ -126,3 +126,12 @@ async def test_suggestions_skip_short_declined_and_existing(setup) -> None:
     assert await router.suggest(long) is None
     answers.append('{"new_space": {"name": "oni", "description": "x"}}')
     assert await router.suggest(long) is None
+
+
+async def test_naming_an_archived_space_offers_reopen(setup) -> None:
+    router, *_ = setup
+    assert (await router.route("plans for japan", None)).reopen is None  # active: routes, nothing to reopen
+    router.spaces.set_status("Japan Trip", "archived")
+    r = await router.route("what did we book for the Japan trip?", None)
+    assert r.space != "Japan Trip" and r.reopen == "Japan Trip"
+    assert (await router.route("anything", "Oni")).reopen is None  # pinned messages are not second-guessed

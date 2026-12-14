@@ -92,6 +92,36 @@ async def test_calendar_tool_edits_show_in_the_tab_and_manual_edits_show_to_oni(
     assert event_id
 
 
+async def test_items_made_in_a_space_turn_are_tagged_with_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from oni.tools.server import build_server
+
+    home = tmp_path / "vault" / "Courses" / "MATH2014.md"
+    home.parent.mkdir(parents=True, exist_ok=True)
+    home.write_text('---\nspace: "MATH2014"\nspace_description: "calculus"\n---\n# MATH2014\n')
+    ctx, _sent = make_ctx(tmp_path, monkeypatch=monkeypatch)
+    server = build_server(ctx)
+    soon = (date.today() + timedelta(days=3)).isoformat()
+    # The same path a real turn takes: the engine's X-Oni-Space header on the MCP request.
+    header = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(headers={"x-oni-space": "math2014"})))
+
+    async def in_space(tool, **args):
+        result = await server.call_tool(tool, args, header)
+        return "".join(getattr(c, "text", "") for c in result.content)
+
+    assert "#MATH2014" in await in_space("add_board_task", title="revise eigenvalues")
+    await in_space("schedule_add", title="Past paper", date=soon, kind="study")
+    await in_space("schedule_add", title="Lab", date=soon, kind="class", course="COMP2119")
+    assert "#" not in await call(server, "add_board_task", title="no space")  # no header: untagged
+    app = create_app(engine=FakeEngine(), schedule_jobs=False)
+    async with client_for(app) as c:
+        events = {e["title"]: e["course"] for e in (await c.get("/calendar")).json()["events"]}
+        tasks = (await c.get("/board")).json()
+    assert events["Past paper"] == "MATH2014" and events["Lab"] == "COMP2119"  # an explicit course is kept
+    assert [t["space"] for t in tasks] == ["MATH2014", None]
+
+
 # ---- Board: drag-and-drop order ---------------------------------------------------------------
 async def test_board_patch_places_a_card_at_a_position_in_its_column():
     app = create_app(engine=FakeEngine(), schedule_jobs=False)

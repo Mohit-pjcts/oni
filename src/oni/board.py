@@ -43,12 +43,14 @@ class Task:
     position: int
     created_at: str
     updated_at: str
+    space: str | None = None  # the Space it was made in (a tag; the board itself stays global)
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     def line(self) -> str:
-        return f"{self.ref} [{self.column}] ({self.priority}) {self.title!r}" + (f" — {self.description}" if self.description else "")
+        tag = f" #{self.space}" if self.space else ""
+        return f"{self.ref} [{self.column}] ({self.priority}) {self.title!r}{tag}" + (f" — {self.description}" if self.description else "")
 
 
 def _now() -> str:
@@ -57,13 +59,16 @@ def _now() -> str:
 
 def _task(row) -> Task:
     return Task(row["id"], row["col"], row["ref"], row["priority"], row["title"], row["description"],
-                row["position"], row["created_at"], row["updated_at"])
+                row["position"], row["created_at"], row["updated_at"], row["space"])
 
 
 class Board:
     def __init__(self, path: Path | None = None) -> None:
         self._db = connect(path or get_settings().db_path("board.sqlite"))
         self._db.executescript(SCHEMA)
+        cols = {r["name"] for r in self._db.execute("PRAGMA table_info(board_items)").fetchall()}
+        if "space" not in cols:  # added with Spaces (STEPS 44)
+            self._db.execute("ALTER TABLE board_items ADD COLUMN space TEXT")
 
     def list(self) -> list[Task]:
         return [_task(r) for r in self._db.execute("SELECT * FROM board_items ORDER BY col, position").fetchall()]
@@ -85,7 +90,8 @@ class Board:
         row = self._db.execute("SELECT COALESCE(MAX(position), -1) + 1 AS p FROM board_items WHERE col=?", (column,)).fetchone()
         return int(row["p"])
 
-    def create(self, title: str, column: str = "todo", priority: str = "medium", description: str = "") -> Task:
+    def create(self, title: str, column: str = "todo", priority: str = "medium", description: str = "",
+               space: str | None = None) -> Task:
         if not title.strip():
             raise BoardError("a task needs a title")
         self._check(column, priority)
@@ -94,8 +100,8 @@ class Board:
         self._db.execute("INSERT INTO ref_counter(id, next_value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET next_value=excluded.next_value", (n + 1,))
         now, tid = _now(), uuid.uuid4().hex
         self._db.execute(
-            "INSERT INTO board_items(id, col, ref, priority, title, description, position, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (tid, column, f"ONI-{n}", priority, title.strip(), description, self._next_position(column), now, now),
+            "INSERT INTO board_items(id, col, ref, priority, title, description, position, created_at, updated_at, space) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (tid, column, f"ONI-{n}", priority, title.strip(), description, self._next_position(column), now, now, space or None),
         )
         return self._find(tid)
 

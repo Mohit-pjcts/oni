@@ -910,3 +910,27 @@ served bundle contains the new panel and no Langfuse text. Not checked by eye in
 
 **Caveat.** Codex's figures are as of its newest session log, so they lag until Codex runs again; the card shows
 their age.
+
+## 44. Spaces: finishing the plan's loose ends after S4/S5 (2026-12-14)
+
+Checked S4 and S5 against `docs/plans/spaces.md`. Everything in the build order was done (STEPS 41-42) except
+four items the plan names that no one had built. Added them:
+
+- **Space tags on Board and Calendar** (decision 17): `board_items.space` (migrated in place on open; old
+  boards keep working) and `add_board_task` records the calling turn's Space; `schedule_add` fills `course`
+  with the Space id when the model gives none. The board card shows a Space chip. Both stay global lists.
+  `media.current_space()` reads the same `X-Oni-Space` contextvar the media tools use.
+- **"Reopen?" offer** (decision 16): `SpaceRouter.archived_mentioned` spots an archived Space named by id or
+  alias; `submit` publishes `suggest_reopen`; the panel shows a card, and Reopen sets the Space active and
+  re-files the message into it. Pinned messages are not second-guessed.
+- **Archive suggestion** (decision 16): the All tab offers to archive an active Space unused for 30 days. Keep
+  silences it for another 30 (browser-local, so a decline does not reach the server). Oni suggests, Mohit clicks.
+- Left alone on purpose: the plan's "deleting older `Oni/` files while tainted asks" rule is already
+  covered, since Bash and every write outside `Oni/` ask when tainted and deletion goes through Bash.
+
+**Verified.** 305 backend tests (new: reopen offer, board tag + migration of a pre-Spaces board, tags through
+the real `X-Oni-Space` header path), 22 dashboard tests (new: reopen reducer, stale-Space rule), `tsc`, lint,
+`build:served`. Live, on restarted oni-tools and oni-server: one real turn pinned to Oni asked for a board
+task; the task came back tagged `Oni`. Removed the task, the two messages, their trace events and the router
+example it learned. Not exercised live: the reopen and archive cards (they would need an archived or 30-day-idle
+Space, i.e. an edit to a Vault note) - covered by the reducer/router tests only.

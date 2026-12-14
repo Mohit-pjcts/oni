@@ -10,6 +10,8 @@ export type LiveStep =
 
 export interface LiveTurn { status: "queued" | "running" | "done" | "error"; turnId: string | null; steps: LiveStep[]; startedAt: number | null; endedAt: number | null }
 export interface Suggestion { messageId: number; name: string; description: string }
+/** A message named an archived Space: offer to reopen it and move the message there. */
+export interface Reopen { messageId: number; space: string }
 export interface JobApproval { id: string; job: string; tool: string; reason: string; input: unknown }
 export interface SystemLine { id: string; space: string | null; ts: number; text: string }
 
@@ -21,13 +23,14 @@ export interface StreamState {
   live: Record<number, LiveTurn>;
   approvals: StreamApproval[];
   suggestions: Suggestion[];
+  reopens: Reopen[];
   jobs: JobApproval[];
   system: SystemLine[];
   hasMore: boolean;
 }
 
 export const initialState = (filter: Filter = { space: null, q: null, since: null }): StreamState => ({
-  filter, messages: [], live: {}, approvals: [], suggestions: [], jobs: [], system: [], hasMore: true,
+  filter, messages: [], live: {}, approvals: [], suggestions: [], reopens: [], jobs: [], system: [], hasMore: true,
 });
 
 export type Action =
@@ -35,6 +38,7 @@ export type Action =
   | { type: "event"; event: StreamEvent }
   | { type: "filter"; filter: Filter }
   | { type: "dismissSuggestion"; messageId: number }
+  | { type: "dismissReopen"; messageId: number }
   | { type: "dismissJob"; id: string };
 
 const matches = (f: Filter, space: string | null | undefined) => (f.space === null || f.space === space) && !f.q && f.since === null;
@@ -113,6 +117,8 @@ export function reduce(state: StreamState, action: Action): StreamState {
       return { ...state, messages: unique, live, jobs: action.older ? state.jobs : [], approvals: action.older ? state.approvals : action.page.approvals,
                hasMore: action.page.messages.length >= action.limit };
     }
+    case "dismissReopen":
+      return { ...state, reopens: state.reopens.filter((r) => r.messageId !== action.messageId) };
     case "dismissSuggestion":
       return { ...state, suggestions: state.suggestions.filter((s) => s.messageId !== action.messageId) };
     case "dismissJob":
@@ -150,6 +156,9 @@ export function reduce(state: StreamState, action: Action): StreamState {
         }
         case "cancelled":
           return { ...state, messages: state.messages.filter((m) => m.id !== e.message_id) };
+        case "suggest_reopen":
+          if (e.message_id === null || state.reopens.some((r) => r.space === e.data.space)) return state;
+          return { ...state, reopens: [...state.reopens, { messageId: e.message_id, space: String(e.data.space) }] };
         case "suggest_space":
           if (e.message_id === null || state.suggestions.some((s) => s.name.toLowerCase() === String(e.data.name).toLowerCase())) return state;
           return { ...state, suggestions: [...state.suggestions, { messageId: e.message_id, name: e.data.name, description: e.data.description ?? "" }] };

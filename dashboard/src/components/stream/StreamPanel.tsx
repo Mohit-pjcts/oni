@@ -142,6 +142,19 @@ export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus
                              onDecline={() => { answer(j.id, false); dispatch({ type: "dismissJob", id: j.id }); }} />
             </div>
           ))}
+          {state.reopens.map((r) => (
+            <OfferCard key={`reopen-${r.messageId}`} testId="reopen-card" yes="Reopen"
+                       body={<><b>{r.space}</b> is archived. Reopen it and move this message there?</>}
+                       onYes={async () => {
+                         await streamApi.setStatus(r.space, "active");
+                         await streamApi.correct(r.messageId, r.space).catch(() => undefined);
+                         dispatch({ type: "dismissReopen", messageId: r.messageId }); await refresh(); flash(`reopened ${r.space}`);
+                       }}
+                       onNo={() => dispatch({ type: "dismissReopen", messageId: r.messageId })} />
+          ))}
+          {tab === "all" && since === null && !q && (
+            <ArchiveOffers spaces={spaces} onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); }} />
+          )}
           {suggestions.map((s) => (
             <SuggestCard key={s.messageId} name={s.name} description={s.description}
                          onCreate={async () => {
@@ -220,6 +233,50 @@ function TaintBar({ space, reasons, onDone }: { space: string; reasons: string[]
           Always trust {t.value}
         </button>
       ))}
+    </div>
+  );
+}
+
+const KEPT = "oni-archive-kept";
+const STALE_DAYS = 30;
+function keptAt(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(KEPT) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+/** Active Spaces unused for STALE_DAYS, unless kept within the last STALE_DAYS (plan decision 16: Oni suggests, you click). */
+export function staleSpaces(spaces: { id: string; status: string; last_at: number | null }[], kept: Record<string, number>, now = Date.now() / 1000) {
+  const limit = STALE_DAYS * 86400;
+  return spaces.filter((s) => s.status === "active" && s.last_at !== null && now - s.last_at > limit && !(kept[s.id] && now - kept[s.id] < limit))
+    .map((s) => ({ id: s.id, days: Math.floor((now - (s.last_at ?? now)) / 86400) }));
+}
+
+function ArchiveOffers({ spaces, onArchive }: { spaces: { id: string; status: string; last_at: number | null }[]; onArchive: (id: string) => Promise<void> }) {
+  const [kept, setKept] = useState(keptAt);
+  const keep = (id: string) => {
+    const next = { ...kept, [id]: Date.now() / 1000 };
+    setKept(next);
+    try { localStorage.setItem(KEPT, JSON.stringify(next)); } catch { /* not persisted */ }
+  };
+  return (
+    <>
+      {staleSpaces(spaces, kept).map((s) => (
+        <OfferCard key={s.id} testId="archive-card" yes="Archive" no="Keep"
+                   body={<><b>{s.id}</b> hasn't been used in {s.days} days. Archive it? Its notes and files stay, and it stays searchable.</>}
+                   onYes={() => onArchive(s.id)} onNo={() => keep(s.id)} />
+      ))}
+    </>
+  );
+}
+
+function OfferCard({ body, yes, no = "No", testId, onYes, onNo }: {
+  body: React.ReactNode; yes: string; no?: string; testId: string; onYes: () => Promise<void>; onNo: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="my-2 flex max-w-xl items-start gap-2 rounded-lg border border-graphite/40 bg-card/50 px-3 py-2 text-xs" data-testid={testId}>
+      <div className="min-w-0 flex-1">{body}</div>
+      <button type="button" disabled={busy} onClick={() => { setBusy(true); void onYes().finally(() => setBusy(false)); }} className="rounded bg-accent-signal px-2 py-0.5 text-white">{yes}</button>
+      <button type="button" disabled={busy} onClick={onNo} className="rounded px-2 py-0.5 text-muted-foreground hover:text-foreground">{no}</button>
     </div>
   );
 }
