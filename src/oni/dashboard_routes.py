@@ -21,7 +21,9 @@ from pydantic import BaseModel
 
 from oni import calendar_store, diary_store, stage_history
 from oni.config import Settings
+from oni.limits import Limits
 from oni.local_only import require_local_client
+from oni.spend import Ledger
 from oni.trace_store import TraceStore
 from oni.usage import UsageTracker
 
@@ -144,24 +146,12 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker) -> 
     async def calendar_delete(id: str):
         return await calendar_edit(calendar_store.delete_event, id)
 
-    # ---- Cost: what the turns would cost at API prices, plus the subscription window ---------
-    @router.get("/cost")
-    async def cost():
-        def window(w: dict[str, Any]) -> dict[str, Any]:
-            return {"run_count": w["turns"], "total_tokens": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                    "total_cost": w["usd"], "prompt_cost": 0, "completion_cost": 0, "stale": False,
-                    "no_data": w["turns"] == 0, "read_at": None}
+    # ---- Cost: what is left of each subscription and credit balance (oni.limits) ----------------
+    limits = Limits(usage, Ledger(settings.db_path("spend.sqlite")), settings.runpod_monthly_cap_usd)
 
-        windows = trace.cost_windows()
-        snap = usage.snapshot
-        limited = None
-        if snap.limited:
-            reset = None if snap.resets_at is None else datetime.fromtimestamp(snap.resets_at, UTC).isoformat()
-            wait = None if snap.resets_at is None else max(0, int(snap.resets_at - datetime.now(UTC).timestamp()))
-            limited = {"message": "Claude subscription limit reached.", "retry_after_seconds": wait, "reset_at": reset}
-        return {"project": "Oni (subscription: figures are API-price equivalents, not charges)",
-                "windows": {k: window(v) for k, v in windows.items()}, "rate_limited": limited,
-                "subscription": {"five_hour": snap.five_hour, "seven_day": snap.seven_day, "status": snap.status}}
+    @router.get("/cost")
+    async def cost(fresh: bool = False):
+        return await limits.read(fresh)
 
     # ---- uploads (attached to a turn through its `attachments` list) -----------------------------
     @router.post("/uploads")

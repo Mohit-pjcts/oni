@@ -103,16 +103,18 @@ async def test_board_patch_places_a_card_at_a_position_in_its_column():
 
 
 # ---- Cost, uploads -------------------------------------------------------------------
-async def test_cost_reports_turns_and_the_subscription_window(tmp_path):
-    trace = TraceStore(tmp_path / "t.sqlite")
-    trace.record("t1", "th", Event("result", {"text": "ok", "cost_usd": 0.25}))
+async def test_cost_reports_every_provider_and_one_failure_stays_on_its_card(monkeypatch):
     usage = UsageTracker()
     usage.update({"unifiedWindows": {"five_hour": {"utilization": 0.4}}, "status": "allowed"})
-    app = create_app(engine=FakeEngine(), schedule_jobs=False, trace=trace, usage=usage)
+    monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    app = create_app(engine=FakeEngine(), schedule_jobs=False, usage=usage)
     async with client_for(app) as c:
         body = (await c.get("/cost")).json()
-    assert body["windows"]["all_time"]["run_count"] == 1 and body["windows"]["all_time"]["total_cost"] == 0.25
-    assert body["subscription"]["five_hour"] == 0.4 and body["rate_limited"] is None
+    assert body["claude"]["five_hour"] == 0.4 and body["claude"]["status"] == "allowed"
+    assert "error" in body["elevenlabs"]  # no key: its card shows why, the rest still load
+    assert body["runpod"]["cap"] == 20 and body["runpod"]["spent"] == 0 and "account_error" in body["runpod"]
+    assert set(body) >= {"claude", "codex", "elevenlabs", "runpod", "read_at"}
 
 
 async def test_uploads_are_checked_and_only_uploaded_files_reach_a_turn(tmp_path):

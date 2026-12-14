@@ -882,3 +882,31 @@ After Mohit confirmed the cleanup, removed eight backed-up legacy threads, three
 (messages 127–138), their trace events and three router examples. Kept the newer memory-pass job, which
 was created after the sweep backup. Took pre-cleanup SQLite snapshots and verified the running backend
 returned an empty Stream, no legacy chats and no learned examples.
+
+## 43. Cost tab: subscription limits and credit balances, Langfuse estimates removed (2026-12-14)
+
+**Why.** Oni runs on the Claude and ChatGPT subscriptions now, so the old Cost tab's dollar figures (API-price
+equivalents of each turn, framed around Langfuse) no longer said anything useful. Mohit asked for the four things
+that actually run out: Claude limits, Codex limits, ElevenLabs credits, RunPod credits, kept in the Cost tab.
+
+**What.**
+- `src/oni/limits.py`: one reader per provider, each failing on its own card only.
+  - Claude: the engine's 5-hour/7-day window fractions (`usage.UsageTracker`).
+  - Codex: the newest `rate_limits` in `~/.codex/sessions/**/rollout-*.jsonl` (`token_count` events; reads only
+    the tail of the newest 8 files). Codex has no API for this; the logs are what its CLI itself writes.
+  - ElevenLabs: `/v1/user/subscription` characters used/limit, tier, next reset.
+  - RunPod: this month's ledger spend against `RUNPOD_MONTHLY_CAP_USD`, plus the account balance from the
+    read-only GraphQL `myself { clientBalance currentSpendPerHr }` (checked live first: 200, balance about $0).
+  - Remote reads cached 60 s; `GET /cost?fresh=true` bypasses the cache (the Refresh button).
+- `GET /cost` returns `{claude, codex, elevenlabs, runpod, read_at}`. Removed `TraceStore.cost_windows`.
+- Dashboard: `CostPanel.tsx` rewritten as four cards with usage bars (amber at 70%, red at 90%) and reset times;
+  deleted `CostSummaryCard`, `CostTrace`, `RateLimitCountdown` (only the old panel used them).
+
+**Verified.** 301 backend tests (new `tests/test_limits.py`: Codex log parsing, RunPod and ElevenLabs readers with
+mocked HTTP; rewritten `/cost` test with one provider failing), 20 dashboard tests (new `CostPanel.test.tsx`),
+`tsc` clean, `build:served` built. Restarted oni-server on the new code: live `/cost` returned Claude 5h 9% / 7d
+34%, Codex 5h 87% / weekly 14% (Plus), ElevenLabs 35,703 of 51,434 left (Starter), RunPod $0 of $20 spent; the
+served bundle contains the new panel and no Langfuse text. Not checked by eye in a browser.
+
+**Caveat.** Codex's figures are as of its newest session log, so they lag until Codex runs again; the card shows
+their age.

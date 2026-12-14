@@ -281,36 +281,17 @@ export interface ThreadSummary {
   project_id?: string | null;
 }
 
-export interface CostWindow {
-  run_count: number;
-  total_tokens: number;
-  prompt_tokens: number;
-  completion_tokens: number;
-  total_cost: number;
-  prompt_cost: number;
-  completion_cost: number;
-  stale: boolean;
-  no_data: boolean;
-  read_at: string | null;
-}
+/** One rolling window of a subscription: fraction used (0..1) and when it resets (unix seconds). */
+export interface LimitWindow { used: number; window_minutes: number | null; resets_at: number | null }
 
-export interface CostRateLimit {
-  message: string;
-  retry_after_seconds: number | null;
-  reset_at: string | null;
+/** GET /cost: what is left of each subscription and credit balance (src/oni/limits.py). */
+export interface Limits {
+  read_at: number;
+  claude: { five_hour: number | null; seven_day: number | null; status: string; resets_at: number | null; seen_at: number | null; error?: string };
+  codex: { five_hour?: LimitWindow | null; weekly?: LimitWindow | null; credits?: string | null; seen_at?: number; plan?: string | null; error?: string };
+  elevenlabs: { used?: number; limit?: number; left?: number; tier?: string | null; resets_at?: number | null; floor?: number; error?: string };
+  runpod: { month?: string; spent?: number; cap?: number; balance?: number; spend_per_hour?: number; account_error?: string; error?: string };
 }
-
-export interface CostStats {
-  project: string;
-  windows: {
-    today: CostWindow;
-    week: CostWindow;
-    all_time: CostWindow;
-  };
-  rate_limited: CostRateLimit | null;
-}
-
-export class CostSourceNotConfiguredError extends Error {}
 
 export type BoardColumnId = "todo" | "in-progress" | "in-review" | "done";
 
@@ -592,7 +573,7 @@ export async function fetchHistoryTrace(threadId?: string, opts: { limit?: numbe
 export const fetchStageRun = (runId: string) => request<StageRunDetail>(`/stage/runs/${encodeURIComponent(runId)}`);
 
 // ---- Cost ---------------------------------------------------------------------------------
-export async function fetchCost(): Promise<CostStats> { return request<CostStats>("/cost"); }
+export async function fetchLimits(fresh = false): Promise<Limits> { return request<Limits>(fresh ? "/cost?fresh=true" : "/cost"); }
 
 // ---- Board --------------------------------------------------------------------------------
 const refs = new Map<string, string>();  // task id -> ref, because v2 addresses a task by its ref

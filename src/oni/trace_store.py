@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -202,14 +201,3 @@ class TraceStore:
         return row is not None
 
     # -- the Cost tab -----------------------------------------------------------------------
-    def cost_windows(self, now: float | None = None) -> dict:
-        """Turns and the SDK's own cost estimate per window. On the subscription the dollar figure is what the same
-        usage would cost at API prices, not a charge."""
-        now = now or time.time()
-        midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        rows = self._db.execute("SELECT ts, data FROM trace_events WHERE type='result'").fetchall()
-        out = {}
-        for key, since in (("today", midnight), ("week", now - 7 * 86400), ("all_time", 0.0)):
-            costs = [json.loads(r["data"]).get("cost_usd") or 0.0 for r in rows if r["ts"] >= since]
-            out[key] = {"turns": len(costs), "usd": round(sum(costs), 4)}
-        return out
