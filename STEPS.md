@@ -878,5 +878,7 @@ the CLI, Talk endpoint and phone endpoint on an isolated running backend produce
 channel labels in one Space. Chrome on 8765 checked maximize/restore, draft retention across navigation, the
 Media query and removal of History. No phone was connected and no voice provider session was opened.
 
-Runtime cleanup pending confirmation. The sweep backup matches the old threads and messages. The router has
-the named correction plus two extra pins from test messages 135 and 136. No runtime records deleted.
+After Mohit confirmed the cleanup, removed eight backed-up legacy threads, three test Space sessions
+(messages 127–138), their trace events and three router examples. Kept the newer memory-pass job, which
+was created after the sweep backup. Took pre-cleanup SQLite snapshots and verified the running backend
+returned an empty Stream, no legacy chats and no learned examples.
