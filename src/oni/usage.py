@@ -3,7 +3,7 @@
 The Claude CLI emits a ``RateLimitEvent`` whenever its window state changes. Its
 ``raw["unifiedWindows"]`` carries the fraction used of the rolling 5-hour and 7-day
 windows (the typed ``utilization`` field is ``None``; verified live in spikes/spike_sdk.py).
-Background jobs (memory review, automations, the proactive brief) consult
+Background jobs (automations, the proactive brief) consult
 :func:`should_defer_background` so they never starve live use (PLAN decision 16).
 """
 

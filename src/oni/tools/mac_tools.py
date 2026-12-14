@@ -414,7 +414,7 @@ def photos_search(query: str) -> str:
 # Same read-only precedent as Reminders/Notes/Photos above — ungated. Added
 # specifically to unblock cross-app workflows that need to resolve a name to
 # a phone number without that number already being saved in this project's
-# own long-term memory (memory already covers saved contacts; this covers
+# own long-term memory (the Vault already covers saved contacts; this covers
 # everyone else in the user's real address book). Read-only, no create/
 # update/delete — Contacts.app write access was never asked for and isn't
 # built here. UNVERIFIED against the real app (same as Messages.app/
@@ -448,7 +448,7 @@ def contacts_search(query: str) -> str:
     """Search Contacts.app by name. Read-only; lists up to 10 matching
     people with their saved phone numbers (label:number, semicolon-
     separated for a person with more than one number). Use this only when
-    a name isn't already known from memory — check what you already know
+    a name isn't already in the Vault — check what you already know
     first, since this is a slower, less certain source than a saved fact.
 
     Args:

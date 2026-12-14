@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from oni import stage_history
 from oni.activity import live_view
 from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
@@ -27,17 +28,16 @@ from oni.automations import AutomationError, AutomationRunner, AutomationStore
 from oni.board import Board, BoardError
 from oni.brief import BriefService
 from oni.config import Settings, get_settings
+from oni.dashboard_routes import attachment_note, build_router
 from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
-from oni.facts import FactQueue
 from oni.local_only import require_local_client
 from oni.media import MediaLibrary
-from oni.memory_review import MemoryReviewer
 from oni.notify import Notifier
 from oni.phone import PHONE_MARKER, PhoneStore
-from oni.scheduler import daily, ticker
+from oni.scheduler import ticker
 from oni.threads import ThreadStore
 from oni.trace_store import TraceStore
 from oni.tracing import setup as setup_tracing
@@ -47,10 +47,10 @@ from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
 from oni.vault_graph import VaultGraph
 from oni.voice import VoiceError, credits_left, floor, start_session
+from oni.writeback_sweep import WritebackSweep
 
 log = logging.getLogger(__name__)
 
-DAILY_REVIEW_HOUR = 0  # 00:xx HKT
 
 
 class NewThread(BaseModel):
@@ -66,6 +66,7 @@ class NewTurn(BaseModel):
     prompt: str
     model: str | None = None
     background: bool = False
+    attachments: list[str] = []  # absolute paths returned by POST /uploads
 
 
 class NewTask(BaseModel):
@@ -80,6 +81,7 @@ class TaskPatch(BaseModel):
     description: str | None = None
     priority: str | None = None
     column: str | None = None
+    position: int | None = None  # index within the column, for drag-and-drop
 
 
 class NewAutomation(BaseModel):
@@ -163,8 +165,7 @@ def create_app(
     turns = TurnManager(engine, trace)
     media = MediaLibrary(settings.media_dir)
     board = Board()
-    facts = FactQueue()
-    reviewer = MemoryReviewer(threads, facts, usage)
+    sweep = WritebackSweep(threads, turns, usage, trace)
     notifier = Notifier(settings)
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
@@ -178,7 +179,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         jobs = [
-            asyncio.create_task(daily(DAILY_REVIEW_HOUR, "memory review", reviewer.run)),
+            asyncio.create_task(ticker("memory pass", sweep.run_pending, every=60.0)),
             asyncio.create_task(ticker("automations", automation_runner.run_due)),
             asyncio.create_task(ticker("brief", brief.run_if_due)),
             asyncio.create_task(ticker("alerts", alerts.check, every=300.0)),
@@ -199,7 +200,7 @@ def create_app(
         allow_methods=["*"], allow_headers=["*"],
     )
     app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
-    app.state.facts, app.state.reviewer, app.state.brief, app.state.phone = facts, reviewer, brief, phone
+    app.state.brief, app.state.phone, app.state.sweep = brief, phone, sweep
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
@@ -221,28 +222,6 @@ def create_app(
                       "status": snap.status, "resets_at": snap.resets_at},
             "defer_background": usage.should_defer_background(),
         }
-
-    # ---- memory review queue (candidates are only ever written to the Vault on a click) ----------
-    @app.get("/memory/pending")
-    async def memory_pending():
-        return [f.to_dict() for f in facts.pending()]
-
-    @app.post("/memory/pending/{fact_id}/approve")
-    async def memory_approve(fact_id: int):
-        try:
-            return {"message": facts.approve(fact_id, vault)}
-        except LookupError:
-            raise HTTPException(404, "no such pending fact") from None
-
-    @app.post("/memory/pending/{fact_id}/decline", status_code=204)
-    async def memory_decline(fact_id: int):
-        if not facts.decline(fact_id):
-            raise HTTPException(404, "no such pending fact")
-
-    @app.post("/memory/review/run-now")
-    async def memory_review_now():
-        r = await reviewer.run(force=True)
-        return {"deferred": r.deferred, "threads_scanned": r.threads_scanned, "proposed": r.proposed, "errors": r.errors}
 
     # ---- automations: standing permissions, so loopback-only (a human at the Mac, never a model or the tailnet)
     local = [Depends(require_local_client)]
@@ -417,7 +396,7 @@ def create_app(
     # ---- threads --------------------------------------------------------------------
     @app.get("/threads")
     async def list_threads():
-        return [t.__dict__ | {"running": turns.is_running(t.id)} for t in threads.list()]
+        return [t.__dict__ | {"running": turns.is_running(t.id)} for t in threads.list() if t.kind == "chat"]  # briefs, automations and memory passes are not chats
 
     @app.post("/threads", status_code=201)
     async def create_thread(body: NewThread):
@@ -489,7 +468,8 @@ def create_app(
         if not body.prompt.strip():
             raise HTTPException(422, "prompt is empty")
         try:
-            run = turns.start(TurnRequest(thread_id, body.prompt, body.model, body.background))
+            prompt = body.prompt + attachment_note(settings, body.attachments)
+            run = turns.start(TurnRequest(thread_id, prompt, body.model, body.background))
         except Busy:
             raise HTTPException(409, "a turn is already running on this thread") from None
         return _sse(run.stream(0))
@@ -543,12 +523,15 @@ def create_app(
     @app.patch("/board/{ref}")
     async def board_patch(ref: str, body: TaskPatch):
         if body.column is not None:
-            board_call(board.move, ref, body.column)
+            board_call(board.move, ref, body.column, body.position)
         return board_call(board.update, ref, body.title, body.description, body.priority)
 
     @app.delete("/board/{ref}")
     async def board_delete(ref: str):
         return board_call(board.delete, ref)
+
+    app.include_router(build_router(settings, trace, usage, lambda: app.state.voice_http))
+    app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen
     # app over Tailscale. Mounted LAST so no API route is shadowed. Same-origin, so no CORS involved.

@@ -26,7 +26,7 @@ from oni.usage import UsageTracker
 
 # Reads only. No send / spend / delete / Mac-control tool is on this list.
 BRIEF_TOOLS = (
-    "search_vault", "read_vault_note", "list_board_tasks",
+    "search_vault", "read_vault_note", "list_board_tasks", "schedule_list",
     "google_calendar_now", "google_calendar_events", "google_calendar_get_event",
     "calendar_list_events", "reminders_list",
     "list_inbox_threads", "search_emails", "read_email", "get_thread",

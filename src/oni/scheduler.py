@@ -1,4 +1,4 @@
-"""Tiny in-process daily scheduler for background jobs (memory review, the proactive brief).
+"""Tiny in-process daily scheduler for background jobs (the proactive brief).
 
 Why not cron/launchd: the jobs need the live backend's stores, usage tracker and engine, and they must
 yield to interactive use. A job that returns ``deferred`` is retried hourly until it runs, so a busy

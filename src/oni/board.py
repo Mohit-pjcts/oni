@@ -111,12 +111,21 @@ class Board:
         )
         return self._find(t.id)
 
-    def move(self, ref_or_id: str, column: str) -> Task:
+    def move(self, ref_or_id: str, column: str, position: int | None = None) -> Task:
+        """Put a task in ``column``, at ``position`` among that column's cards (end of the column when omitted)."""
         t = self._find(ref_or_id)
         self._check(column=column)
-        if t.column != column:
-            self._db.execute("UPDATE board_items SET col=?, position=?, updated_at=? WHERE id=?",
-                             (column, self._next_position(column), _now(), t.id))
+        if position is None:
+            if t.column != column:
+                self._db.execute("UPDATE board_items SET col=?, position=?, updated_at=? WHERE id=?",
+                                 (column, self._next_position(column), _now(), t.id))
+            return self._find(t.id)
+        others = [r["id"] for r in self._db.execute(
+            "SELECT id FROM board_items WHERE col=? AND id<>? ORDER BY position", (column, t.id)).fetchall()]
+        others.insert(max(0, min(position, len(others))), t.id)
+        self._db.execute("UPDATE board_items SET col=?, updated_at=? WHERE id=?", (column, _now(), t.id))
+        for i, tid in enumerate(others):  # renumber the column so positions stay dense and ordered
+            self._db.execute("UPDATE board_items SET position=? WHERE id=?", (i, tid))
         return self._find(t.id)
 
     def delete(self, ref_or_id: str) -> Task:

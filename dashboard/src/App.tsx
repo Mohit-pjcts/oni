@@ -1,22 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { OniApi, type Health, type PendingApproval, type Thread } from "./api";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Mic, Square } from "lucide-react";
+import { type Health, type PendingApproval, type Thread } from "./api";
 import { AgentPane } from "./components/AgentPane";
 import { Background } from "./components/Background";
-import { Board } from "./components/Board";
-import { bubblesFrom, GlassChat, type Bubble } from "./components/GlassChat";
-import { HistoryTabs } from "./components/HistoryTabs";
-import { Landing } from "./components/Landing";
+import { AutomationsPanel } from "./components/automations/AutomationsPanel";
+import { KanbanBoard } from "./components/board/KanbanBoard";
+import { CalendarPanel } from "./components/calendar/CalendarPanel";
+import { ChatPanel } from "./components/chat/ChatPanel";
+import { InterruptGate } from "./components/chat/InterruptGate";
+import { CostPanel } from "./components/cost/CostPanel";
+import { HistoryPanel } from "./components/history/HistoryPanel";
+import { JournalPanel } from "./components/journal/JournalPanel";
 import { Media } from "./components/Media";
-import { Memory } from "./components/Memory";
+import { BrandMark } from "./components/nav/BrandMark";
 import { NavRail, type Tab } from "./components/nav/NavRail";
+import { TrailingCursor } from "./components/nav/TrailingCursor";
 import { SplitView } from "./components/SplitView";
 import { ThreadDrawer } from "./components/ThreadDrawer";
+import { Tabs, TabsContent } from "./components/ui/tabs";
 import { Usage } from "./components/Usage";
 import { VaultPane } from "./components/VaultPane";
+import { abandonLiveTurn, gatePayload, getActiveThread, oni, ownsApproval, setActiveThreadId, watchActiveThread } from "./lib/api";
 import { useTheme } from "./lib/theme";
 import { LiveBus } from "./live";
-import { useChat } from "./useChat";
-import { useVoice } from "./useVoice";
+import { useVoice, type VoiceControls } from "./useVoice";
 import heroPoster from "./assets/landing-hero.jpg";
 import heroVideo from "./assets/landing-hero.mp4";
 
@@ -24,18 +32,48 @@ import heroVideo from "./assets/landing-hero.mp4";
 const LETTERBOX = "#050105";
 const reduceMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Where the (single, long-lived) chat panel is shown: the full screen on the home view, a pane in the split view. */
+function ChatSlot({ host }: { host: HTMLElement }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { slot.current?.appendChild(host); }, [host]);
+  return <div ref={slot} className="h-full min-h-0" />;
+}
+
+function VoiceDock({ voice, notice }: { voice: VoiceControls; notice: string | null }) {
+  const live = voice.phase === "live", connecting = voice.phase === "connecting";
+  return (
+    <div className="pointer-events-none absolute right-4 top-3 z-30 flex flex-col items-end gap-1">
+      <button
+        type="button" disabled={connecting} onClick={() => (live ? voice.stop() : voice.start())} data-testid="voice-dock"
+        aria-label={live ? "End voice conversation" : "Start voice conversation"}
+        title={voice.credits != null ? `${voice.credits.toLocaleString()} voice credits left` : "Talk to Oni"}
+        className={`pointer-events-auto flex items-center gap-1.5 rounded-full border border-graphite/40 bg-card/80 px-3 py-1.5 text-xs backdrop-blur-md hover:bg-card ${live ? "text-accent-signal" : "text-muted-foreground"}`}
+      >
+        {live ? <Square className="size-3 fill-current" /> : <Mic className="size-3.5" />}
+        {live ? (voice.speaking ? "Oni is speaking · end" : "Listening · end") : connecting ? "Connecting…" : "Talk"}
+      </button>
+      {notice && <div className="pointer-events-auto max-w-xs rounded-xl border border-alarm/50 bg-alarm/15 px-3 py-1.5 text-xs text-foreground">{notice}</div>}
+    </div>
+  );
+}
+
 export default function App() {
-  const api = useMemo(() => new OniApi(), []);
+  const api = oni;
   const bus = useMemo(() => new LiveBus(api), [api]);
   const { resolvedTheme } = useTheme();
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [active, setActive] = useState<string | null>(null);  // null = the wallpaper start screen
+  const [active, setActive] = useState<string | null>(getActiveThread());  // null = the home view
+  const [chatKey, setChatKey] = useState(0);  // bumps only when the user opens another thread: a first message must not remount the chat
   const [health, setHealth] = useState<Health | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [drawer, setDrawer] = useState(false);
-  const [pending, setPending] = useState<{ threadId: string; prompt: string } | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [turnTick, setTurnTick] = useState(0);  // a finished turn may have changed the board, calendar or journal: those panels reload
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+
+  // One chat panel for the whole session. It is rendered into a detached node that moves between the home view and the
+  // split view, so switching views never remounts it (a remount would reload history and drop a reply mid-stream).
+  const host = useMemo(() => { const el = document.createElement("div"); el.className = "h-full min-h-0"; return el; }, []);
 
   const refresh = useCallback(async () => {
     if (document.hidden) return;
@@ -46,51 +84,49 @@ export default function App() {
   }, [api]);
   useEffect(() => { void refresh(); const id = setInterval(refresh, 5000); return () => clearInterval(id); }, [refresh]);
 
-  const current = threads.find((t) => t.id === active);
-  const chat = useChat(api, active, !!current?.running);
-  const voice = useVoice(api, useCallback((tid: string) => { setActive(tid); setTab("chat"); void refresh(); }, [refresh]));
+  // The chat creates a thread on a first message; the app only has to notice.
+  useEffect(() => watchActiveThread((id) => { setActive(id); void refresh(); }), [refresh]);
 
-  // One live feed for the whole app: which threads are busy, and which approvals are waiting (typed and voice turns alike).
+  const open = useCallback((id: string | null) => {
+    abandonLiveTurn();
+    setActiveThreadId(id);
+    setChatKey((k) => k + 1);
+    setTab("chat"); setDrawer(false);
+  }, []);
+  const voice = useVoice(api, useCallback((tid: string) => { open(tid); void refresh(); }, [open, refresh]));
+
+  // The live feed tells us about approvals raised by turns this chat didn't start (voice, automations, another client).
   useEffect(() => {
     const loadApprovals = () => api.approvals().then(setApprovals).catch(() => undefined);
     void loadApprovals();
     const off = bus.subscribe((e) => {
-      const tid = e.data.thread_id as string | undefined;
-      if (e.type === "turn_started" && tid) setBusy((b) => new Set(b).add(tid));
-      else if ((e.type === "result" || e.type === "error") && tid) setBusy((b) => { const n = new Set(b); n.delete(tid); return n; });
-      else if (e.type === "approval_request") void loadApprovals();
+      if (e.type === "approval_request") void loadApprovals();
       else if (e.type === "approval_resolved") setApprovals((a) => a.filter((x) => x.id !== e.data.id));
+      else if (e.type === "result" || e.type === "error") setTurnTick((n) => n + 1);
     });
     bus.start();
     return () => { off(); bus.stop(); };
   }, [api, bus]);
 
-  const send = useCallback(async (text: string) => {
-    voice.clear();
-    if (active) { void chat.send(text); return; }
-    const t = await api.newThread(text.slice(0, 48));
-    setPending({ threadId: t.id, prompt: text });
-    setActive(t.id); void refresh();
-  }, [active, api, chat, refresh, voice]);
+  useEffect(() => { setVoiceNotice(voice.error); }, [voice.error]);
 
-  // A first message from the start screen: wait until the new thread's (empty) history has loaded, then send it.
-  useEffect(() => {
-    if (pending && chat.ready && active === pending.threadId) { void chat.send(pending.prompt); setPending(null); }
-  }, [pending, chat, active]);
-
-  const newChat = () => { setActive(null); setTab("chat"); setDrawer(false); voice.clear(); };
-  const remove = async (id: string) => { await api.deleteThread(id); if (active === id) setActive(null); await refresh(); };
+  const remove = async (id: string) => { await api.deleteThread(id); if (active === id) open(null); await refresh(); };
 
   const onChatTab = tab === "chat";
   const landing = onChatTab && active === null;
   const split = onChatTab && active !== null;
   const dark = resolvedTheme === "dark";
-  const voiceMode = voice.phase !== "idle" || voice.lines.length > 0;
-  const bubbles: Bubble[] = voiceMode ? voice.lines.map((l) => ({ id: `v${l.id}`, who: l.who, text: l.text })) : bubblesFrom(chat.view.items);
-  const running = chat.view.running || (active !== null && busy.has(active));
-  const mine = approvals.filter((a) => !active || a.thread_id === active);
-  const notice = voice.error ?? chat.error;
-  const voiceControls = { phase: voice.phase, speaking: voice.speaking, credits: voice.credits, start: () => void voice.start(), stop: () => void voice.stop() };
+  const foreign = approvals.filter((a) => !ownsApproval(a.id));
+  const voiceControls: VoiceControls = { phase: voice.phase, speaking: voice.speaking, credits: voice.credits, start: () => void voice.start(), stop: () => void voice.stop() };
+
+  const approvalStrip = foreign.length > 0 && (
+    <div className="absolute inset-x-0 top-0 z-30 mx-auto flex max-w-xl flex-col gap-2 p-3" data-testid="foreign-approvals">
+      {foreign.map((a) => (
+        <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })}
+          onApprove={() => void api.answer(a.id, true)} onDecline={() => void api.answer(a.id, false)} />
+      ))}
+    </div>
+  );
 
   return (
     <div className="relative flex h-screen overflow-hidden bg-background" style={{ background: landing && dark ? LETTERBOX : undefined }}>
@@ -98,30 +134,43 @@ export default function App() {
         ? <img src={heroPoster} alt="" className="fixed inset-0 z-0 h-full w-full object-contain" />
         : <video className="fixed inset-0 z-0 h-full w-full object-contain" src={heroVideo} poster={heroPoster} autoPlay loop muted playsInline aria-hidden />)}
       {split && <div className="split-backdrop" style={{ backgroundImage: `url(${heroPoster})` }} aria-hidden />}
+      <TrailingCursor />
 
-      <NavRail activeTab={tab} onChange={(t) => { setTab(t); setDrawer(false); }} onThreads={() => setDrawer((d) => !d)} onNew={newChat} glass={landing} />
-      {drawer && <ThreadDrawer threads={threads} active={active} onSelect={(id) => { setActive(id); setTab("chat"); setDrawer(false); voice.clear(); }} onNew={newChat} onDelete={remove} onClose={() => setDrawer(false)} />}
+      <NavRail activeTab={tab} onChange={(t) => { setTab(t); setDrawer(false); }} onThreads={() => setDrawer((d) => !d)} onNew={() => open(null)} glass={landing} />
+      {drawer && <ThreadDrawer threads={threads} active={active} onSelect={(id) => open(id)} onNew={() => open(null)} onDelete={remove} onClose={() => setDrawer(false)} />}
+
+      {/* The chat panel itself lives here, always mounted; the slots below show it. */}
+      {createPortal(<ChatPanel key={chatKey} greetingName="Mohit" />, host)}
 
       <main className="relative z-10 min-w-0 flex-1">
         {!health && <div className="absolute inset-x-0 top-0 z-30 bg-alarm/20 px-3 py-1 text-center text-xs text-foreground">Can't reach the backend. Start it with `oni-server`.</div>}
-        {landing && <Landing onSend={(t) => void send(t)} voice={voiceControls} notice={notice} />}
+        {approvalStrip}
+        {landing && <ChatSlot host={host} />}
         {split && (
           <div className="dark h-full">
-            <SplitView
-              a={<VaultPane api={api} bus={bus} />}
-              b={<AgentPane api={api} bus={bus} />}
-              c={<GlassChat bubbles={bubbles} running={running} tainted={chat.view.tainted} approvals={mine} notice={notice}
-                            onSend={(t) => void send(t)} onStop={() => void chat.stop()} onAnswer={(id, ok) => void chat.answer(id, ok)} voice={voiceControls} />}
-            />
+            <SplitView a={<VaultPane api={api} bus={bus} />} b={<AgentPane api={api} bus={bus} />} c={<ChatSlot host={host} />} />
           </div>
         )}
+        {onChatTab && <VoiceDock voice={voiceControls} notice={voiceNotice} />}
         {!onChatTab && (
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center justify-end px-4 pt-2"><Usage health={health} /></div>
-            <div className="min-h-0 flex-1">
-              {tab === "history" ? <HistoryTabs api={api} chat={chat} />
-                : <div className="legacy">{tab === "board" ? <Board api={api} /> : tab === "memory" ? <Memory api={api} /> : tab === "background" ? <Background api={api} /> : <Media api={api} />}</div>}
-            </div>
+          <div className="flex h-full min-h-0 flex-col gap-4 p-4">
+            <header className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <BrandMark />
+                <h1 className="font-heading text-lg font-semibold tracking-tight">Oni</h1>
+              </div>
+              <Usage health={health} />
+            </header>
+            <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1">
+              <TabsContent value="history" className="min-h-0"><HistoryPanel key={`${active ?? "none"}-${turnTick}`} threadId={active ?? undefined} /></TabsContent>
+              <TabsContent value="journal" className="min-h-0"><JournalPanel key={`j-${turnTick}`} /></TabsContent>
+              <TabsContent value="cost" className="min-h-0"><CostPanel key={`c-${turnTick}`} /></TabsContent>
+              <TabsContent value="board" className="h-full min-h-0"><KanbanBoard key={`b-${turnTick}`} /></TabsContent>
+              <TabsContent value="calendar" className="min-h-0"><CalendarPanel key={`k-${turnTick}`} /></TabsContent>
+              <TabsContent value="automations" className="min-h-0"><AutomationsPanel key={`a-${turnTick}`} /></TabsContent>
+              <TabsContent value="background" className="min-h-0 overflow-y-auto"><div className="legacy"><Background api={api} /></div></TabsContent>
+              <TabsContent value="media" className="min-h-0 overflow-y-auto"><div className="legacy"><Media api={api} /></div></TabsContent>
+            </Tabs>
           </div>
         )}
       </main>

@@ -119,7 +119,7 @@ async def test_phone_turn_declines_approvals_and_says_so(tmp_path):
     assert "held back send_email" in out["content"] and out["phone_actions"] == []
 
 
-async def test_health_sync_endpoint_and_marker_stripped_for_memory_review(tmp_path):
+async def test_health_sync_endpoint_and_marker_stripped(tmp_path):
     app = create_app(engine=PhoneEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})]), schedule_jobs=False)
     async with client(app) as c:
         r = (await c.post("/phone/health-sync", json={"content": "steps 7000"})).json()

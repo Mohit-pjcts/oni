@@ -714,3 +714,41 @@ keyword-trained reranker. Not done.
 34.5 NOT DONE / NOT VERIFIED: no live run (a real run would type into a real chat; not approved). The fix is proven on the exact goal text offline, not
   by a live WhatsApp run. Stage still has no "this task sent something" field in its result, so a failed run can still hide an action; the hint is
   the mitigation. Slowness (~25-40 s per run) was not touched.
+
+## 35. Memory is the Vault only; v1's chat, History and tabs ported; Board and Calendar under Oni's control (2026-12-14)
+
+35.1 ASK: "copy the chat ui, conversation ui exactly from oni v1, include stage (backstage and onstage) calls in the conversation, remove memory,
+  anything Oni needs should come from the Vault, get the other tabs, not Claude Code." Clarified: removing memory must NOT make Oni dumber (it should
+  still remember what matters, via the Vault plan), and the Board and Calendar must be under Oni's control AND hand-editable.
+35.2 MEMORY REMOVED. Deleted `facts.py`, `memory_review.py`, their tests, the `/memory/*` endpoints, the daily review job and the Memory tab. Memory is
+  now the Vault alone: rule 5 of the prompt and `vault_writeback` (dated, cited, deduplicated, logged) already existed from A3. New safety net
+  `writeback_sweep.py`: once a chat has been quiet for 90 s, a Haiku "memory pass" (`run_job`, kind `sweep`, defers above 70% usage) reads ONLY
+  Mohit's and Oni's messages (never tool or web output), skips any conversation where a turn was tainted, may call only `search_vault` and
+  `vault_writeback`, and writes missed durable facts straight into the Vault (ungated, per ADRs 0001-0003). A per-thread cursor means nothing is swept twice; conversations
+  that existed at first start are baselined, not mined. Sweep, brief and automation threads are now hidden from `/threads`.
+35.3 PORT. v1's `ChatPanel`, `InterruptGate`, History (Conversation / Stage / Onstage), Journal, Cost, Board, Calendar and Automations components were
+  copied unchanged; `dashboard/src/lib/api.ts` is a thin client with v1's shapes answered by v2's endpoints (thread ids, `POST /threads/{id}/turns`
+  SSE, approvals via `/approvals/{id}`). `ChatPanel` is mounted once through a portal that moves between the home screen and the split view's chat
+  pane, so a stream survives the switch. Not ported: Claude Code tab (no such delegate in v2), Workflows (nothing produces them), generated UI.
+  Automations: v1's panel over v2's model is lossy (hour is parsed from the trigger text; no "Run now").
+35.4 NEW BACKEND (loopback-only like `/history/*`): `GET /history/trace` (v1's per-conversation trace: tool calls joined with results; a Backstage/iPhone
+  call carries its Stage `run-...` id, parsed from the tool output, so the UI links to Stage's own step log), `/stage/runs`, `/stage/runs/{id}`,
+  `/stage/onstage` (read Stage's `runs/` directory), `/diary`, `/calendar` (+ `/calendar/events`), `/cost`, `/uploads`, `/voice/transcribe`, board `position`.
+  Journal = `Diary/` notes in the Vault (`diary: true`, never `oni: true`, so Oni cannot edit them); Calendar reads the semester notes plus "Calendar - Added Events".
+35.5 ONI CONTROLS BOARD AND CALENDAR. Board tools already existed; new `schedule_list/add/update/delete` over the same `calendar_store` the Calendar tab uses
+  (ungated: local and reversible, like the board). The prompt tells Oni he also edits by hand, so list before changing.
+35.6 BUG FOUND BY THE LIVE CHECK: `calendar_store._write_added` regenerated the whole "Calendar - Added Events" note and DROPPED its `para:` frontmatter line
+  (also true in v1's copy). Now it keeps the note's existing frontmatter and only bumps `updated`; regression test added. The one real write was reverted
+  with `git checkout` (the Vault was otherwise clean).
+35.7 VERIFIED (real backend, real Claude, headless Chrome; 258 backend tests pass, tsc clean, vitest pass):
+  - every tab renders with no console errors: Chat home and split view, History/Conversation (Backstage calls for a real WhatsApp turn show with the three Stage run ids),
+    Stage (real runs), Onstage (real journal), Journal (real diary), Calendar (287 real events), Cost, Board, Automations.
+  - typed "remember I prefer oat milk" in the dashboard chat box: the thread was created, the stream rendered, `vault_writeback` wrote Inbox + Write-back Log
+    (first call had empty args and was rejected by validation, the retry worked); a BRAND-NEW thread then answered "oat milk (Inbox.md, noted 2026-12-14)" after
+    searching; the memory pass ran on that thread, searched, found it saved and wrote nothing. Test lines reverted from the Vault, test threads deleted.
+  - Oni added a board card and a calendar study block through the tools; I edited both by hand through the API; Oni's next look reported my edits. Cleaned up.
+  - approval gate: asked Oni to iMessage a dummy number; the ported `InterruptGate` card showed the real recipient and text, Decline resumed the same stream and Oni
+    said nothing was sent (Approve not clicked: it would send). Cosmetic: the card's title is clipped at the top edge of the chat pane until scrolled.
+  - benchmark (private, read-only): 63 hand-written questions recall@1 0.70 / @3 0.91 / @5 0.95, no-hit false positives 0/3; held-out 1043 generated: @5 0.92. Same band as 21.3.
+35.8 NOT VERIFIED: drag-and-drop reorder in a real browser (backend `position` is tested); Calendar manual add/edit by click; the Tauri app was not rebuilt; the iPhone/phone PWA cannot reach
+  the new loopback-only tabs; no real Gmail/Google Calendar. The `daily` helper in `scheduler.py` is now unused.

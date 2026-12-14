@@ -47,6 +47,7 @@ TURN_TIMEOUT_S = 900
 SAFE_TOOLS = (
     "search_vault", "read_vault_note", "vault_writeback", "write_vault_note", "update_vault_note",
     "list_board_tasks", "add_board_task", "update_board_task", "move_board_task", "delete_board_task",
+    "schedule_list", "schedule_add", "schedule_update", "schedule_delete",
     "list_media", "notify_me",
     "search_emails", "read_email", "get_thread", "list_inbox_threads", "list_email_labels", "list_email_filters",
     "google_calendar_now", "google_calendar_list", "google_calendar_events", "google_calendar_search",

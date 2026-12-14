@@ -5,6 +5,7 @@ import { CHECK_EVERY_MS, LOW_CREDITS_NOTE, shouldWarn, WARN_GRACE_MS } from "./v
 
 export interface VoiceLine { id: number; who: "you" | "oni"; text: string }
 export type VoicePhase = "idle" | "connecting" | "live";
+export interface VoiceControls { phase: VoicePhase; speaking: boolean; credits: number | null; start: () => void; stop: () => void }
 
 /** Realtime voice: ElevenLabs' fast agent talks; real work goes to Oni through the `ask_oni` client tool (loopback). */
 export function useVoice(api: OniApi, onThread: (threadId: string) => void) {

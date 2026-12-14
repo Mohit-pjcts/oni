@@ -88,7 +88,7 @@ later when Claude limits hit.
 15. **Media Library:** `~/Documents/OniMedia/` (by date/kind) + sidecar JSON per file (prompt,
     engine, cost, thread); LoRAs/models in `OniMedia/models/`; Vault Notes may link/embed;
     dashboard Media gallery. Not in the Vault.
-16. **Background jobs** (memory review queue, automations) run on the subscription with Haiku,
+16. **Background jobs** (memory pass, automations) run on the subscription with Haiku,
     deferring when the 5-hour window is >70% used. Watchdog is plain code.
 17. **Sequencing:** thin core → new capabilities → port v1 in waves.
 18. **Vault upgrade (other AI's plan) lives only in v2** (no v1 changes). Its rules are kept:
@@ -174,7 +174,7 @@ iPhone app ────────┼─ HTTP/SSE (tailnet) ─► oni backend 
                                              ├─ approvals (pending gates → dashboard click)
                                              └─ Langfuse (OpenInference instrumentor)
 oni-tools MCP (127.0.0.1, long-lived) ◄─ mounted by the engine, by `oni` launcher, by codex
-   vault · facts · gmail/calendar · mac · stage · phone · board · codex · elevenlabs · runpod · media
+   vault · gmail/calendar · mac · stage · phone · board · codex · elevenlabs · runpod · media
 Stage (TS service, unchanged, HTTP)      OniMedia/ (Media Library)      OniVault (git)
 ```
 Keep v1's durable rules: loopback-only for full tool I/O and screen endpoints

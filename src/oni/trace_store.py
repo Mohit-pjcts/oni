@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +38,18 @@ CREATE INDEX IF NOT EXISTS idx_trace_thread ON trace_events(thread_id, id);
 KEPT = {"prompt", "turn_started", "text", "tool_use", "tool_result", "approval_request", "approval_resolved",
         "taint", "result", "error", "engine_switch"}  # not "thinking" (large, private) or "usage" (noise)
 MAX_FIELD = 4000  # characters kept per string field
+STAGE_RUN = re.compile(r"\brun-[\w-]+")  # Backstage prints "Backstage run run-jev-..." and Stage logs under that id
+SPOKEN_SUFFIX = re.compile(r"\n*\(This will be read aloud:.*\)\s*$", re.S)  # the voice endpoint's instruction to Oni, not Mohit's words
+STAGE_TOOLS = ("backstage", "iphone")  # tool names (after the MCP prefix) whose output names a Stage run
+
+
+def _iso(ts: float | None) -> str | None:
+    return None if ts is None else datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+def _short(name: str) -> str:
+    """`mcp__oni__backstage` -> `backstage`: the History rows show the tool, not the transport."""
+    return name.removeprefix("mcp__oni__")
 
 
 def _clip(value: Any) -> Any:
@@ -115,3 +130,80 @@ class TraceStore:
                 step["result"] = None if r is None else {**r["data"], "took_s": round(r["ts"] - e["ts"], 2)}
             steps.append(step)
         return {"summary": self._summary(turn_id), "steps": steps}
+
+    # -- the History tab's conversation view ---------------------------------------------
+    def thread_trace(self, thread_id: str, limit: int = 30, before: int | None = None) -> dict:
+        """One thread's turns as the dashboard's Conversation view reads them: oldest first, each turn a prompt, an
+        ordered list of events (assistant text, tool calls joined with their results, approvals, taint, errors) and the
+        final reply. ``index`` is the turn's position in the thread, so "load earlier" can page with ``before``."""
+        order = [r["turn_id"] for r in self._db.execute(
+            "SELECT turn_id FROM trace_events WHERE thread_id=? GROUP BY turn_id ORDER BY MIN(id)", (thread_id,)).fetchall()]
+        stop = len(order) if before is None else max(0, min(before, len(order)))
+        start = max(0, stop - limit)
+        return {"thread_id": thread_id, "total_turns": len(order),
+                "turns": [self._conversation_turn(i, order[i]) for i in range(start, stop)]}
+
+    def _conversation_turn(self, index: int, turn_id: str) -> dict:
+        ev = self._events(turn_id)
+        results = {e["data"].get("id"): e for e in ev if e["type"] == "tool_result"}
+        prompt = next((e["data"].get("text", "") for e in ev if e["type"] == "prompt"), None)
+        events: list[dict] = []
+        reply: str | None = None
+        for e in ev:
+            d, kind = e["data"], e["type"]
+            if kind == "text":
+                events.append({"kind": "assistant", "text": d.get("text", ""), "agent": d.get("agent") or "oni",
+                               "started_at": _iso(e["ts"])})
+            elif kind == "tool_use":
+                events.append(self._tool_event(e, results.get(d.get("id"))))
+            elif kind == "approval_request":
+                events.append({"kind": "context", "label": f"Approval requested: {_short(str(d.get('tool', '')))}",
+                               "content": f"{d.get('reason', '')}\n\n{json.dumps(d.get('input'), indent=2, default=str)}".strip()})
+            elif kind == "approval_resolved":
+                events.append({"kind": "context", "label": "Approval answered",
+                               "content": "approved" if d.get("approved") else "declined"})
+            elif kind == "taint":
+                events.append({"kind": "context", "label": "Turn tainted", "content": f"{d.get('tool', '')}: {d.get('reason', '')}"})
+            elif kind == "engine_switch":
+                events.append({"kind": "context", "label": "Engine switched", "content": f"{d.get('from')} to {d.get('to')}: {d.get('reason', '')}"})
+            elif kind == "error":
+                events.append({"kind": "assistant", "text": "", "status": "error", "error": d.get("message", "error"),
+                               "started_at": _iso(e["ts"])})
+            elif kind == "result":
+                reply = d.get("text") or None
+        return {"index": index, "user": None if prompt is None else {"content": SPOKEN_SUFFIX.sub("", prompt)}, "events": events, "reply": reply}
+
+    @staticmethod
+    def _tool_event(use: dict, result: dict | None) -> dict:
+        d = use["data"]
+        out = None if result is None else result["data"].get("preview")
+        ok = None if result is None else result["data"].get("ok", True)
+        name = _short(str(d.get("name", "")))
+        event = {
+            "kind": "tool", "id": str(d.get("id", "")), "agent": d.get("agent") or "oni", "name": name, "input": d.get("input"),
+            "output": out, "status": "pending" if result is None else ("ok" if ok else "error"),
+            "error": None if ok is not False else (out or "failed"),
+            "started_at": _iso(use["ts"]), "ended_at": None if result is None else _iso(result["ts"]),
+            "duration_ms": None if result is None else round((result["ts"] - use["ts"]) * 1000),
+        }
+        if name.startswith(STAGE_TOOLS) and isinstance(out, str) and (m := STAGE_RUN.search(out)):
+            event["stage_run_id"] = m.group(0)
+        return event
+
+    def tainted_since(self, thread_id: str, since: float) -> bool:
+        """True if untrusted content reached the main agent in this thread at or after ``since``."""
+        row = self._db.execute("SELECT 1 FROM trace_events WHERE thread_id=? AND type='taint' AND ts>=? LIMIT 1", (thread_id, since)).fetchone()
+        return row is not None
+
+    # -- the Cost tab -----------------------------------------------------------------------
+    def cost_windows(self, now: float | None = None) -> dict:
+        """Turns and the SDK's own cost estimate per window. On the subscription the dollar figure is what the same
+        usage would cost at API prices, not a charge."""
+        now = now or time.time()
+        midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        rows = self._db.execute("SELECT ts, data FROM trace_events WHERE type='result'").fetchall()
+        out = {}
+        for key, since in (("today", midnight), ("week", now - 7 * 86400), ("all_time", 0.0)):
+            costs = [json.loads(r["data"]).get("cost_usd") or 0.0 for r in rows if r["ts"] >= since]
+            out[key] = {"turns": len(costs), "usd": round(sum(costs), 4)}
+        return out

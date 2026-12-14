@@ -1,15 +1,18 @@
-import { Brain, CalendarClock, History, Image, Kanban, MessageSquare, PanelLeft, SquarePen, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarClock, CalendarDays, DollarSign, History, Image, Kanban, MessageSquare, PanelLeft, SquarePen, Zap, type LucideIcon } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
-export type Tab = "chat" | "history" | "memory" | "board" | "background" | "media";
+export type Tab = "chat" | "history" | "journal" | "cost" | "board" | "calendar" | "automations" | "background" | "media";
 
 const NAV_ITEMS: { value: Tab; label: string; icon: LucideIcon }[] = [
   { value: "chat", label: "Chat", icon: MessageSquare },
   { value: "history", label: "History", icon: History },
-  { value: "memory", label: "Memory", icon: Brain },
+  { value: "journal", label: "Journal", icon: BookOpen },
+  { value: "cost", label: "Cost", icon: DollarSign },
   { value: "board", label: "Board", icon: Kanban },
-  { value: "background", label: "Brief & automations", icon: CalendarClock },
+  { value: "calendar", label: "Calendar", icon: CalendarDays },
+  { value: "automations", label: "Automations", icon: Zap },
+  { value: "background", label: "Brief & alerts", icon: CalendarClock },
   { value: "media", label: "Media", icon: Image },
 ];
 

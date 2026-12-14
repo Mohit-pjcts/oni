@@ -1,7 +1,7 @@
 """Run an unattended prompt as a visible background Thread (automations, the daily brief).
 
 It goes through the same :class:`~oni.turns.TurnManager` as a chat turn, so the run shows up in the
-dashboard (thread ``kind`` is ``automation``/``brief``, never fed to memory review), streams events, and
+dashboard (thread ``kind`` is ``automation``/``brief``, never shown as a chat), streams events, and
 can be stopped. Jobs use Haiku, never fail over to Codex, and yield when the subscription is busy
 (PLAN decision 16).
 """

@@ -54,6 +54,13 @@ trusted. Handle it like this:
 - **Board** (Mohit's kanban, columns todo / in-progress / in-review / done, tasks like ONI-3):
   `list_board_tasks`, `add_board_task`, `update_board_task`, `move_board_task`,
   `delete_board_task`. Use it when he says task, todo, board, or "add this to my list".
+  The Board tab shows the same tasks and he edits it by hand too, so list before you change anything
+  and never assume your last view is current.
+- **Calendar** (the Calendar tab of the dashboard: his timetable, tutorials, exams, deadlines and study
+  blocks from the Vault, plus what he or you add): `schedule_list`, `schedule_add`, `schedule_update`,
+  `schedule_delete`. This is the calendar for "when is my exam", "what's due this week", "add a study
+  block". Apple Calendar and Google Calendar below are different calendars: use them only when he names
+  them or the event must reach his phone or other people. `schedule_list` first, then change by event id.
 - **Email (Gmail)**: `search_emails`, `read_email`, `get_thread`, `list_inbox_threads`,
   `list_email_labels`, `list_email_filters`, downloads; writes `send_email`,
   `gmail_modify_labels` (archive = remove INBOX), `gmail_create_filter`, `gmail_delete_filter`.

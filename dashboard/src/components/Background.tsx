@@ -1,35 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AlertEntry, AlertSettings, Automation, BriefEntry, BriefSettings, OniApi } from "../api";
+import type { AlertEntry, AlertSettings, BriefEntry, BriefSettings, OniApi } from "../api";
 
 const hours = Array.from({ length: 24 }, (_, i) => i);
 const fmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
-/** The daily brief (opt-in, read-only) and unattended automations. Times are HKT. */
+/** The daily brief and the material-change alerts (both opt-in, read-only). Times are HKT. Automations have their own tab. */
 export function Background({ api }: { api: OniApi }) {
   const [brief, setBrief] = useState<{ settings: BriefSettings; history: BriefEntry[] } | null>(null);
-  const [autos, setAutos] = useState<Automation[]>([]);
   const [alerts, setAlerts] = useState<{ settings: AlertSettings; history: AlertEntry[] } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", goal: "", hour: "", tool: "", recipients: "" });
 
   const load = useCallback(async () => {
-    try { setBrief(await api.brief()); setAutos(await api.automations()); setAlerts(await api.alerts()); } catch (e) { setNote((e as Error).message); }
+    try { setBrief(await api.brief()); setAlerts(await api.alerts()); } catch (e) { setNote((e as Error).message); }
   }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   const act = async (label: string, fn: () => Promise<unknown>, done?: (r: any) => string) => {
     setBusy(label); setNote(null);
     try { const r = await fn(); if (done) setNote(done(r)); await load(); } catch (e) { setNote((e as Error).message); } finally { setBusy(null); }
-  };
-
-  const add = (e: React.FormEvent) => {
-    e.preventDefault();
-    const recipients = form.recipients.split(",").map((r) => r.trim()).filter(Boolean);
-    void act("add", () => api.addAutomation({
-      name: form.name, goal: form.goal, hour: form.hour === "" ? null : Number(form.hour),
-      pre_approved: form.tool ? [{ tool: form.tool, recipients }] : [],
-    }), () => "Automation added.").then(() => setForm({ name: "", goal: "", hour: "", tool: "", recipients: "" }));
   };
 
   const s = brief?.settings;
@@ -76,33 +65,6 @@ export function Background({ api }: { api: OniApi }) {
         </ul>
       </section>
 
-      <section>
-        <h2>Automations</h2>
-        <p className="muted">Unattended jobs. An automation may be pre-approved to send an iMessage or email ONLY to the exact recipients you list, and only while it has not read untrusted content. Everything else still needs a click, and with no one there that is a denial.</p>
-        <ul className="facts">
-          {autos.map((a) => (
-            <li key={a.id} className="card">
-              <div className="card-top"><strong>{a.name}</strong><span className="chip">{a.hour === null ? "on demand" : `daily ${fmt(a.hour)}`}</span></div>
-              <p>{a.goal}</p>
-              {a.pre_approved.map((p) => <small key={p.tool}>Pre-approved: {p.tool} to {p.recipients.join(", ")}<br /></small>)}
-              {a.last_run && <small>Last run: {a.last_run.status} — {a.last_run.summary.slice(0, 160)}</small>}
-              <div className="card-actions">
-                <label><input type="checkbox" checked={a.enabled} onChange={(e) => void act("auto", () => api.setAutomationEnabled(a.id, e.target.checked))} /> Enabled</label>
-                <button disabled={busy !== null} onClick={() => void act("auto", () => api.runAutomation(a.id), (r) => `Run ${r.status}${r.error ? `: ${r.error}` : ""}`)}>Run now</button>
-                <button onClick={() => void act("auto", () => api.deleteAutomation(a.id))}>Delete</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <form className="add-task" onSubmit={add}>
-          <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input placeholder="What should it do?" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} />
-          <select aria-label="Hour" value={form.hour} onChange={(e) => setForm({ ...form, hour: e.target.value })}><option value="">on demand</option>{hours.map((h) => <option key={h} value={h}>daily {fmt(h)}</option>)}</select>
-          <select aria-label="Pre-approve" value={form.tool} onChange={(e) => setForm({ ...form, tool: e.target.value })}><option value="">no pre-approval</option><option value="send_imessage">pre-approve iMessage</option><option value="send_email">pre-approve email</option></select>
-          {form.tool && <input placeholder="exact recipients, comma separated" value={form.recipients} onChange={(e) => setForm({ ...form, recipients: e.target.value })} />}
-          <button className="primary" disabled={!form.name.trim() || !form.goal.trim() || (!!form.tool && !form.recipients.trim())}>Add</button>
-        </form>
-      </section>
     </div>
   );
 }

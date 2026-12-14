@@ -21,8 +21,6 @@ export interface Health {
 }
 export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string }
 export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
-export interface PendingFact { id: number; content: string; thread_id: string | null; status: string; created_at: number }
-export interface ReviewReport { deferred: boolean; threads_scanned: number; proposed: string[]; errors: string[] }
 export interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
@@ -84,7 +82,7 @@ export class SseParser {
 export class OniApi {
   constructor(
     // VITE_ONI_SAME_ORIGIN=1 is set for the build the backend itself serves (phone/PWA): relative URLs.
-    private base: string = import.meta.env?.VITE_ONI_SAME_ORIGIN ? "" : import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765",
+    readonly base: string = import.meta.env?.VITE_ONI_SAME_ORIGIN ? "" : import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765",
   ) {}
 
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -121,10 +119,6 @@ export class OniApi {
   patchTask = (ref: string, patch: Partial<Pick<Task, "title" | "description" | "priority" | "column">>) =>
     this.json<Task>(`/board/${ref}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
   deleteTask = (ref: string) => this.json<Task>(`/board/${ref}`, { method: "DELETE" });
-  pendingFacts = () => this.json<PendingFact[]>("/memory/pending");
-  approveFact = (id: number) => this.json<{ message: string }>(`/memory/pending/${id}/approve`, { method: "POST" });
-  declineFact = (id: number) => this.json<void>(`/memory/pending/${id}/decline`, { method: "POST" });
-  runMemoryReview = () => this.json<ReviewReport>("/memory/review/run-now", { method: "POST" });
   automations = () => this.json<Automation[]>("/automations");
   addAutomation = (a: { name: string; goal: string; hour: number | null; pre_approved: PreApproval[] }) =>
     this.json<Automation>("/automations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
@@ -145,8 +139,8 @@ export class OniApi {
   media = (kind?: string) => this.json<MediaItem[]>(`/media${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
 
   /** Start a turn and stream its events. The turn keeps running server-side if this is aborted. */
-  turn = (id: string, prompt: string, signal?: AbortSignal) =>
-    this.stream(`/threads/${id}/turns`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt }), signal });
+  turn = (id: string, prompt: string, signal?: AbortSignal, attachments: string[] = []) =>
+    this.stream(`/threads/${id}/turns`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt, attachments }), signal });
 
   /** Reattach to the latest turn on a thread, replaying from event index `from`. */
   attach = (id: string, from = 0, signal?: AbortSignal) => this.stream(`/threads/${id}/events?from=${from}`, { signal });
