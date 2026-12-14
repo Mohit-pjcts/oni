@@ -29,6 +29,7 @@ from oni.tools import (
     runpod_volume_tools,
     schedule_tools,
     stage_tools,
+    task_tools,
     vault_tools,
 )
 from oni.tools.context import ToolContext
@@ -37,7 +38,7 @@ log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, stage_tools, phone_tools, runpod_volume_tools]
+MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools]
 
 
 class SpaceAwareServer(MCPServer):

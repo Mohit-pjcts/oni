@@ -171,6 +171,8 @@ class ClaudeEngine:
             # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
             **({"tools": []} if state.allowlist is not None else {}),
             can_use_tool=can_use_tool,
+            # Session-only Claude Code schedulers silently lose the task (a 1:00am call never ran); use schedule_task.
+            disallowed_tools=["CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"],
             hooks={
                 "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
                 "PostToolUse": [HookMatcher(hooks=[post_tool_use])],

@@ -957,3 +957,26 @@ Asked for one markdown file explaining Oni v2 end to end, and one with pictures 
 
 Verified: dashboard vitest, `tsc`, `build:served`, Cost tab re-screenshotted showing `$0.00`. Not verified: the
 HTML in Safari or on a narrow phone-width viewport (min width of each diagram is 720px, so it scrolls sideways there).
+
+## 46. Scheduled tasks: "call Rishabh at 1:00am" never ran (2026-12-15)
+
+Mohit asked Oni (dashboard Stream, 00:58) to WhatsApp-call Rishabh at 1:00am. Oni answered "scheduled for 1:00am", and
+nothing happened. Read from the real Stream (`/stream/turn/<id>`): Oni had used Claude Code's built-in **`CronCreate`**,
+whose own result said "Session-only (not written to disk, dies when Claude exits)". The engine's SDK session had no
+scheduler running, and Oni had no tool of its own for "do this later", so the model reached for the built-in and told
+Mohit it worked. (The first two Rishabh turns were a separate, fine outcome: two WhatsApp contacts are called
+Rishabh, Oni asked, then wrote Mohit's "frequently contacted one every time" rule to `Inbox.md`.)
+
+- `scheduled_tasks.py`: `TaskStore` (`scheduled_tasks.sqlite`, WAL) + `TaskRunner`. A 30 s ticker in the server fires due
+  tasks through `SpaceStream.submit(channel="scheduled", pinned=<Space>)`, so a task runs the real agent with the real
+  gates (a scheduled send still waits for a click) and shows in the Stream with a SCHEDULED badge. `repeat` = once /
+  daily / weekdays / weekly (HKT wall-clock kept). A task more than 10 min late (Mac asleep, server down) is marked
+  `missed` and Mohit gets a `notify_me` iMessage instead of a stale action firing at a surprising moment.
+- `tools/task_tools.py`: `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`. The tools process writes the
+  rows; the server process runs them; both open the same SQLite file (the existing two-process shape).
+- `ClaudeAgentOptions.disallowed_tools` now blocks `CronCreate/CronDelete/CronList/ScheduleWakeup/RemoteTrigger` for the
+  main agent: session-only schedulers lose the task silently, which is the worst failure mode. Main prompt names the
+  new tools (routing-blindness lesson).
+- Tests: `tests/test_scheduled_tasks.py` (10): parsing, past/empty/bad-repeat rejection, once-only claim, Space pin,
+  re-arm, weekday skip, missed + notify, submit failure, cancel, the three tools through MCP.
+- Pre-existing, unrelated: `tests/test_background.py` has 2 failures that also fail with this change stashed.

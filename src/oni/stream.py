@@ -40,7 +40,7 @@ MAX_CONCURRENT = 3
 ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (fixed system/tool overhead excluded)
 PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
-CHANNELS = ("dashboard", "talk", "cli", "phone")
+CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
 @dataclass

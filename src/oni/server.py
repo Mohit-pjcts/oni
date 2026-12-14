@@ -39,6 +39,7 @@ from oni.media import MediaLibrary
 from oni.notify import Notifier
 from oni.phone import PHONE_MARKER, PhoneStore
 from oni.router import SpaceRouter
+from oni.scheduled_tasks import TaskRunner, TaskStore
 from oni.scheduler import ticker
 from oni.spaces import SpaceRegistry
 from oni.stream import SpaceStream
@@ -190,6 +191,8 @@ def create_app(
     stream = SpaceStream(threads, turns, spaces, usage, settings, router=space_router.route,
                          vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest)
 
+    task_runner = TaskRunner(TaskStore(), stream, notifier)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stream.start()
@@ -202,6 +205,7 @@ def create_app(
             asyncio.create_task(ticker("working log", stream.log_idle_sessions, every=600.0)),
             asyncio.create_task(ticker("memory pass", sweep.run_pending, every=60.0)),
             asyncio.create_task(ticker("automations", automation_runner.run_due)),
+            asyncio.create_task(ticker("scheduled tasks", task_runner.run_due, every=30.0)),
             asyncio.create_task(ticker("brief", brief.run_if_due)),
             asyncio.create_task(ticker("alerts", alerts.check, every=300.0)),
         ] if schedule_jobs else []
