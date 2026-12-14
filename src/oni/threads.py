@@ -1,5 +1,11 @@
 """Thread store: Oni owns the transcript, not the engine.
 
+Since Spaces (docs/plans/spaces.md) a Thread of ``kind="space"`` is one hidden **session** of a
+Space (``project_id`` holds the Space id, ``"none"`` for the no-space bucket). A Space has at most
+one open session; it rolls over to a fresh one when its context grows past the budget, so the
+user sees one continuous **Stream** while each session stays small. Taint lives on the session
+and lasts until rollover or an Untaint click.
+
 Each Thread keeps its own ordered messages plus the engine-native ``session_id`` used to
 resume cheaply (prompt cache stays warm). If the engine changes (Phase B failover), the
 messages here are replayed into the new engine, so no context is lost.
@@ -39,6 +45,21 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, id);
 """
 
+# Columns added after the first release; ALTERed in on open so existing databases keep working.
+THREAD_COLUMNS = {
+    "kind": "TEXT NOT NULL DEFAULT 'chat'",
+    "taint": "TEXT",  # JSON list of reasons while the session is tainted, NULL when clean
+    "context_tokens": "INTEGER NOT NULL DEFAULT 0",  # prompt size of the session's last model call
+    "carryover": "TEXT",  # text handed to the session's next turn (a re-filed exchange)
+    "closed_at": "REAL",  # set when a session rolls over or is closed
+    "logged_at": "REAL",  # when the Working Log last covered this session
+}
+MESSAGE_COLUMNS = {
+    "channel": "TEXT",  # dashboard, talk, cli, phone, job
+    "turn_id": "TEXT",
+    "reply_to": "INTEGER",  # an assistant message's user message
+}
+
 
 @dataclass
 class Thread:
@@ -50,6 +71,19 @@ class Thread:
     kind: str
     created_at: float
     updated_at: float
+    taint: str | None = None
+    context_tokens: int = 0
+    carryover: str | None = None
+    closed_at: float | None = None
+    logged_at: float | None = None
+
+    @property
+    def space(self) -> str | None:
+        return self.project_id if self.kind == "space" else None
+
+    @property
+    def taint_reasons(self) -> list[str]:
+        return json.loads(self.taint) if self.taint else []
 
 
 @dataclass
@@ -60,6 +94,9 @@ class Message:
     content: str
     engine: str | None
     created_at: float
+    channel: str | None = None
+    turn_id: str | None = None
+    reply_to: int | None = None
 
 
 class ThreadStore:
@@ -68,9 +105,12 @@ class ThreadStore:
     def __init__(self, path: Path | None = None) -> None:
         self._conn = connect(path or get_settings().db_path("threads.sqlite"))
         self._conn.executescript(SCHEMA)
-        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(threads)").fetchall()}
-        if "kind" not in cols:  # databases created before background threads existed
-            self._conn.execute("ALTER TABLE threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
+        for table, wanted in (("threads", THREAD_COLUMNS), ("messages", MESSAGE_COLUMNS)):
+            cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            for name, ddl in wanted.items():
+                if name not in cols:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_threads_space ON threads(kind, project_id, closed_at)")
 
     def create(self, title: str = "New thread", project_id: str | None = None, kind: str = "chat") -> Thread:
         now = time.time()
@@ -105,12 +145,14 @@ class ThreadStore:
         )
 
     def append(
-        self, thread_id: str, role: str, content: str | dict[str, Any], engine: str | None = None
+        self, thread_id: str, role: str, content: str | dict[str, Any], engine: str | None = None,
+        channel: str | None = None, turn_id: str | None = None, reply_to: int | None = None,
     ) -> int:
         text = content if isinstance(content, str) else json.dumps(content, default=str)
         cur = self._conn.execute(
-            "INSERT INTO messages(thread_id, role, content, engine, created_at) VALUES (?,?,?,?,?)",
-            (thread_id, role, text, engine, time.time()),
+            "INSERT INTO messages(thread_id, role, content, engine, created_at, channel, turn_id, reply_to)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (thread_id, role, text, engine, time.time(), channel, turn_id, reply_to),
         )
         self._conn.execute("UPDATE threads SET updated_at=? WHERE id=?", (time.time(), thread_id))
         return int(cur.lastrowid)
@@ -134,3 +176,106 @@ class ThreadStore:
         if len(text) > max_chars:
             text = "[earlier conversation omitted]\n\n" + text[-max_chars:]
         return text
+
+    # ---- Space sessions ----------------------------------------------------------------------
+
+    def open_session(self, space: str) -> Thread | None:
+        row = self._conn.execute(
+            "SELECT * FROM threads WHERE kind='space' AND project_id=? AND closed_at IS NULL"
+            " ORDER BY created_at DESC LIMIT 1", (space,),
+        ).fetchone()
+        return Thread(**dict(row)) if row else None
+
+    def session_for(self, space: str) -> Thread:
+        """The Space's open session, creating a fresh one if there is none."""
+        return self.open_session(space) or self.create(space, project_id=space, kind="space")
+
+    def sessions(self, space: str | None = None, open_only: bool = False) -> list[Thread]:
+        sql, args = "SELECT * FROM threads WHERE kind='space'", []
+        if space is not None:
+            sql, args = sql + " AND project_id=?", [space]
+        if open_only:
+            sql += " AND closed_at IS NULL"
+        return [Thread(**dict(r)) for r in self._conn.execute(sql + " ORDER BY created_at", args).fetchall()]
+
+    def close_session(self, thread_id: str) -> None:
+        self._conn.execute("UPDATE threads SET closed_at=? WHERE id=? AND closed_at IS NULL", (time.time(), thread_id))
+
+    def set_context_tokens(self, thread_id: str, tokens: int) -> None:
+        self._conn.execute("UPDATE threads SET context_tokens=? WHERE id=?", (int(tokens), thread_id))
+
+    def set_logged(self, thread_id: str) -> None:
+        self._conn.execute("UPDATE threads SET logged_at=? WHERE id=?", (time.time(), thread_id))
+
+    def add_taint(self, thread_id: str, reason: str) -> list[str]:
+        t = self.get(thread_id)
+        reasons = t.taint_reasons if t else []
+        if reason not in reasons:
+            reasons.append(reason)
+            self._conn.execute("UPDATE threads SET taint=? WHERE id=?", (json.dumps(reasons), thread_id))
+        return reasons
+
+    def clear_taint(self, thread_id: str) -> None:
+        self._conn.execute("UPDATE threads SET taint=NULL WHERE id=?", (thread_id,))
+
+    def set_carryover(self, thread_id: str, text: str | None) -> None:
+        self._conn.execute("UPDATE threads SET carryover=? WHERE id=?", (text, thread_id))
+
+    def add_carryover(self, thread_id: str, text: str) -> None:
+        t = self.get(thread_id)
+        joined = "\n\n".join(x for x in ((t.carryover if t else None), text) if x)
+        self.set_carryover(thread_id, joined)
+
+    # ---- the Stream: every Space session's messages as one timeline ------------------------
+
+    def stream(self, before: int | None = None, limit: int = 50, space: str | None = None,
+               query: str | None = None, since: float | None = None) -> list[dict[str, Any]]:
+        """Newest-last page of the Stream. ``before`` pages back; ``space`` filters to one Space."""
+        sql = ("SELECT m.*, t.project_id AS space FROM messages m JOIN threads t ON t.id = m.thread_id"
+               " WHERE t.kind='space' AND m.role IN ('user','assistant')")
+        args: list[Any] = []
+        if before is not None:
+            sql += " AND m.id < ?"
+            args.append(before)
+        if space is not None:
+            sql += " AND t.project_id = ?"
+            args.append(space)
+        if since is not None:
+            sql += " AND m.created_at >= ?"
+            args.append(since)
+        if query:
+            sql += " AND m.content LIKE ? ESCAPE '\\'"
+            args.append("%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+        sql += " ORDER BY m.id DESC LIMIT ?"
+        args.append(limit)
+        rows = [dict(r) for r in self._conn.execute(sql, args).fetchall()]
+        return list(reversed(rows))
+
+    def message(self, message_id: int) -> Message | None:
+        row = self._conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+        return Message(**dict(row)) if row else None
+
+    def reply_of(self, message_id: int) -> Message | None:
+        row = self._conn.execute(
+            "SELECT * FROM messages WHERE reply_to=? AND role='assistant' ORDER BY id LIMIT 1", (message_id,)
+        ).fetchone()
+        return Message(**dict(row)) if row else None
+
+    def move_messages(self, ids: list[int], thread_id: str) -> None:
+        self._conn.executemany("UPDATE messages SET thread_id=? WHERE id=?", [(thread_id, i) for i in ids])
+
+    def last_user_message(self) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT m.*, t.project_id AS space FROM messages m JOIN threads t ON t.id=m.thread_id"
+            " WHERE t.kind='space' AND m.role='user' ORDER BY m.id DESC LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
+
+    def recent_exchanges(self, space: str, turns: int = 4) -> list[Message]:
+        """The Space's last ``turns`` user messages and their replies, across sessions."""
+        rows = self._conn.execute(
+            "SELECT m.* FROM messages m JOIN threads t ON t.id=m.thread_id"
+            " WHERE t.kind='space' AND t.project_id=? AND m.role IN ('user','assistant')"
+            " ORDER BY m.id DESC LIMIT ?", (space, turns * 2),
+        ).fetchall()
+        return [Message(**dict(r)) for r in reversed(rows)]

@@ -785,3 +785,27 @@ keyword-trained reranker. Not done.
 38.3 THE ONE VOICE FEATURE: the realtime ElevenLabs voice agent (the floating Talk / "Start voice conversation" button), unchanged.
 38.4 VERIFIED: 261 backend tests, tsc, vitest, build; headless Chrome: the composer's buttons are Send and the single voice button only; the Journal shows just Save and Delete.
   Not exercised: a live voice conversation (unchanged code path).
+
+## 39. Spaces, step S0–S1: sweep, Space home notes, registry (2026-12-14)
+
+Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router learns on its own
+(decision 14b; it was "never self-learns"). Learned examples are listed per Space and deletable.
+
+- **S0 sweep.** Backed up `threads.sqlite` and `traces.sqlite` to `~/.oni/backup/*-20261214-174238.sqlite`.
+  Read every old conversation: the Voice thread (47 messages), "hi", and the prompts of 27 deleted threads
+  (all my own speed-test questions). Nearly everything was already in the Vault. Kept: Riya's confirmed
+  WhatsApp number now in her note's `contact:` field, and a dated line on the 14 Dec messages (one sent by
+  mistake and deleted by Mohit, then the one he asked for). One Write-back Log line. No clutter added.
+- **S1.** `space*` frontmatter on the 12 seed home notes (7 course/hackathon overviews, Oni, Brainrot
+  Finance, Exchange, Internships, Japan Trip); `Oni — Trusted Sources.md` (Mohit-owned: no `oni: true`).
+  Fields are prefixed (`space_aliases`, not `aliases`) because Obsidian already owns `aliases:`.
+- `oni/spaces.py`: `SpaceRegistry` scans Vault frontmatter, re-reads a note only when its mtime changes
+  (0.1 s cold, 0.01 s warm on the real Vault); archive/reopen and create are plain-code note edits.
+  `TrustedSources` parses the note; `*.hku.hk` matches `hku.hk` and subdomains, never `hku.hk.evil.com`.
+- `ThreadStore`: a `kind="space"` Thread is a hidden Space session (Space id in `project_id`); new
+  columns for session taint, context size, carryover, close and log times, and per-message channel,
+  turn id and `reply_to`. `stream()` reads all sessions as one timeline with Space filter, paging and an
+  escaped LIKE search. Existing databases migrate in place.
+- Tests: `tests/test_spaces.py` (5). Full suite 266 passed.
+- Vault edits are uncommitted in the Vault repo (Mohit's to commit): 12 home notes, Riya, Trusted
+  Sources, Write-back Log.
