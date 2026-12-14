@@ -775,3 +775,13 @@ keyword-trained reranker. Not done.
   (`pronunciation.apply`; English only). Tests added (the request body, the rules, the agent body).
 37.3 NOT VERIFIED BY EAR: I cannot listen. The dictionary stored the rule and the agent holds it, but whether it sounds right is untested. ElevenLabs notes CMU Arpabet is more reliable than IPA on v2
   models; if it still says "heat", the next step is a CMU rule (M OW1 HH IH0 TH) in the same dictionary. The on-device iPhone voice and Apple voices are not covered.
+
+## 38. One voice feature: v1's dictation mic removed (2026-12-14)
+
+38.1 ASK: remove the Wispr-style voice thing carried over from v1; the single voice feature replaces it.
+38.2 REMOVED: the chat composer's mic button (record in the browser, transcribe, send as a turn, read the reply aloud with the browser's speech synthesis), the Journal's
+  "Dictate" button, `transcribeVoice` in the client, and the backend `POST /voice/transcribe` (+ its test; the router lost its ElevenLabs transport argument). ElevenLabs Scribe
+  stays available to Oni as a tool (`elevenlabs_transcribe` for audio files); only the dashboard dictation path is gone.
+38.3 THE ONE VOICE FEATURE: the realtime ElevenLabs voice agent (the floating Talk / "Start voice conversation" button), unchanged.
+38.4 VERIFIED: 261 backend tests, tsc, vitest, build; headless Chrome: the composer's buttons are Send and the single voice button only; the Journal shows just Save and Delete.
+  Not exercised: a live voice conversation (unchanged code path).

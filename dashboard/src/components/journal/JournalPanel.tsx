@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Square } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { InstrumentCard } from "@/components/ui/instrument-card";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -19,7 +18,6 @@ import {
   deleteDiaryEntry,
   fetchDiaryEntries,
   saveDiaryEntry,
-  transcribeVoice,
   type DiaryEntry,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -43,10 +41,8 @@ function formatDay(iso: string): string {
 // diary everyday and give Oni access to every diary entry so she can know
 // more about me"). Two decisions locked before building: entries live as
 // plain Notes in the existing Obsidian vault (assistant/diary_store.py),
-// not a new store; authored here via a dedicated journal box (type or
-// dictate, no back-and-forth with Oni needed) — the same in-app mic
-// pipeline ChatPanel's own recorder uses (transcribeVoice), just inserted
-// into this textarea instead of sent as a chat turn. Oni already has full
+// not a new store; authored here via a dedicated journal box (typed, no
+// back-and-forth with Oni needed). Voice is the one realtime Talk feature, not a dictation button here. Oni already has full
 // read/search access to the vault (Phase 27), Diary/ included, with no
 // code change needed there; it can never write or delete an entry (see
 // diary_store.py's own module docstring) — this panel is the only writer.
@@ -60,10 +56,6 @@ export function JournalPanel() {
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [deletingDate, setDeletingDate] = useState<string | null>(null);
   const [openDialogDate, setOpenDialogDate] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -127,46 +119,6 @@ export function JournalPanel() {
     }
   }
 
-  // Same tap-to-start/tap-to-stop mic pipeline as ChatPanel.tsx's own
-  // recorder (transcribeVoice → server.py's /voice/transcribe), except the
-  // transcript is inserted into this entry's textarea instead of sent as a
-  // chat turn — dictating a diary entry shouldn't involve Oni at all.
-  async function toggleRecording() {
-    if (recording) {
-      mediaRecorderRef.current?.stop();
-      setRecording(false);
-      return;
-    }
-    if (saving || transcribing) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordedChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) recordedChunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        for (const track of stream.getTracks()) track.stop();
-        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType });
-        if (blob.size === 0) return;
-        setTranscribing(true);
-        transcribeVoice(blob)
-          .then((text) => {
-            const trimmed = text.trim();
-            if (!trimmed) return;
-            setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${trimmed}` : trimmed));
-          })
-          .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-          .finally(() => setTranscribing(false));
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-    } catch (err) {
-      setError(`Microphone access failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
   const isToday = selectedDate === todayIso();
   const hasUnsavedChanges =
     content !== (entries.find((e) => e.date === selectedDate)?.content ?? "");
@@ -205,25 +157,7 @@ export function JournalPanel() {
           rows={8}
           data-testid="journal-entry-input"
         />
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            type="button"
-            variant={recording ? "destructive" : "outline"}
-            size="sm"
-            onClick={() => void toggleRecording()}
-            disabled={saving || transcribing}
-            data-testid="journal-mic-button"
-          >
-            {recording ? (
-              <>
-                <Square className="size-3.5" /> Stop
-              </>
-            ) : (
-              <>
-                <Mic className="size-3.5" /> {transcribing ? "Transcribing…" : "Dictate"}
-              </>
-            )}
-          </Button>
+        <div className="flex items-center justify-end gap-2">
           <div className="flex items-center gap-2">
             {savedAt && !hasUnsavedChanges && (
               <span className="text-xs text-muted-foreground">Saved</span>

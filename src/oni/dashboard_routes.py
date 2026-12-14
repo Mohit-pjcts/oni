@@ -1,9 +1,8 @@
-"""Endpoints that exist for the dashboard's tabs: the Conversation trace, Journal, Calendar, Cost, file uploads and
-dictation.
+"""Endpoints that exist for the dashboard's tabs: the Conversation trace, Journal, Calendar, Cost and file uploads.
 
 Kept out of ``server.py`` so that file stays the API's index. Everything here is loopback-only
 (:func:`oni.local_only.require_local_client`): the trace exposes full tool I/O, the Journal and Calendar read personal
-Vault notes, uploads write to disk and dictation spends ElevenLabs credits. The Vault is the only store behind the
+Vault notes, uploads write to disk. The Vault is the only store behind the
 Journal and Calendar, so editing a note in Obsidian changes the dashboard with no sync step.
 """
 
@@ -12,21 +11,17 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import re
-import tempfile
 import uuid
-from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from oni import calendar_store, diary_store, stage_history
 from oni.config import Settings
 from oni.local_only import require_local_client
-from oni.tools.elevenlabs_tools import ElevenLabs, ElevenLabsError
 from oni.trace_store import TraceStore
 from oni.usage import UsageTracker
 
@@ -34,7 +29,6 @@ ALLOWED_IMAGE_MIME = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 ALLOWED_DOCUMENT_EXT = {".txt", ".md", ".csv", ".json"}
 MAX_IMAGE_BYTES = 10_000_000
 MAX_DOCUMENT_BYTES = 2_000_000
-MAX_AUDIO_BYTES = 25_000_000
 FILE_FIELD = File(...)  # one module-level default, the idiom ruff's B008 asks for
 ATTACHMENT_MARKER = "[Attached files"  # the server appends this to a turn's prompt; the dashboard hides it on reload
 
@@ -93,7 +87,7 @@ def _safe_name(name: str) -> str:
     return cleaned[-80:] or "file"
 
 
-def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, transport: Callable[[], httpx.AsyncBaseTransport | None] = lambda: None) -> APIRouter:
+def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker) -> APIRouter:
     router = APIRouter(dependencies=[Depends(require_local_client)])
 
     # ---- Conversation: one thread's full trace ------------------------------------------------
@@ -191,21 +185,6 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tra
         target.write_bytes(raw)
         return {"id": target.stem, "path": str(target), "filename": file.filename,
                 "mime_type": mime or "application/octet-stream", "size": len(raw), "kind": "image" if is_image else "document"}
-
-    # ---- dictation: record in the browser, ElevenLabs Scribe turns it into the prompt ------------
-    @router.post("/voice/transcribe")
-    async def transcribe(file: UploadFile = FILE_FIELD):
-        raw = await file.read(MAX_AUDIO_BYTES + 1)
-        if not raw or len(raw) > MAX_AUDIO_BYTES:
-            raise HTTPException(400 if not raw else 413, "empty audio" if not raw else "audio too long")
-        with tempfile.TemporaryDirectory(prefix="oni-dictation-") as tmp:
-            path = Path(tmp) / _safe_name(file.filename or "utterance.webm")
-            path.write_bytes(raw)
-            try:
-                data = await ElevenLabs(transport()).transcribe(path)
-            except ElevenLabsError as exc:
-                raise HTTPException(502, str(exc)) from exc
-        return {"text": str(data.get("text", "")).strip()}
 
     return router
 

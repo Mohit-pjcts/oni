@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import {
   SparklesIcon,
   PencilSquareIcon,
@@ -20,7 +20,6 @@ import {
   sendA2UIAction,
   sendChat,
   stopChat,
-  transcribeVoice,
   uploadFile,
   type A2UISurface,
   type AgentActivityEvent,
@@ -237,30 +236,6 @@ export function ChatPanel({
   // other piece of ChatPanel's logic (streaming, interrupt, A2UI, the
   // external-update poll, stop handling) is completely unmodified.
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
-  // In-app voice I/O: browser-side mic capture, shared by the Tauri
-  // dashboard and the phone/PWA path (originally built as the iPhone-access
-  // feature — the mechanism doesn't care which client uploads to it). Used
-  // to be hidden inside Tauri behind an `isTauri()` check because the Mac
-  // ALSO had a separate always-on hotkey daemon (voice_daemon.py) at the
-  // time; that daemon is retired (see its own removal note) specifically
-  // because it wrote turns via its own isolated `ainvoke()` outside this
-  // panel's SSE stream, which is exactly why a voice turn never showed up
-  // without a manual refresh. Routing voice through this component's own
-  // handleSend instead means a voice turn IS a normal live turn — same
-  // streaming, same auto-scroll, no separate sync mechanism needed.
-  // "recording" and "transcribing" are mutually exclusive UI states on the
-  // same mic button: tap to start, tap again to stop-and-upload, button
-  // stays disabled while the /voice/transcribe round trip is in flight.
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  // Set right before handleSend() fires for a voice-originated turn, read
-  // (and cleared) once that turn's final message lands in applyResult —
-  // that's the signal to speak the reply aloud, mirroring how Claude/
-  // ChatGPT's voice mode answers back rather than just transcribing input.
-  // Never set for a typed turn, so ordinary text chat stays silent.
-  const voiceTurnRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const streamingTextRef = useRef("");
   // Surfaces rendered so far by the turn CURRENTLY in flight. Kept live
@@ -356,21 +331,8 @@ export function ChatPanel({
     setPendingA2ui([]);
   }
 
-  // Speaks a completed reply aloud via the browser's own Web Speech API —
-  // no backend TTS endpoint needed (unlike STT, which needs the real
-  // mlx-whisper model server-side). `speechSynthesis` is undefined in
-  // jsdom (ChatPanel.test.tsx), hence the guard rather than an assumed
-  // global.
-  function speakReply(text: string) {
-    if (!text.trim() || typeof window === "undefined" || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-  }
-
   function applyResult(result: ChatTurnResult) {
     resetStreamingText();
-    const wasVoiceTurn = voiceTurnRef.current;
-    voiceTurnRef.current = false;
     if (result.type === "interrupt") {
       setPendingInterrupt(result.payload);
     } else {
@@ -384,13 +346,6 @@ export function ChatPanel({
         },
       ]);
       resetPendingA2ui();
-      // Deliberately not extended to the interrupt branch above: a gated
-      // action's confirmation card is still approve/decline-by-click only
-      // (voice_daemon.py's spoken-confirmation-answer path went with it,
-      // not rebuilt here — free-text gated payloads were never
-      // voice-approvable anyway per CLAUDE.md's security model, and the
-      // simple ones are one click away regardless).
-      if (wasVoiceTurn) speakReply(result.content);
     }
     setBusy(false);
   }
@@ -501,53 +456,6 @@ export function ChatPanel({
       applyResult(await sendChat(text, appendToken, appendA2UI, onActivity, resolvedAttachments));
     } catch (err) {
       handleStreamError(err);
-    }
-  }
-
-  // iPhone-access feature. Tap-to-start/tap-to-stop rather than
-  // press-and-hold — simpler and more reliable across mobile Safari's
-  // touch-event handling than trying to distinguish a hold from a tap.
-  // On stop, `mediaRecorder.onstop` (set in startRecording) does the
-  // upload+transcribe+send; this function's own job is just starting or
-  // stopping the recorder.
-  async function toggleRecording() {
-    if (recording) {
-      mediaRecorderRef.current?.stop();
-      setRecording(false);
-      return;
-    }
-    if (busy || pendingInterrupt || transcribing) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recordedChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) recordedChunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        // Stop the mic indicator/permission light immediately — no reason
-        // to hold the stream open through the upload+transcribe round trip.
-        for (const track of stream.getTracks()) track.stop();
-        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType });
-        if (blob.size === 0) return;
-        setTranscribing(true);
-        transcribeVoice(blob)
-          .then((text) => {
-            if (text.trim()) {
-              voiceTurnRef.current = true;
-              void handleSend(text);
-            }
-          })
-          .catch((err: unknown) => {
-            setError(err instanceof Error ? err.message : String(err));
-          })
-          .finally(() => setTranscribing(false));
-      };
-      mediaRecorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
-    } catch (err) {
-      setError(`Microphone access failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -712,18 +620,6 @@ export function ChatPanel({
           />
         </label>
         <div className="flex-1" />
-        <button
-          type="button"
-          aria-label={recording ? "Stop recording" : "Record a voice message"}
-          onClick={() => void toggleRecording()}
-          disabled={transcribing || busy || pendingInterrupt !== null}
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50",
-            recording && "animate-pulse text-destructive",
-          )}
-        >
-          {recording ? <Square className="size-4" /> : <Mic className="size-4" />}
-        </button>
         {busy ? (
           <button
             type="button"

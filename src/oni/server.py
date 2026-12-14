@@ -530,7 +530,7 @@ def create_app(
     async def board_delete(ref: str):
         return board_call(board.delete, ref)
 
-    app.include_router(build_router(settings, trace, usage, lambda: app.state.voice_http))
+    app.include_router(build_router(settings, trace, usage))
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen

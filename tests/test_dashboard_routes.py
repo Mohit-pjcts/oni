@@ -1,4 +1,4 @@
-"""The dashboard's own endpoints (Conversation trace, Journal, Calendar, Cost, uploads, dictation), the shared
+"""The dashboard's own endpoints (Conversation trace, Journal, Calendar, Cost and uploads), the shared
 board and calendar tools, and the write-back memory pass."""
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ async def test_board_patch_places_a_card_at_a_position_in_its_column():
         assert order == ["c", "a", "b"]
 
 
-# ---- Cost, uploads, dictation -------------------------------------------------------------------
+# ---- Cost, uploads -------------------------------------------------------------------
 async def test_cost_reports_turns_and_the_subscription_window(tmp_path):
     trace = TraceStore(tmp_path / "t.sqlite")
     trace.record("t1", "th", Event("result", {"text": "ok", "cost_usd": 0.25}))
@@ -129,22 +129,6 @@ async def test_uploads_are_checked_and_only_uploaded_files_reach_a_turn(tmp_path
         r = await c.post(f"/threads/{thread}/turns", json={"prompt": "read these", "attachments": [up["path"], str(outside)]})
         assert r.status_code == 200
         assert up["path"] in engine.requests[0].prompt and "secret.txt" not in engine.requests[0].prompt
-
-
-async def test_dictation_uses_scribe_and_is_loopback_only(monkeypatch):
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path.endswith("/speech-to-text")
-        return httpx.Response(200, json={"text": " hello oni "})
-
-    app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    app.state.voice_http = httpx.MockTransport(handler)
-    async with client_for(app) as c:
-        r = await c.post("/voice/transcribe", files={"file": ("u.webm", b"audio", "audio/webm")})
-        assert r.json() == {"text": "hello oni"}
-    async with remote(app) as c:
-        assert (await c.post("/voice/transcribe", files={"file": ("u.webm", b"a", "audio/webm")})).status_code == 403
 
 
 async def test_background_threads_are_not_listed_as_chats():

@@ -579,13 +579,6 @@ export async function uploadFile(file: File): Promise<Attachment> {
   return response.json() as Promise<Attachment>;
 }
 
-export async function transcribeVoice(blob: Blob): Promise<string> {
-  const form = new FormData();
-  form.append("file", blob, `utterance.${blob.type.split("/")[1]?.split(";")[0] ?? "webm"}`);
-  const response = await fetch(`${BASE}/voice/transcribe`, { method: "POST", body: form });
-  if (!response.ok) throw new Error(`/voice/transcribe failed (${response.status}): ${await response.text()}`);
-  return ((await response.json()) as { text: string }).text;
-}
 
 // ---- History: the Conversation trace, Stage runs and the Onstage journal ----------------------
 export async function fetchHistoryTrace(threadId?: string, opts: { limit?: number; before?: number } = {}): Promise<HistoryTrace> {
