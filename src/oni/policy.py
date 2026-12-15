@@ -141,6 +141,12 @@ def _norm_recipient(value: Any) -> str:
     return re.sub(r"\s+", "", str(value)).lower()
 
 
+def _is_self_handle(recipient: Any) -> bool:
+    """True when `recipient` is exactly Mohit's own ONI_NOTIFY_HANDLE (never true if that is unset)."""
+    handle = get_settings().notify_handle
+    return bool(handle and recipient and _norm_recipient(recipient) == _norm_recipient(handle))
+
+
 @dataclass
 class TurnState:
     """Per-turn mutable state shared by the taint hook and the permission callback."""
@@ -283,6 +289,11 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     # untrusted content has been read, a send could be injection-driven, so it asks like any other.
     if (is_oni and not state.tainted
             and any(p.covers(bare, tool_input) for p in state.pre_approved)):
+        return Decision("allow")
+
+    # An iMessage to Mohit's own notify handle goes to nobody else, so it never asks (his call, 2026-12-15),
+    # tainted or not.
+    if is_oni and bare == "send_imessage" and _is_self_handle(tool_input.get("recipient")):
         return Decision("allow")
 
     if is_oni and _matches(bare, ALWAYS_ASK_ONI):
