@@ -1,4 +1,4 @@
-from evals.vault_recall import evaluate, generated_queries
+from evals.vault_recall import evaluate, generated_queries, half
 from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
 
@@ -24,3 +24,10 @@ def test_generated_queries_are_deterministic_and_find_their_note(tmp_path):
     v = make(tmp_path)
     a, b = generated_queries(v, None), generated_queries(v, None)
     assert a == b and a and all(path == "Projects/Garage.md" for _, path in a)
+
+
+def test_the_halves_are_fixed_apart_and_complete():
+    pairs = [(f"question {i}", "Note") for i in range(9)]
+    tune, judge = half(pairs, "tune"), half(pairs, "judge")
+    assert sorted(tune + judge) == pairs and len(tune) == 5
+    assert half(pairs[::-1], "tune") == tune  # the order of the file changes nothing
