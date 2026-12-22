@@ -7,6 +7,7 @@ import json
 
 from claude_agent_sdk import AssistantMessage, StreamEvent, TextBlock, ToolUseBlock
 
+from oni.engine.base import TurnRequest
 from oni.events import Event
 from oni.trace_store import TraceStore
 from oni.turns import TurnManager
@@ -139,9 +140,9 @@ async def test_the_stream_publishes_words_as_live_only_deltas(vault):  # noqa: F
 async def test_words_never_push_stored_events_out_of_a_slow_dashboard(vault):  # noqa: F811
     stream, _, _ = make(vault)
     q = stream.watch()
-    for _ in range(q.maxsize * 2):
+    for _ in range(q.room * 2):
         stream.publish("turn.delta", "MATH2014", {"text": "x"}, 1)
-    assert q.qsize() <= q.maxsize // 2 + 1
+    assert q.qsize() <= q.room // 2 + 1
     stream.publish("turn.approval_request", "MATH2014", {"id": "a"}, 1)
     assert [q.get_nowait() for _ in range(q.qsize())][-1]["type"] == "turn.approval_request"
 
@@ -157,3 +158,57 @@ async def test_a_tool_call_without_words_shows_what_oni_is_doing():
     engine, threads, _ = make_engine(script)
     events = await collect(engine, threads.create().id)
     assert [e.data["what"] for e in events if e.type == "doing"] == ["thinking", "tool", "thinking"]
+
+
+async def test_a_stalled_watcher_never_loses_a_card():
+    """However many words and tool calls come first, the card and its answer arrive, and in the right order."""
+    class Bursts:
+        name = "burst"
+
+        async def run_turn(self, request):
+            for n in range(3000):
+                yield Event("text_delta", {"text": "w "})
+                yield Event("tool_use", {"id": str(n), "name": "Read", "input": {}})
+            yield Event("approval_request", {"id": "card", "tool": "x", "input": {}})
+            for n in range(3000):
+                yield Event("tool_result", {"id": str(n), "ok": True, "preview": ""})
+            yield Event("approval_resolved", {"id": "card", "approved": True})
+            yield Event("result", {"text": "ok"})
+
+    turns = TurnManager(Bursts())
+    watcher = turns.watch()
+    async for _ in turns.start(TurnRequest("t", "x")).stream():
+        pass
+    seen = [watcher.get_nowait()[1].type for _ in range(watcher.qsize())]
+    assert [t for t in seen if t in ("approval_request", "approval_resolved", "result")] == ["approval_request", "approval_resolved", "result"]
+    assert len(seen) == watcher.room and "text_delta" not in seen[600:]
+
+
+async def test_a_full_stream_watcher_still_gets_the_card(vault):  # noqa: F811
+    stream, _, _ = make(vault)
+    watcher = stream.watch()
+    for n in range(watcher.room * 2):
+        stream.publish("turn.tool_use", "Oni", {"n": n})
+    stream.publish("job_approval", None, {"id": "card"})
+    stream.publish("turn.approval_request", "Oni", {"id": "card2"})
+    seen = [watcher.get_nowait() for _ in range(watcher.qsize())]
+    assert [e["type"] for e in seen[-2:]] == ["job_approval", "turn.approval_request"] and len(seen) == watcher.room
+    assert seen[0]["data"] == {"n": 2}  # the oldest news made room
+
+
+async def test_a_trace_that_cannot_be_written_does_not_end_a_turn():
+    class Broken:
+        def record_prompt(self, *a):
+            raise OSError("disk full")
+
+        record = record_prompt
+
+    class Answers:
+        name = "answers"
+
+        async def run_turn(self, request):
+            yield Event("result", {"text": "ok"})
+
+    run = TurnManager(Answers(), Broken()).start(TurnRequest("t", "x"))
+    await run.task
+    assert run.outcome() == ("done", "")

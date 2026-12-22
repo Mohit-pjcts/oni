@@ -9,13 +9,15 @@ is attached at that moment gets them (``events.LIVE_ONLY``). One run per Thread 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
-from oni.engine.base import Engine, TurnRequest
-from oni.events import LIVE_ONLY, Acts, Event, acts
+from oni.engine.base import STOPPED, Engine, TurnRequest
+from oni.events import LIVE_ONLY, MUST_ARRIVE, Acts, Event, acts
+from oni.fanout import Watcher
 from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ class TurnRun:
     events: list[Event] = field(default_factory=list)
     finished: bool = False
     stopped: bool = False  # Mohit stopped it (not a failure)
+    begun: bool = False  # the engine has it
     _cond: asyncio.Condition = field(default_factory=asyncio.Condition, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
     _followers: list[deque[Event]] = field(default_factory=list, repr=False)  # what each attached client has yet to read
@@ -91,25 +94,20 @@ class TurnManager:
         self.engine = engine
         self.trace = trace
         self._runs: dict[str, TurnRun] = {}
-        self._watchers: set[asyncio.Queue[tuple[str, Event]]] = set()  # the dashboard's live graphs
+        self._watchers: set[Watcher[tuple[str, Event]]] = set()  # the dashboard's live graphs
 
-    def watch(self) -> asyncio.Queue[tuple[str, Event]]:
+    def watch(self) -> Watcher[tuple[str, Event]]:
         """Subscribe to every event of every thread as it happens (typed turns, voice turns, automations alike)."""
-        q: asyncio.Queue[tuple[str, Event]] = asyncio.Queue(maxsize=1000)
+        q: Watcher[tuple[str, Event]] = Watcher(1000)
         self._watchers.add(q)
         return q
 
-    def unwatch(self, q: asyncio.Queue[tuple[str, Event]]) -> None:
+    def unwatch(self, q: Watcher[tuple[str, Event]]) -> None:
         self._watchers.discard(q)
 
     def _broadcast(self, thread_id: str, event: Event) -> None:
         for q in self._watchers:
-            if event.type in LIVE_ONLY and q.qsize() > q.maxsize // 2:  # a slow watcher keeps its room for what is stored
-                continue
-            try:
-                q.put_nowait((thread_id, event))
-            except asyncio.QueueFull:  # a stalled watcher must never slow a turn: drop for it
-                pass
+            q.offer((thread_id, event), must=event.type in MUST_ARRIVE, half=event.type in LIVE_ONLY)
 
     def run_for(self, thread_id: str) -> TurnRun | None:
         return self._runs.get(thread_id)
@@ -133,18 +131,28 @@ class TurnManager:
     async def _drive(self, run: TurnRun, request: TurnRequest) -> None:
         turn_id = request.turn_id or TraceStore.new_turn_id()
         request.turn_id = turn_id
-        if self.trace:
-            self.trace.record_prompt(turn_id, request.thread_id, request.prompt)
+        def books(keep: Callable[[TraceStore], None]) -> None:
+            """The trace is Oni's memory of the turn, not a part of it: a full disk must not cost Mohit the answer."""
+            try:
+                if self.trace:
+                    keep(self.trace)
+            except Exception:
+                log.exception("could not record turn %s", turn_id)
 
         async def emit(event: Event) -> None:
-            if self.trace:
-                self.trace.record(turn_id, request.thread_id, event)
+            books(lambda trace: trace.record(turn_id, request.thread_id, event))
             self._broadcast(request.thread_id, event)
             await run.publish(event)
 
+        books(lambda trace: trace.record_prompt(turn_id, request.thread_id, request.prompt))
         try:
-            async for event in self.engine.run_turn(request):
-                await emit(event)
+            if run.stopped:  # before the engine had even begun
+                await emit(Event("error", dict(STOPPED)))
+                return
+            run.begun = True
+            async with contextlib.aclosing(self.engine.run_turn(request)) as events:
+                async for event in events:
+                    await emit(event)
         except asyncio.CancelledError:
             await emit(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))
             raise
@@ -160,7 +168,9 @@ class TurnManager:
         if run:
             run.stopped = True
         stopped = await self.engine.stop(thread_id)
-        if run and not stopped:  # nothing was interrupted: the turn goes on and ends in its own way
+        if run and not run.begun:
+            return True
+        if run and not stopped:  # it had already answered
             run.stopped = False
         return stopped
 

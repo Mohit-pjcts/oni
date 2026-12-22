@@ -32,7 +32,8 @@ from typing import Any
 from oni import policy, working_log
 from oni.config import Settings
 from oni.engine.base import TurnRequest
-from oni.events import Acts, Event, tool_names
+from oni.events import MUST_ARRIVE, Acts, Event, tool_names
+from oni.fanout import Watcher
 from oni.notify import Notifier
 from oni.spaces import NO_SPACE, Space, SpaceRegistry
 from oni.threads import Message, Thread, ThreadStore
@@ -48,6 +49,7 @@ PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
 REQUEUE_SECONDS = 1800  # a restart puts a queued message back only while it is this fresh
 LIVE_TYPES = ("turn.delta", "turn.doing")  # shown while they happen, never stored or replayed
+MUST_TYPES = frozenset({"job_approval", "job_resolved", *(f"turn.{t}" for t in MUST_ARRIVE)})
 CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
@@ -86,6 +88,7 @@ class Item:
     model: str | None = None
     started: asyncio.Future[TurnRun | None] | None = None
     finished: asyncio.Future[Outcome] | None = None
+    stopped: bool = False  # Mohit pressed Stop while it was this message's turn
 
 
 async def pinned_or_none(text: str, pinned: str | None) -> Route:
@@ -115,29 +118,27 @@ class SpaceStream:
         self._queues: dict[str, deque[Item]] = {}
         self._workers: dict[str, asyncio.Task] = {}
         self._running: dict[str, Item] = {}  # space -> the item whose turn is running
-        self._watchers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._watchers: set[Watcher[dict[str, Any]]] = set()
         self._session_space: dict[str, str] = {}
         self._relay: asyncio.Task | None = None
         self._log_tasks: set[asyncio.Task] = set()
 
     # ---- watchers -----------------------------------------------------------------------------
 
-    def watch(self) -> asyncio.Queue[dict[str, Any]]:
-        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=2000)
+    def watch(self) -> Watcher[dict[str, Any]]:
+        q: Watcher[dict[str, Any]] = Watcher(2000)
         self._watchers.add(q)
         return q
 
-    def unwatch(self, q: asyncio.Queue[dict[str, Any]]) -> None:
+    def unwatch(self, q: Watcher[dict[str, Any]]) -> None:
         self._watchers.discard(q)
 
     def publish(self, type_: str, space: str | None, data: dict[str, Any] | None = None,
                 message_id: int | None = None) -> None:
         event = {"type": type_, "space": space, "message_id": message_id, "data": data or {}, "ts": time.time()}
         for q in list(self._watchers):
-            if type_ in LIVE_TYPES and q.qsize() > q.maxsize // 2:  # half-written words never push out what is stored
-                continue
-            with contextlib.suppress(asyncio.QueueFull):  # a stalled dashboard never slows a turn
-                q.put_nowait(event)
+            # A stalled dashboard never slows a turn, half-written words never push out what is stored, and nothing a card.
+            q.offer(event, must=type_ in MUST_TYPES, half=type_ in LIVE_TYPES)
 
     def start(self) -> None:
         """Begin relaying engine events (tool calls, text, approvals) into the Stream."""
@@ -435,6 +436,8 @@ class SpaceStream:
 
     async def stop(self, space: str) -> bool:
         """Stop the Space's running turn (queued messages stay queued)."""
+        if (item := self._running.get(space)) is not None:
+            item.stopped = True  # its turn may be waiting for the one before it to be over
         session = self.threads.open_session(space)
         return session is not None and await self.turns.stop(session.id)
 
@@ -534,6 +537,10 @@ class SpaceStream:
                 break
             except Busy:  # only a Stream worker runs a Space session, so this is a brief overlap at most
                 await asyncio.sleep(0.5)
+                if item.stopped:
+                    self.threads.finish_message(item.message_id, "stopped")
+                    self.publish("cancelled", item.space, {}, item.message_id)
+                    return Outcome("cancelled", "stopped before it started")
         if item.started and not item.started.done():
             item.started.set_result(run)
         self.publish("running", item.space, {"session": session.id, "turn_id": request.turn_id}, item.message_id)
