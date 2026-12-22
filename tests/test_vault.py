@@ -53,7 +53,7 @@ def vault(tmp_path):
     note(root, "Mohit — Agent Profile (read first).md", "# Profile\nLikes terse answers.\n")
     note(root, "Projects/Oni.md", "# Oni\nPersonal assistant.\n\n## Engine\nUses the Claude Agent SDK.\n\n## Voice\nElevenLabs voice.\n")
     note(root, "Life Admin/Garage.md", "# Garage\nThe automobile needs an oil change in March.\n")
-    note(root, "Courses/MATH2014.md", "# MATH2014\nFinals on 15 December.\n", oni=False)
+    note(root, "Courses/MATH9100.md", "# MATH9100\nFinals on 3 May.\n", oni=False)
     note(root, "Inbox.md", "# Inbox\n\nQuick captures land here.\n\n- (empty — 7 Dec 2026)\n")
     note(root, "Write-back Log.md", "# Write-back Log\n\nAppend-only.\n\n- **2026-12-01 10:00 HKT**: older entry.\n")
     note(root, "_trash/Gone.md", "# Gone\nsecret-trash-content\n")
@@ -128,9 +128,9 @@ def test_create_links_related_and_refuses_duplicates(vault):
 
 
 def test_update_and_delete_refuse_notes_mohit_wrote(vault):
-    assert vault.update("MATH2014", "new body").startswith("Error")
-    assert vault.delete("MATH2014").startswith("Error")
-    assert (vault.root / "Courses/MATH2014.md").exists()
+    assert vault.update("MATH9100", "new body").startswith("Error")
+    assert vault.delete("MATH9100").startswith("Error")
+    assert (vault.root / "Courses/MATH9100.md").exists()
     assert "Updated" in vault.update("Oni", "# Oni\nrewritten\n")
     assert "updated:" in (vault.root / "Projects/Oni.md").read_text()
 
@@ -165,11 +165,11 @@ def test_writeback_to_a_canonical_oni_note_appends_under_updates(vault):
 
 
 def test_writeback_never_writes_into_a_note_mohit_wrote(vault):
-    before = (vault.root / "Courses/MATH2014.md").read_text()
-    msg = vault.writeback("Exam moved to 16 December", "chat", note="MATH2014")
+    before = (vault.root / "Courses/MATH9100.md").read_text()
+    msg = vault.writeback("Exam moved to 4 May", "chat", note="MATH9100")
     assert "not Oni-authored, so it went to the Inbox" in msg
-    assert (vault.root / "Courses/MATH2014.md").read_text() == before
-    assert "Exam moved to 16 December" in (vault.root / "Inbox.md").read_text()
+    assert (vault.root / "Courses/MATH9100.md").read_text() == before
+    assert "Exam moved to 4 May" in (vault.root / "Inbox.md").read_text()
 
 
 def test_writeback_unknown_note_falls_back_to_inbox_and_dedupes(vault):

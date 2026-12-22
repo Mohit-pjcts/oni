@@ -53,7 +53,7 @@ class SpaceEngine:
 @pytest.fixture
 def vault(tmp_path: Path) -> Path:
     v = get_settings().vault_dir
-    for sid in ("MATH2014", "COMP2119", "Oni", "Japan"):
+    for sid in ("MATH9100", "COMP9110", "Oni", "Lisbon"):
         (v / "Spaces").mkdir(parents=True, exist_ok=True)
         (v / "Spaces" / f"{sid}.md").write_text(
             f'---\nspace: "{sid}"\nspace_description: "about {sid}"\nspace_files: "{tmp_path / "files" / sid}"\n---\n# {sid}\n')
@@ -87,15 +87,15 @@ async def drain(stream: SpaceStream) -> None:
 async def test_messages_route_record_and_reply(vault: Path, tmp_path: Path) -> None:
     stream, engine, threads = make(vault)
     q = stream.watch()
-    r = await stream.submit("MATH2014: help with eigenvalues", channel="talk")
-    assert r["space"] == "MATH2014" and r["route"] == "match" and r["position"] == 0
+    r = await stream.submit("MATH9100: help with eigenvalues", channel="talk")
+    assert r["space"] == "MATH9100" and r["route"] == "match" and r["position"] == 0
     await drain(stream)
     [req] = engine.requests
-    assert req.space == "MATH2014" and req.cwd == str(tmp_path / "files" / "MATH2014" / "Oni")
+    assert req.space == "MATH9100" and req.cwd == str(tmp_path / "files" / "MATH9100" / "Oni")
     assert Path(req.cwd).is_dir() and req.channel == "talk" and req.user_recorded
-    assert "You are in the Space **MATH2014**" in req.preamble
+    assert "You are in the Space **MATH9100**" in req.preamble
     rows = threads.stream()
-    assert [(m["role"], m["space"]) for m in rows] == [("user", "MATH2014"), ("assistant", "MATH2014")]
+    assert [(m["role"], m["space"]) for m in rows] == [("user", "MATH9100"), ("assistant", "MATH9100")]
     assert rows[1]["reply_to"] == rows[0]["id"]
     events = []
     while not q.empty():
@@ -115,18 +115,18 @@ async def test_unknown_pinned_space_is_rejected(vault: Path) -> None:
 
 async def test_parallel_across_spaces_queued_within_and_capped(vault: Path) -> None:
     stream, engine, _ = make(vault, engine_delay=0.15, max_concurrent=3)
-    first = await stream.submit("MATH2014: one")
-    second = await stream.submit("MATH2014: two")
-    third = await stream.submit("MATH2014: three")
+    first = await stream.submit("MATH9100: one")
+    second = await stream.submit("MATH9100: two")
+    third = await stream.submit("MATH9100: three")
     assert (first["position"], second["position"], third["position"]) == (0, 1, 2)
-    for sid in ("COMP2119", "Oni", "Japan"):
+    for sid in ("COMP9110", "Oni", "Lisbon"):
         await stream.submit(f"{sid}: go")
     await asyncio.sleep(0.05)
     assert engine.active == 3  # four Spaces have work, the cap holds it to three
     await drain(stream)
     assert engine.peak == 3
-    math = [r.prompt for r in engine.requests if r.space == "MATH2014"]
-    assert math == ["MATH2014: one", "MATH2014: two", "MATH2014: three"]  # in order, one at a time
+    math = [r.prompt for r in engine.requests if r.space == "MATH9100"]
+    assert math == ["MATH9100: one", "MATH9100: two", "MATH9100: three"]  # in order, one at a time
 
 
 async def test_session_resumes_then_rolls_over_with_a_preamble(vault: Path) -> None:
@@ -137,44 +137,44 @@ async def test_session_resumes_then_rolls_over_with_a_preamble(vault: Path) -> N
         return json.dumps({"now": "- working on eigenvalues", "log": "Went through eigenvalues."})
 
     stream, engine, threads = make(vault, tokens=[30_000, 41_000, 52_000, 30_000], ask=fake_ask, rollover_tokens=20_000)
-    await stream.submit("MATH2014: a")
+    await stream.submit("MATH9100: a")
     await drain(stream)
-    session = threads.open_session("MATH2014")
+    session = threads.open_session("MATH9100")
     threads.set_session(session.id, "fake", "sdk-1")  # the engine would store its resumable session id
-    await stream.submit("MATH2014: b")
+    await stream.submit("MATH9100: b")
     await drain(stream)
-    assert threads.open_session("MATH2014").id == session.id  # +11k: still under the budget
-    await stream.submit("MATH2014: c")
+    assert threads.open_session("MATH9100").id == session.id  # +11k: still under the budget
+    await stream.submit("MATH9100: c")
     await drain(stream)
     await asyncio.sleep(0.05)
-    assert threads.open_session("MATH2014") is None  # +22k: rolled over after the turn
-    space = SpaceRegistry(vault).get("MATH2014")
+    assert threads.open_session("MATH9100") is None  # +22k: rolled over after the turn
+    space = SpaceRegistry(vault).get("MATH9100")
     note = (vault / space.working_log).read_text()
     assert "## Now\n\n- working on eigenvalues" in note and "Went through eigenvalues." in note
     assert "oni: true" in note and "space:" not in note  # a Working Log never registers as a Space
-    assert "MOHIT: MATH2014: c" in logged[0]
+    assert "MOHIT: MATH9100: c" in logged[0]
 
-    await stream.submit("MATH2014: d")
+    await stream.submit("MATH9100: d")
     await drain(stream)
     fresh = engine.requests[-1]
     assert fresh.thread_id != session.id and fresh.preamble
     assert "- working on eigenvalues" in fresh.preamble  # Working Log Now
-    assert "Mohit: MATH2014: c" in fresh.preamble and "MATH2014: d" not in fresh.preamble
+    assert "Mohit: MATH9100: c" in fresh.preamble and "MATH9100: d" not in fresh.preamble
     # Always there, for an engine that has to take over (Claude ignores it on resume), but the session's own transcript is not in it.
-    assert "about MATH2014" in engine.requests[1].preamble and "MATH2014: a" not in engine.requests[1].preamble
+    assert "about MATH9100" in engine.requests[1].preamble and "MATH9100: a" not in engine.requests[1].preamble
 
 
 async def test_queued_message_can_be_refiled_running_one_cannot(vault: Path) -> None:
     stream, engine, threads = make(vault, engine_delay=0.2)
-    a = await stream.submit("MATH2014: running")
-    b = await stream.submit("MATH2014: actually about trips")
+    a = await stream.submit("MATH9100: running")
+    b = await stream.submit("MATH9100: actually about trips")
     await asyncio.sleep(0.05)
-    assert not stream.requeue(a["message_id"], "Japan")
-    assert stream.requeue(b["message_id"], "Japan")
+    assert not stream.requeue(a["message_id"], "Lisbon")
+    assert stream.requeue(b["message_id"], "Lisbon")
     await drain(stream)
-    assert {r.prompt: r.space for r in engine.requests} == {"MATH2014: running": "MATH2014",
-                                                           "MATH2014: actually about trips": "Japan"}
-    assert [m["space"] for m in threads.stream() if m["id"] == b["message_id"]] == ["Japan"]
+    assert {r.prompt: r.space for r in engine.requests} == {"MATH9100: running": "MATH9100",
+                                                           "MATH9100: actually about trips": "Lisbon"}
+    assert [m["space"] for m in threads.stream() if m["id"] == b["message_id"]] == ["Lisbon"]
 
 
 async def test_background_job_approvals_surface_in_the_stream(vault: Path) -> None:

@@ -18,11 +18,11 @@ from .test_stream import SpaceEngine
 @pytest.fixture
 def app_and_threads(tmp_path):
     v = get_settings().vault_dir
-    for sid, alias in (("MATH2014", "calculus"), ("Japan Trip", "Japan")):
+    for sid, alias in (("MATH9100", "calculus"), ("Lisbon Trip", "Lisbon")):
         (v / sid).mkdir(parents=True)
         (v / sid / "Home.md").write_text(
             f'---\nspace: "{sid}"\nspace_aliases: ["{alias}"]\nspace_files: "{tmp_path / "files" / sid}"\n---\n# {sid}\n')
-    (v / "Oni — Trusted Sources.md").write_text("# Oni — Trusted Sources\n\n## Sites\n- moodle.hku.hk\n")
+    (v / "Oni — Trusted Sources.md").write_text("# Oni — Trusted Sources\n\n## Sites\n- moodle.uni.example\n")
     threads = ThreadStore()
     engine = SpaceEngine(threads, delay=0.02)
     return create_app(engine=engine, threads=threads, schedule_jobs=False), threads
@@ -48,31 +48,31 @@ async def test_send_page_correct_and_learn(app_and_threads, tmp_path) -> None:
     app, threads = app_and_threads
     async with app.router.lifespan_context(app), client(app) as c:
         listed = (await c.get("/spaces")).json()
-        assert [s["id"] for s in listed["spaces"]] == ["Japan Trip", "MATH2014"]
+        assert [s["id"] for s in listed["spaces"]] == ["Lisbon Trip", "MATH9100"]
         r = await c.post("/stream", json={"text": "calculus: double integrals please"})
-        assert r.status_code == 202 and r.json()["space"] == "MATH2014" and r.json()["route"] == "match"
+        assert r.status_code == 202 and r.json()["space"] == "MATH9100" and r.json()["route"] == "match"
         await wait_idle(c)
         page = (await c.get("/stream")).json()["messages"]
-        assert [(m["role"], m["space"]) for m in page] == [("user", "MATH2014"), ("assistant", "MATH2014")]
+        assert [(m["role"], m["space"]) for m in page] == [("user", "MATH9100"), ("assistant", "MATH9100")]
         assert page[0]["turn_id"] and page[1]["turn_id"] == page[0]["turn_id"]
-        assert (await c.get("/stream", params={"space": "Japan Trip"})).json()["messages"] == []
+        assert (await c.get("/stream", params={"space": "Lisbon Trip"})).json()["messages"] == []
         assert len((await c.get("/stream", params={"q": "double"})).json()["messages"]) == 2  # message and reply
 
         mid = page[0]["id"]
-        moved = (await c.patch(f"/stream/{mid}", json={"space": "Japan Trip"})).json()
-        assert moved["space"] == "Japan Trip" and moved["queued"] is False
-        assert [m["space"] for m in (await c.get("/stream")).json()["messages"]] == ["Japan Trip", "Japan Trip"]
-        session = threads.open_session("Japan Trip")
+        moved = (await c.patch(f"/stream/{mid}", json={"space": "Lisbon Trip"})).json()
+        assert moved["space"] == "Lisbon Trip" and moved["queued"] is False
+        assert [m["space"] for m in (await c.get("/stream")).json()["messages"]] == ["Lisbon Trip", "Lisbon Trip"]
+        session = threads.open_session("Lisbon Trip")
         assert "double integrals" in session.carryover  # the next turn there gets the moved exchange
-        [ex] = (await c.get("/spaces/Japan Trip/examples")).json()
+        [ex] = (await c.get("/spaces/Lisbon Trip/examples")).json()
         assert ex["source"] == "correction"
         assert (await c.delete(f"/router/examples/{ex['id']}")).status_code == 204
         assert (await c.patch(f"/stream/{mid}", json={"space": "Nope"})).status_code == 404
 
-        r = await c.post("/stream", json={"text": "anything", "space": "MATH2014"})
+        r = await c.post("/stream", json={"text": "anything", "space": "MATH9100"})
         assert r.json()["route"] == "pinned"
         await wait_idle(c)
-        assert (await c.get("/spaces/MATH2014/examples")).json()[0]["source"] == "pinned"
+        assert (await c.get("/spaces/MATH9100/examples")).json()[0]["source"] == "pinned"
         assert (await c.post("/stream", json={"text": "x", "space": "Nope"})).status_code == 404
         assert (await c.post("/stream", json={"text": "x", "channel": "fax"})).status_code == 422
 
@@ -80,14 +80,14 @@ async def test_send_page_correct_and_learn(app_and_threads, tmp_path) -> None:
 async def test_untaint_trust_create_archive(app_and_threads) -> None:
     app, threads = app_and_threads
     async with app.router.lifespan_context(app), client(app) as c:
-        s = threads.session_for("MATH2014")
+        s = threads.session_for("MATH9100")
         threads.add_taint(s.id, "fetch_web read https://evil.com")
         assert (await c.get("/spaces")).json()["spaces"][1]["tainted"]
-        assert (await c.post("/spaces/MATH2014/untaint")).json() == {"released": 0}
+        assert (await c.post("/spaces/MATH9100/untaint")).json() == {"released": 0}
         assert threads.get(s.id).taint_reasons == []
 
-        assert (await c.post("/trusted", json={"kind": "site", "value": "lib.hku.hk"})).status_code == 204
-        assert "- lib.hku.hk" in (get_settings().vault_dir / "Oni — Trusted Sources.md").read_text()
+        assert (await c.post("/trusted", json={"kind": "site", "value": "lib.uni.example"})).status_code == 204
+        assert "- lib.uni.example" in (get_settings().vault_dir / "Oni — Trusted Sources.md").read_text()
         assert (await c.post("/trusted", json={"kind": "shell", "value": "x"})).status_code == 422
 
         made = (await c.post("/spaces", json={"name": "Driving Test", "description": "Learning to drive"})).json()
@@ -143,11 +143,11 @@ async def test_warming_up_a_space_reaches_the_engine_as_its_next_message_would(a
 
     app.state.turns.engine.warm = ready
     async with app.router.lifespan_context(app), client(app) as c:
-        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": False}  # nothing to resume
-        assert threads.open_session("MATH2014") is None  # and no session made for it
+        assert (await c.post("/stream/warm", params={"space": "MATH9100"})).json() == {"warm": False}  # nothing to resume
+        assert threads.open_session("MATH9100") is None  # and no session made for it
         await c.post("/stream", json={"text": "calculus: double integrals please"})
         await wait_idle(c)
-        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": True}
+        assert (await c.post("/stream/warm", params={"space": "MATH9100"})).json() == {"warm": True}
         turn = app.state.turns.engine.requests[0]
         assert [(r.thread_id, r.space, r.cwd, r.model) for r in asked] == [(turn.thread_id, turn.space, turn.cwd, turn.model)]
         assert (await c.post("/stream/warm")).json() == {"warm": False}

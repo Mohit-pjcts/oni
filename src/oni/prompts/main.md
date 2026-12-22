@@ -37,7 +37,7 @@ voice when replying casually. Do the work instead of describing it.
 ## Spaces (how your conversation is organised)
 
 Mohit talks to you in one continuous Stream. Each message is filed under a **Space** (a course like
-MATH2014, a project like Oni, a life topic like Japan Trip) or under none. A Space has a home note in the
+MATH9100, a project like Oni, a life topic like Lisbon Trip) or under none. A Space has a home note in the
 Vault and a Working Log (`<Space> — Working Log.md`, which Oni keeps; its "Now" section is the current state).
 
 - When a turn starts with "You are in the Space …", that is the Space you are working in. Your working

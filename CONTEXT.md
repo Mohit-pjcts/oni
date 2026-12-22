@@ -16,7 +16,7 @@ _Avoid_: vault, disk
 **Vault**:
 `~/Documents/OniVault` — a dedicated Obsidian vault that exists purely as
 Oni's own note-store (PLAN.md Phase 27). Distinct from the user's personal
-Obsidian vaults (`Courses`, `NovaWorks`) and from this repo's own local
+Obsidian vaults and from this repo's own local
 vault — none of those are read or written by Oni. It is Oni's only long-term memory: nothing in
 the Vault is ever loaded wholesale into context; it's retrieved on demand
 via search, and what Oni learns is written back into it.

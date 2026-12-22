@@ -95,7 +95,7 @@ def test_short_keyword_queries_skip_the_cross_encoder_but_questions_use_it(tmp_p
     fake = FakeReranker(["accepted"], base=-3.0)
     v = vault(tmp_path, fake)
     v.search("internship")  # one content word: a lookup, not a question
-    v.search("COMP2119 Moodle")  # two
+    v.search("COMP9110 Moodle")  # two
     assert fake.calls == 0
     v.search("which internship offer pay did I accept")
     assert fake.calls == 1

@@ -90,12 +90,12 @@ subscription. The Codex engine strips `OPENAI_API_KEY` for the same reason.
 
 ## 3. The life of one message
 
-Follow "make my MATH2014 notes shorter" from keystroke to reply.
+Follow "make my MATH9100 notes shorter" from keystroke to reply.
 
 1. **Typed** in panel C of the dashboard (or spoken, or sent from the terminal or phone). The dashboard calls
    `POST /stream` with the text, an optional pinned Space and any attachments.
 2. **Routed** by the Space router (section 4): pinned, then sticky, then a local match on names and examples, then
-   Haiku only if still unsure. Result here: `MATH2014`.
+   Haiku only if still unsure. Result here: `MATH9100`.
 3. **Recorded at once** in the thread store, so the message appears in the Stream immediately, even while it waits.
 4. **Queued** on that Space. Spaces run in parallel; one Space runs its messages one at a time; at most **three turns**
    run at once overall.
@@ -126,14 +126,14 @@ scroll back for history. Tabs *filter* the Stream; they are never separate conve
 
 ### What a Space is
 
-A **Space** is a flat area of work: a course (`MATH2014`), a project (`Oni`), a life topic (`Japan Trip`). It is
+A **Space** is a flat area of work: a course (`MATH9100`), a project (`Oni`), a life topic (`Lisbon Trip`). It is
 defined by a **home note** in the Vault whose frontmatter carries:
 
 ```yaml
-space: "MATH2014"
-space_aliases: ["Math 2014", "calculus"]
-space_description: "HKU course MATH2014, multivariable calculus"
-space_files: "~/Documents/Courses/sem_3/MATH2014"
+space: "MATH9100"
+space_aliases: ["Math 9100", "calculus"]
+space_description: "Course MATH9100, multivariable calculus"
+space_files: "~/Documents/Courses/MATH9100"
 space_status: active            # or archived
 ```
 
@@ -150,7 +150,7 @@ Cheapest check first (`oni/router.py`):
 
 1. **Pinned**: you typed in a Space tab, or set the chip by hand. Final.
 2. **Sticky**: a message within **10 minutes** of the previous one stays in that Space ("make it shorter" stays put),
-   unless the local match for a *different* Space is strong (score at least 0.85, e.g. "now about COMP2119").
+   unless the local match for a *different* Space is strong (score at least 0.85, e.g. "now about COMP9110").
 3. **Local, free, about 50 ms**: a Space id or alias written in the message scores 1.0. Otherwise embeddings
    (`bge-small`): the message is compared against each Space's profile (id, aliases, description), the *titles of
    notes in the Space's Vault folder*, and the router's **learned examples**. Score at least **0.72** and not tied
@@ -163,7 +163,7 @@ in `~/.oni/router.sqlite`. Newer examples count a little more. You can list a Sp
 any; deleting undoes the lesson. An archived Space's examples stop counting. A correction never edits the Vault note.
 
 **It suggests.** For a longer message (eight or more words) that fits no Space, a background Haiku call may offer
-"Make a Space *Japanese Study*?". Say no and it never asks about that name again. If a message names an archived
+"Make a Space *Portuguese Study*?". Say no and it never asks about that name again. If a message names an archived
 Space, it offers "Reopen?". A Space unused for 30 days gets an "Archive?" suggestion on the All tab. Oni suggests;
 you click.
 
@@ -332,8 +332,8 @@ If raw untrusted content still reaches the *main* agent, a `PostToolUse` hook ma
 | iMessages | Unless the person is a saved contact |
 | Shell commands using the network (`curl`, `ssh`, ...) | Yes |
 
-**Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.hku.hk`) and email patterns
-(`*@hku.hk`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
+**Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.uni.example`) and email patterns
+(`*@uni.example`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
 
 You can edit the note by hand in Obsidian. Oni notices a new line within about 20 seconds and asks once, on a card: did you add
 this? Until you say yes, the source counts as a stranger's; a no leaves the note alone and is remembered while the line is there.
@@ -501,7 +501,7 @@ All channels feed the one Stream, tagged with a channel badge.
 |---|---|---|
 | **Dashboard** | Type in panel C | Attachments (up to 5, uploaded then referenced) and a Space chip. |
 | **Talk** (voice) | Mic button in the composer | Realtime. See below. |
-| **Terminal chat** | `oni chat` (`--space MATH2014` to pin) | Talks to the running backend; same brain and Stream. |
+| **Terminal chat** | `oni chat` (`--space MATH9100` to pin) | Talks to the running backend; same brain and Stream. |
 | **Terminal launcher** | `oni launch` | Plain Claude Code preloaded with Oni's tools, persona, researcher and taint hooks. Not mirrored into the Stream. |
 | **Phone endpoint** | `POST /phone/turn`, `/phone/health-sync` from iPhone Shortcuts | Over your tailnet (Tailscale). |
 | **iPhone app** | Native app in the v1 repo | Not ported to v2. Fallback design in ADR 0010. |
@@ -644,7 +644,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 |---|---|
 | `~/Documents/OniVault/` | The Vault: your notes and Oni's. A git repo. |
 | `~/Documents/OniMedia/` | Media Library: generated files and sidecars. |
-| `<space_files>/Oni/` | A Space's output (media in `Oni/media/`). For example `~/Documents/Courses/sem_3/MATH2014/Oni/`. |
+| `<space_files>/Oni/` | A Space's output (media in `Oni/media/`). For example `~/Documents/Courses/MATH9100/Oni/`. |
 | `~/.oni/scratch/` | Working folder for turns with no Space. |
 | `~/.oni/*.sqlite` | Runtime state (table below). All use WAL mode. |
 | `~/.oni/backup/` | Database snapshots taken before risky cleanups. |
@@ -736,7 +736,7 @@ claude auth status                # must show authMethod: claude.ai
 oni-tools                         # tools on 127.0.0.1:8770
 oni-server                        # backend on 127.0.0.1:8765
 cd dashboard && npm install && npm run build:served
-oni chat                          # or: oni chat --space MATH2014
+oni chat                          # or: oni chat --space MATH9100
 oni launch                        # plain Claude Code with the Oni kit
 ```
 

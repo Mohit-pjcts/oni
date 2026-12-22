@@ -57,9 +57,9 @@ describe("reopen offers", () => {
   it("collects one offer per archived Space and clears it on dismissal", () => {
     let s = initialState();
     const ev = (id: number, space: string) => ({ type: "suggest_reopen", space: "none", message_id: id, data: { space }, ts: 1 });
-    s = reduce(s, { type: "event", event: ev(7, "Japan Trip") });
-    s = reduce(s, { type: "event", event: ev(8, "Japan Trip") });
-    expect(s.reopens).toEqual([{ messageId: 7, space: "Japan Trip" }]);
+    s = reduce(s, { type: "event", event: ev(7, "Lisbon Trip") });
+    s = reduce(s, { type: "event", event: ev(8, "Lisbon Trip") });
+    expect(s.reopens).toEqual([{ messageId: 7, space: "Lisbon Trip" }]);
     expect(reduce(s, { type: "dismissReopen", messageId: 7 }).reopens).toEqual([]);
   });
 });

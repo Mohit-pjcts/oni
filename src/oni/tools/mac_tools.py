@@ -986,7 +986,7 @@ _MAX_IMESSAGE_RESULTS = 20
 _APPLE_EPOCH_OFFSET_SECONDS = 978_307_200
 
 # A chat's `chat_identifier` IS the phone number/email directly for a 1:1
-# conversation (confirmed live against real chat rows, e.g. "+15022701385")
+# conversation (confirmed live against real chat rows, e.g. "+15551234567")
 # — no need to join through `handle` at all for the common case this tool
 # supports (a single contact's conversation, not a group thread).
 _PHONE_OR_EMAIL_RE = re.compile(r"^[+\d][\d\s().-]*$|^[^@\s]+@[^@\s]+\.[^@\s]+$")

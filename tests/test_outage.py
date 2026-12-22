@@ -283,7 +283,7 @@ def test_messages_and_health_text_carry_no_paths() -> None:
 
 
 @pytest.mark.parametrize(("raw", "shown"), [
-    ("Working directory does not exist: /Users/x/Documents/Vault/Japan Trip/Oni", "Working directory does not exist: <path>"),
+    ("Working directory does not exist: /Users/x/Documents/Vault/Lisbon Trip/Oni", "Working directory does not exist: <path>"),
     ("ENOENT: no such file, open '/Users/x/Vault/Dr Chan biopsy results.md'", "ENOENT: no such file, open '<path>'"),
     ("open '/Users/x/Vault/Priya's plan.md' failed", "open '<path>' failed"),
     ("cannot read ~/Vault/Dr Chan.md\nexit code 1", "cannot read <path> exit code 1"),

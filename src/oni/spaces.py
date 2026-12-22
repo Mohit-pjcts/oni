@@ -6,10 +6,10 @@ A Space is defined by its **home note** in the Vault: any note whose frontmatter
 
 Frontmatter (prefixed so it never collides with Obsidian's own ``aliases``)::
 
-    space: "MATH2014"
-    space_aliases: ["Math 2014", "calculus"]
-    space_description: "HKU course MATH2014 ..."
-    space_files: "~/Documents/Courses/sem_3/MATH2014"
+    space: "MATH9100"
+    space_aliases: ["Math 9100", "calculus"]
+    space_description: "Course MATH9100 ..."
+    space_files: "~/Documents/Courses/MATH9100"
     space_status: active            # or archived
 
 Oni's own output for a Space goes to ``<space_files>/Oni/`` (media in ``Oni/media/``); the

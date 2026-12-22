@@ -28,8 +28,8 @@ def make(tmp_path, raw):
 
 
 def test_parse_handles_locale_display_location_and_junk():
-    items = parse_calendar(ev("Dentist", "16 December 2026 at 09:30", "e1", "Central") + "\nnonsense\nNo events found in that range.")
-    assert [(i.title, i.id) for i in items] == [("Dentist", "e1")] and "@ Central" in items[0].detail
+    items = parse_calendar(ev("Dentist", "16 December 2026 at 09:30", "e1", "Clinic") + "\nnonsense\nNo events found in that range.")
+    assert [(i.title, i.id) for i in items] == [("Dentist", "e1")] and "@ Clinic" in items[0].detail
     assert items[0].when == datetime(2026, 12, 16, 9, 30, tzinfo=HKT).timestamp()
 
 

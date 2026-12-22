@@ -8,7 +8,7 @@ Chronological record. Numbered groups, per-entry date, the why alongside the wha
 subscription, one agent + subagents, standalone `oni-tools` MCP server, taint gate +
 quarantine, Codex/ElevenLabs/RunPod as tools, Vault upgrade only in v2.
 
-1.2 Created `~/Documents/summer26/oni`, Python 3.12 venv via uv. Installed
+1.2 Created the repository, Python 3.12 venv via uv. Installed
 `claude-agent-sdk` 0.2.193 (bundles Claude Code CLI 2.1.346) and `mcp` 2.3.0.
 **Why this matters:** `mcp` 2.x renamed `FastMCP` to `mcp.server.mcpserver.MCPServer`;
 the old import raises. Checked installed reality before writing code against it.
@@ -466,7 +466,7 @@ I pooled them for tuning (two halves of ~20 were too noisy), so real-set numbers
 23.2 BASELINE ON REAL USAGE WAS MUCH WORSE than on my own questions: right note first 0.38-0.48 (mine: 0.79). My
 hand-written questions were easier than real ones. Diagnostic: the right note is in the hybrid top 10 for 46/47, but
 the cross-encoder pushed it DOWN for 14 and UP for 11 questions: net nothing, and it wrecked short keyword lookups
-("COMP2119", "MATH2014", "COMP2119 Moodle": rank 1-2 -> 5-9). ms-marco cross-encoders are trained on natural-language
+("COMP9110", "MATH9100", "COMP9110 Moodle": rank 1-2 -> 5-9). ms-marco cross-encoders are trained on natural-language
 questions, not keyword lookups.
 23.3 Fix: rerank only queries with >= 3 content words (`_RERANK_MIN_TOKENS`). Real top-5 0.72 -> 0.77, held-out rank-1
 0.73 -> 0.77, nothing else worse.
@@ -514,7 +514,7 @@ keyword-trained reranker. Not done.
   (only the raw release binary was built, no `bundle/`). Side finding: SIGTERM to the app leaves its backend children
   running (cleanup only runs on a normal quit, Cmd-Q); I stopped them by pid. Worth hardening if the app is ever killed
   by the OS.
-25.2 FIRST REAL TURN through that backend (subscription, real Claude): a COMP2119 late-policy question answered in ~7 s,
+25.2 FIRST REAL TURN through that backend (subscription, real Claude): a COMP9110 late-policy question answered in ~7 s,
   correct, with the note path cited. The usage log recorded it. Its first stats were misleading: the "read" it paired was the
   standing `Agent Profile (read first)` housekeeping read, and the model had answered from search snippets without any
   answer-read. Fixed: housekeeping reads are ignored and `searches_with_no_read_after` is reported, so a snippet-answered
@@ -558,7 +558,7 @@ keyword-trained reranker. Not done.
 ## 27. Realtime voice agent (2026-12-14)
 
 27.1 Agent created in Mohit's ElevenLabs account by `scripts/create_voice_agent.py` (idempotent; writes the non-secret
-  `ELEVENLABS_AGENT_ID` to `.env`): voice `jP5jSWhfXz3nfQENMtf4` (Jessica, calm British, chosen by Mohit), TTS
+  `ELEVENLABS_AGENT_ID` to `.env`): a calm British voice chosen by Mohit, TTS
   `eleven_flash_v2`, auth ON (a conversation can only start from a signed URL, which only this backend can mint),
   10-minute cap, one client tool `ask_oni`. Left unset, ElevenLabs silently defaulted the LLM to `deepseek-v41-flash`; that
   LLM reads Oni's spoken answers (which can contain Vault content), so it is pinned to `claude-haiku-5-5` (fast, Anthropic,
@@ -574,7 +574,7 @@ keyword-trained reranker. Not done.
   state, transcript and credits at start. `ask_oni` runs in the browser and calls this Mac's loopback backend: no public URL.
 27.4 LIVE-VERIFIED (text mode, real agent, real Oni): a signed session opened, the agent greeted, said "Let me check.", called
   `ask_oni`, the backend ran a real Oni turn that read the Vault, and the agent answered aloud-style in ~10-14 s total
-  (e.g. COMP2119 late policy; Moodle page). A short text session cost ~31 credits.
+  (e.g. COMP9110 late policy; Moodle page). A short text session cost ~31 credits.
 27.5 NOT VERIFIED, plainly: (a) anything involving the microphone or audio playback: this environment has no mic, so the
   Voice tab was typechecked and built but never rendered or clicked; (b) the Tauri app: the raw release binary has no
   microphone usage description/entitlement, so its webview will likely be refused the mic; use Brave/Chrome at
@@ -606,10 +606,9 @@ keyword-trained reranker. Not done.
 
 ## 29. Voice feedback from the first real call (2026-12-14)
 
-29.1 Mohit's report: voice "kinda slow", "not crisp", and it said he is taking AI in the Humanities this semester.
-29.2 THE AI-IN-THE-HUMANITIES ANSWER WAS FAITHFUL TO THE VAULT, not a hallucination: the History trace shows Oni searched, read
-  `Semester 3 — End-of-Term Status (Dec 2026).md` (which lists AILT9009 "AI in the Humanities" among the five courses and says it
-  has no exam) and answered from that. No note says he dropped it. Whether the NOTE is wrong is Mohit's to say; nothing changed.
+29.1 Mohit's report: voice "kinda slow", "not crisp", and it named a course Mohit said they are not taking.
+29.2 THAT ANSWER WAS FAITHFUL TO THE VAULT, not a hallucination: the History trace shows Oni searched, read the end-of-term
+  status note (which lists the course) and answered from that. Whether the NOTE is wrong is Mohit's to say; nothing changed.
 29.3 SLOWNESS, measured from the traces (not guessed): Oni's side took 7-8.5 s per voice turn, with a wasted failed tool call
   (bare `read_vault_note`, "No such tool") in EVERY traced turn, plus other argument-name guesses (`file_path`, `also` as a
   string). Fixes: (a) prompt now states the full `mcp__oni__` name rule, (b) `read_vault_note` accepts `path`/`file_path`,
@@ -626,10 +625,10 @@ keyword-trained reranker. Not done.
 
 ## 30. Voice changed (2026-12-14)
 
-30.1 Mohit asked for the voice at elevenlabs.io/voices/r1KmysJdVYZjJCm4mL3b. It was NOT on his account (a Voice Library voice:
+30.1 Mohit chose another voice from the Voice Library. It was NOT on his account (a Voice Library voice:
   "Jessica - Playful, Bright, Warm", American, conversational, free-plan allowed), so it was added to his voices through the
   API (uses one of his custom-voice slots; removable in ElevenLabs), the live agent was switched to it, and the script's
-  default voice is now `r1KmysJdVYZjJCm4mL3b` (previous: `jP5jSWhfXz3nfQENMtf4`, calm British). A call already in progress keeps
+  default voice is now that one. A call already in progress keeps
   the old voice; a new call uses the new one. Not listened to by me (no ears).
 
 ## 31. Voice speed (2026-12-14)
@@ -665,7 +664,7 @@ keyword-trained reranker. Not done.
   synthetic pointer events threw in `setPointerCapture`; the agent pane's labels overlapped until per-link layout distances were
   set per kind (supervisor->toolbox long, toolbox->tool short).
 32.6 TESTS: 251 backend (9 new in `tests/test_live_graph.py`), 26 frontend, `tsc` clean, `npm audit --omit=dev` 0 findings.
-  Test threads created by the checks were deleted; three throwaway `/voice/ask` turns ("Where is the COMP2119 Moodle page?")
+  Test threads created by the checks were deleted; three throwaway `/voice/ask` turns ("Where is the COMP9110 Moodle page?")
   remain in the real Voice thread and in History.
 32.7 NOT VERIFIED: voice inside the split view (needs a mic and spends ElevenLabs credits), the light theme, node drag and the
   "follow Oni" takeover on a real display, the Tauri `Oni.app` rebuild, and, above all, how it FEELS: smoothness on his display is
@@ -793,15 +792,13 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
 
 - **S0 sweep.** Backed up `threads.sqlite` and `traces.sqlite` to `~/.oni/backup/*-20261214-174238.sqlite`.
   Read every old conversation: the Voice thread (47 messages), "hi", and the prompts of 27 deleted threads
-  (all my own speed-test questions). Nearly everything was already in the Vault. Kept: Ingrid's confirmed
-  WhatsApp number now in her note's `contact:` field, and a dated line on the 14 Dec messages (one sent by
-  mistake and deleted by Mohit, then the one he asked for). One Write-back Log line. No clutter added.
-- **S1.** `space*` frontmatter on the 12 seed home notes (7 course/hackathon overviews, Oni, Brainrot
-  Finance, Exchange, Internships, Japan Trip); `Oni — Trusted Sources.md` (Mohit-owned: no `oni: true`).
+  (all my own speed-test questions). Nearly everything was already in the Vault. Kept: one contact detail and one
+  dated line about a message. One Write-back Log line. No clutter added.
+- **S1.** `space*` frontmatter on the 12 seed home notes (courses, projects and life topics); `Oni — Trusted Sources.md` (Mohit-owned: no `oni: true`).
   Fields are prefixed (`space_aliases`, not `aliases`) because Obsidian already owns `aliases:`.
 - `oni/spaces.py`: `SpaceRegistry` scans Vault frontmatter, re-reads a note only when its mtime changes
   (0.1 s cold, 0.01 s warm on the real Vault); archive/reopen and create are plain-code note edits.
-  `TrustedSources` parses the note; `*.hku.hk` matches `hku.hk` and subdomains, never `hku.hk.evil.com`.
+  `TrustedSources` parses the note; `*.uni.example` matches `uni.example` and subdomains, never `uni.example.evil.com`.
 - `ThreadStore`: a `kind="space"` Thread is a hidden Space session (Space id in `project_id`); new
   columns for session taint, context size, carryover, close and log times, and per-message channel,
   turn id and `reply_to`. `stream()` reads all sessions as one timeline with Space filter, paging and an
@@ -824,7 +821,7 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
   A fresh session gets a preamble: Space brief, home note, working folder, Working Log "Now", last 4 exchanges.
 - **Working Log** (`oni/working_log.py`): Haiku writes `{now, log}` JSON, plain code writes the note
   (`log_of:` frontmatter, never `space:`). Written at rollover, after 2 idle hours (10-minute ticker), on archive;
-  defers above 70% usage. Live: real Haiku wrote a correct log for the MATH2014 test session in 5.1 s (temp Vault).
+  defers above 70% usage. Live: real Haiku wrote a correct log for the MATH9100 test session in 5.1 s (temp Vault).
 - **Engine**: `TurnRequest` gained space, cwd, preamble, channel, turn id, user message id. The Space's
   `Oni/` folder is the cwd; an `X-Oni-Space` header (id only) lets oni-tools file media under
   `<files>/Oni/media/` from its own registry (verified over real HTTP: unknown ids fall back to OniMedia).
@@ -848,7 +845,7 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
   the next queued turn in the same Space started and the old cleanup then deleted its state (reply lost its
   turn id; it would also have denied the new turn's approvals). Cleanup is now identity-checked and the Stream
   waits for the turn task. Regression test in `tests/test_engine_spaces.py`.
-- Live through the real backend: alias route, file saved in `MATH2014/Oni/`, sticky resume, Space switch by
+- Live through the real backend: alias route, file saved in `MATH9100/Oni/`, sticky resume, Space switch by
   alias, re-file to none (learned example), two back-to-back queued turns. Test file removed afterwards.
 - Tests: 293 passed.
 
@@ -983,7 +980,7 @@ Tobias, Oni asked, then wrote Mohit's "frequently contacted one every time" rule
 
 ## 47. A research-then-act turn stopped at "I'll do it once the researcher reports back" (2026-12-15)
 
-Same bug twice: the Japan-Trip board task (recording) and a scheduled "iMessage me the HK weather" at 02:53. Read from
+Same bug twice: the Lisbon-Trip board task (recording) and a scheduled "iMessage me the HK weather" at 02:53. Read from
 the real Stream: Oni called the `researcher` via the `Agent` tool and got "Async agent launched successfully ... working
 in the background"; the main agent then said it would finish later and ended its turn. `_drive` returns at the
 `ResultMessage`, so the researcher's answer arrived into a closed turn and nothing sent or added anything.

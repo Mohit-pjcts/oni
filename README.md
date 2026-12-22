@@ -44,7 +44,7 @@ cp .env.example .env          # fill in keys; leave ANTHROPIC_API_KEY empty
 claude auth status            # must show authMethod claude.ai
 oni-tools                     # tool server on 127.0.0.1
 oni-server                    # backend API
-oni chat                      # route automatically, or use oni chat --space MATH2014
+oni chat                      # route automatically, or use oni chat --space MATH9100
 oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
 cd dashboard && npm install && npm run dev    # web dashboard on :5173
 cd dashboard && npm run build:served          # the backend then serves it at :8765 on the Mac

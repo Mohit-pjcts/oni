@@ -4,7 +4,7 @@ Order, cheapest first:
 
 1. **Pinned**: typed in a Space tab, or the chip was set by hand. Final.
 2. **Sticky**: a message within ``STICKY_SECONDS`` of the previous one stays in that Space unless the
-   local match is *strong* for a different one ("make it shorter" stays put; "now about COMP2119" moves).
+   local match is *strong* for a different one ("make it shorter" stays put; "now about COMP9110" moves).
 3. **Local** (no model, no cost): a Space's id or alias written in the message is a strong match.
    Otherwise embeddings: the message against each Space's profile (id, aliases, description) and against
    **learned examples**, the router's own memory of where Mohit filed things.

@@ -465,7 +465,7 @@ def test_a_server_whose_port_is_taken_leaves_the_data_alone(monkeypatch) -> None
 
 async def test_no_path_reaches_health_or_a_message(monkeypatch) -> None:
     async def broken(options, client):
-        raise RuntimeError("Not logged in; working directory does not exist: /Users/x/Vault/Japan Trip/Oni")
+        raise RuntimeError("Not logged in; working directory does not exist: /Users/x/Vault/Lisbon Trip/Oni")
         yield
 
     phone = Phone()
@@ -481,7 +481,7 @@ async def test_no_path_reaches_health_or_a_message(monkeypatch) -> None:
         await app.state.outage.tick()
         await until(lambda: phone.sent)
         seen = (await c.get("/health")).text + " ".join(phone.sent)
-        assert "<path>" in seen and "Japan" not in seen and "Trip" not in seen and "/Users" not in seen
+        assert "<path>" in seen and "Lisbon" not in seen and "Trip" not in seen and "/Users" not in seen
 
 
 @pytest.mark.parametrize("path", ["/stream", "/threads/{tid}/messages"])

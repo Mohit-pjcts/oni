@@ -52,12 +52,12 @@ def test_vault_graph_is_cached_until_a_note_changes(tmp_path):
 
 
 def test_vault_touch_reads_what_the_tools_already_return(tmp_path):
-    search = "Cite these paths when you use them.\n- Courses/COMP2119.md › Late policy: …24 hours…\n- People/Elisa.md (related passage): …x…\n- Inbox.md: …y…"
+    search = "Cite these paths when you use them.\n- Courses/COMP9110.md › Late policy: …24 hours…\n- People/Elisa.md (related passage): …x…\n- Inbox.md: …y…"
     assert vault_touch("mcp__oni__search_vault", {"query": "q"}, search, tmp_path) == {
-        "kind": "search", "paths": ["Courses/COMP2119.md", "People/Elisa.md", "Inbox.md"]}
+        "kind": "search", "paths": ["Courses/COMP9110.md", "People/Elisa.md", "Inbox.md"]}
     assert vault_touch("mcp__oni__search_vault", {}, "No notes found matching 'x'.", tmp_path) is None
-    assert vault_touch("mcp__oni__read_vault_note", {"note": "x"}, "[Courses/COMP2119.md]\n\n---\nbody", tmp_path) == {
-        "kind": "read", "paths": ["Courses/COMP2119.md"]}
+    assert vault_touch("mcp__oni__read_vault_note", {"note": "x"}, "[Courses/COMP9110.md]\n\n---\nbody", tmp_path) == {
+        "kind": "read", "paths": ["Courses/COMP9110.md"]}
     assert vault_touch("mcp__oni__read_vault_note", {}, "Error: no note 'x' found in the vault.", tmp_path) is None
     assert vault_touch("Read", {"file_path": str(tmp_path / "Notes" / "A.md")}, "", tmp_path) == {"kind": "read", "paths": ["Notes/A.md"]}
     assert vault_touch("Edit", {"file_path": str(tmp_path / "A.md")}, "", tmp_path)["kind"] == "write"
@@ -76,12 +76,12 @@ def test_result_text_handles_every_shape_an_engine_reports():
 def test_result_text_unwraps_the_json_envelope_oni_tools_really_returns(tmp_path):
     import json
 
-    search = "Cite these paths when you use them.\n- Courses/COMP2119.md › Late policy: …24 hours…\n- Inbox.md: …y…"
+    search = "Cite these paths when you use them.\n- Courses/COMP9110.md › Late policy: …24 hours…\n- Inbox.md: …y…"
     wrapped = [{"type": "text", "text": json.dumps({"result": search})}]  # what the SDK hands the engine for a tool result
     assert result_text(wrapped) == search
-    assert vault_touch("mcp__oni__search_vault", {}, result_text(wrapped), tmp_path) == {"kind": "search", "paths": ["Courses/COMP2119.md", "Inbox.md"]}
-    read = [{"type": "text", "text": json.dumps({"result": "[Courses/COMP2119.md]\n\nbody"})}]
-    assert vault_touch("mcp__oni__read_vault_note", {}, result_text(read), tmp_path) == {"kind": "read", "paths": ["Courses/COMP2119.md"]}
+    assert vault_touch("mcp__oni__search_vault", {}, result_text(wrapped), tmp_path) == {"kind": "search", "paths": ["Courses/COMP9110.md", "Inbox.md"]}
+    read = [{"type": "text", "text": json.dumps({"result": "[Courses/COMP9110.md]\n\nbody"})}]
+    assert vault_touch("mcp__oni__read_vault_note", {}, result_text(read), tmp_path) == {"kind": "read", "paths": ["Courses/COMP9110.md"]}
     assert result_text('{"result": 5}') == '{"result": 5}'  # not a string result: left alone
     assert result_text('{"result": broken') == '{"result": broken'
 

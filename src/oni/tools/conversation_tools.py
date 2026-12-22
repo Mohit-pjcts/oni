@@ -67,6 +67,6 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     def search_conversations(query: str, space: str = "", limit: int = MAX_RESULTS) -> str:
         """Search everything Mohit and you said earlier, across all Spaces and sessions (your current
         session only holds recent messages). Use it when he refers to something from before ("what did we
-        decide about…", "that file you made last week"). `space` narrows to one Space (e.g. MATH2014).
+        decide about…", "that file you made last week"). `space` narrows to one Space (e.g. MATH9100).
         Returns dated snippets with the Space and message id."""
         return search(store(), query, space, limit)

@@ -1,13 +1,13 @@
 # Oni v2 — subscription brain + Codex / ElevenLabs / RunPod + Vault upgrade
 
 Status: final merged plan (grilling session 13–14 Dec 2026 + the other AI's Vault plan,
-provider plan and 80-item reel ledger). **No implementation before the MATH2014 exam
-(Tue 15 Dec 2026, 18:30 HKT).** Mohit commits/pushes; Claude Code never runs git add/commit/push.
+provider plan and 80-item reel ledger). **No implementation before an exam in
+mid-December.** Mohit commits/pushes; Claude Code never runs git add/commit/push.
 Where the other AI's plan conflicts with a numbered decision below, the decision wins (Mohit
 chose it explicitly).
 
 ## Context
-Oni v1 (`~/Documents/summer26/PA`, repo `Mohit-pjcts/assistant`, package `assistant`) runs its
+Oni v1 (repo `Mohit-pjcts/assistant`, package `assistant`) runs its
 brain — supervisor + 5 specialists in `assistant/supervisor.py` / `assistant/sub_agents.py` —
 on LangGraph + `ChatAnthropic`, billed to the pay-per-token Console key. Mohit wants Oni on his
 Claude subscription (terminal engine), keeping a UI, plus Codex, ElevenLabs and RunPod as
@@ -26,7 +26,7 @@ later when Claude limits hit.
   (docstring saying "free plan" is stale). ELEVENLABS_API_KEY in `.env`.
 - No RunPod key/code yet. `openai` 2.45.0 in v1 venv. v1 Python agent layer ≈21k lines, 62 HTTP
   endpoints in `assistant/server.py`.
-- Vault `~/Documents/OniVault` is git repo `Mohit-pjcts/oni-vault` (contains README, "Mohit —
+- Vault `~/Documents/OniVault` is a private git repo of its own (contains README, "Mohit —
   Agent Profile (read first)", Inbox, Write-back Log convention, PARA folders). oni-vault PR #3/#4
   are open and out of scope.
 - **Policy risk:** Agent SDK on a claude.ai plan is allowed for personal use; Anthropic changed
@@ -39,7 +39,7 @@ later when Claude limits hit.
 2. **Topology:** one main Oni agent holding most tools + native SDK subagents only where
    isolation pays (research, coding, media, quarantine readers). Domain know-how in Skills.
    Kills v1's routing-blindness bug class.
-3. **New repo** `~/Documents/summer26/oni` (GitHub `Mohit-pjcts/oni`, package `oni`). v1 frozen
+3. **New repo** (GitHub `Mohit-pjcts/oni`, package `oni`). v1 frozen
    as reference and kept for daily use until v2 covers it; v1 README later points to v2.
 4. **UI copied, API redesigned:** Tauri dashboard + iPhone app copied into v2 and moved to a
    cleaner session-centric API.
@@ -185,7 +185,7 @@ Keep v1's durable rules: loopback-only for full tool I/O and screen endpoints
 failures (`assistant/circuit_breaker.py`), live visibility of background work
 (`assistant/active_turns.py`, `claude_code_live.py` kill switch).
 
-## v1 modules to borrow (paths in `~/Documents/summer26/PA/assistant/`)
+## v1 modules to borrow (paths in v1's `assistant/`)
 Vault: `obsidian_tools.py`, `vault_search.py`, `vault_index.py`, `vault_sync.py` (phone bearer
 sync) · Facts: `memory_store.py`, `memory_review_agent.py`, `memory_extraction.py` · Life admin:
 `write_tools.py`, `calendar_tools.py`, `calendar_store.py`, `mcp_tools.py` · Mac/disk:
@@ -281,4 +281,4 @@ hard cap · 0010 phone-first fallback keeps an API-billed on-device Oni.
 - ElevenLabs agent tools: https://elevenlabs.io/docs/eleven-agents/customization/tools ·
   MCP https://elevenlabs.io/docs/eleven-agents/customization/tools/mcp
 - Vault plan sources: oni-vault README @34502db, `evals/vault_recall.py`, ADRs 0001–0005 in
-  `PA/docs/adr/`.
+  v1's `docs/adr/`.

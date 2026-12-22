@@ -105,17 +105,17 @@ async def test_calendar_tool_edits_show_in_the_tab_and_manual_edits_show_to_oni(
 
     server = build_server(ctx)
     soon = (date.today() + timedelta(days=3)).isoformat()
-    out = await call(server, "schedule_add", title="Study COMP2119", date=soon, kind="study", start_time="19:00", end_time="21:00")
+    out = await call(server, "schedule_add", title="Study COMP9110", date=soon, kind="study", start_time="19:00", end_time="21:00")
     assert out.startswith("Added") and "study" in out
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
     async with client_for(app) as c:
         events = (await c.get("/calendar")).json()["events"]
-        mine = [e for e in events if e["title"] == "Study COMP2119"]
+        mine = [e for e in events if e["title"] == "Study COMP9110"]
         assert len(mine) == 1 and mine[0]["start_time"] == "19:00"
         added = (await c.post("/calendar/events", json={"title": "Dentist", "date": soon, "kind": "deadline"})).json()
-        assert (await c.patch("/calendar/events", params={"id": added["id"]}, json={"location": "Central"})).json()["location"] == "Central"
+        assert (await c.patch("/calendar/events", params={"id": added["id"]}, json={"location": "Clinic"})).json()["location"] == "Clinic"
     listed = await call(server, "schedule_list", days=10)
-    assert "Dentist" in listed and "Central" in listed and "Study COMP2119" in listed
+    assert "Dentist" in listed and "Clinic" in listed and "Study COMP9110" in listed
     event_id = listed.split("]")[0].lstrip("[")
     assert (await call(server, "schedule_delete", event_id=added["id"])).startswith("Removed")
     assert "Dentist" not in await call(server, "schedule_list", days=10)
@@ -128,29 +128,29 @@ async def test_items_made_in_a_space_turn_are_tagged_with_it(tmp_path, monkeypat
 
     from oni.tools.server import build_server
 
-    home = tmp_path / "vault" / "Courses" / "MATH2014.md"
+    home = tmp_path / "vault" / "Courses" / "MATH9100.md"
     home.parent.mkdir(parents=True, exist_ok=True)
-    home.write_text('---\nspace: "MATH2014"\nspace_description: "calculus"\n---\n# MATH2014\n')
+    home.write_text('---\nspace: "MATH9100"\nspace_description: "calculus"\n---\n# MATH9100\n')
     ctx, _sent = make_ctx(tmp_path, monkeypatch=monkeypatch)
     server = build_server(ctx)
     soon = (date.today() + timedelta(days=3)).isoformat()
     # The same path a real turn takes: the engine's X-Oni-Space header on the MCP request.
-    header = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(headers={"x-oni-space": "math2014"})))
+    header = SimpleNamespace(request_context=SimpleNamespace(request=SimpleNamespace(headers={"x-oni-space": "math9100"})))
 
     async def in_space(tool, **args):
         result = await server.call_tool(tool, args, header)
         return "".join(getattr(c, "text", "") for c in result.content)
 
-    assert "#MATH2014" in await in_space("add_board_task", title="revise eigenvalues")
+    assert "#MATH9100" in await in_space("add_board_task", title="revise eigenvalues")
     await in_space("schedule_add", title="Past paper", date=soon, kind="study")
-    await in_space("schedule_add", title="Lab", date=soon, kind="class", course="COMP2119")
+    await in_space("schedule_add", title="Lab", date=soon, kind="class", course="COMP9110")
     assert "#" not in await call(server, "add_board_task", title="no space")  # no header: untagged
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
     async with client_for(app) as c:
         events = {e["title"]: e["course"] for e in (await c.get("/calendar")).json()["events"]}
         tasks = (await c.get("/board")).json()
-    assert events["Past paper"] == "MATH2014" and events["Lab"] == "COMP2119"  # an explicit course is kept
-    assert [t["space"] for t in tasks] == ["MATH2014", None]
+    assert events["Past paper"] == "MATH9100" and events["Lab"] == "COMP9110"  # an explicit course is kept
+    assert [t["space"] for t in tasks] == ["MATH9100", None]
 
 
 # ---- Board: drag-and-drop order ---------------------------------------------------------------

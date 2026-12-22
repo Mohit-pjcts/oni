@@ -199,7 +199,7 @@ class ClaudeEngine:
             # What can never run is refused here too: the CLI lets some tools and commands run without asking can_use_tool.
             why = gate.refuses(tool, tool_input, input_data.get("agent_id"))
             # A turn ends when the main agent stops talking, and a background subagent's result would arrive after
-            # that with nowhere to go (a scheduled weather text and a Japan-trip board task both stopped at "I'll
+            # that with nowhere to go (a scheduled weather text and a Lisbon-trip board task both stopped at "I'll
             # do it once the researcher reports back"). Subagents must run in the foreground so the turn waits.
             if not why and tool in ("Agent", "Task") and tool_input.get("run_in_background"):
                 why = "Do not run subagents in the background: call it again without run_in_background and wait for its result in this turn."
