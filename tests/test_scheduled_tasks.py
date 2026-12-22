@@ -107,14 +107,14 @@ def test_next_after_keeps_clock_time_and_skips_weekends():
 async def test_due_task_is_submitted_once_pinned_to_its_space_with_a_framed_prompt(tmp_path):
     stream = FakeStream()
     store, r = runner(tmp_path, stream)
-    task = store.add("WhatsApp-call Rishabh", NOW + timedelta(minutes=1), space="Internships", now=NOW.timestamp())
+    task = store.add("WhatsApp-call Tobias", NOW + timedelta(minutes=1), space="Internships", now=NOW.timestamp())
     assert await r.run_due(NOW) == []  # not yet
     due = NOW + timedelta(minutes=1, seconds=5)
     assert await r.run_due(due) == [task.id]
     assert await r.run_due(due) == []  # claimed: never fires twice
     (call_,) = stream.calls
     assert call_["channel"] == "scheduled" and call_["pinned"] == "Internships" and call_["text"].startswith("⏰")
-    assert "do it now" in call_["prompt"] and "WhatsApp-call Rishabh" in call_["prompt"]
+    assert "do it now" in call_["prompt"] and "WhatsApp-call Tobias" in call_["prompt"]
     assert store.get(task.id).status == "running" and store.pending() == []
     await stream.end("done")
     assert store.get(task.id).status == "done" and r.notifier.sent == []
@@ -269,8 +269,8 @@ def test_cancel_only_affects_pending(tmp_path):
 async def test_tools_through_mcp_schedule_list_cancel_and_report_errors(tmp_path, monkeypatch):
     ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
     server = build_server(ctx)
-    out = await call(server, "schedule_task", prompt="Call Rishabh on WhatsApp", in_minutes=30)
-    assert out.startswith("Scheduled [") and "Call Rishabh on WhatsApp" in out
+    out = await call(server, "schedule_task", prompt="Call Tobias on WhatsApp", in_minutes=30)
+    assert out.startswith("Scheduled [") and "Call Tobias on WhatsApp" in out
     tid = out.split("[")[1].split("]")[0]
     assert tid in await call(server, "list_scheduled_tasks")
     assert (await call(server, "schedule_task", prompt="x", at="2020-01-01T01:00")).startswith("Error:")
@@ -303,8 +303,8 @@ async def test_the_list_tool_tells_the_truth_about_every_state(tmp_path, monkeyp
 
 def test_framed_prompt_tells_the_agent_to_act_without_asking(tmp_path):
     s = TaskStore(tmp_path / "t.sqlite")
-    t = s.add("ring Rishabh", NOW + timedelta(minutes=2), now=NOW.timestamp())
-    assert "without asking" in framed(t) and "ring Rishabh" in framed(t)
+    t = s.add("ring Tobias", NOW + timedelta(minutes=2), now=NOW.timestamp())
+    assert "without asking" in framed(t) and "ring Tobias" in framed(t)
 
 
 async def test_every_missed_day_is_told_even_if_the_sends_failed_meanwhile(tmp_path):

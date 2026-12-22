@@ -64,16 +64,16 @@ Vault as large as the real one; that test comes first, and B is the fallback if 
 - A native phone app, new integrations and new tools: the brief says to deepen what exists.
 - Rewriting history to remove names: `CLAUDE.md` forbids it. A fresh public repo is the usual way round it.
 
-## Decisions for Mohit
+## Decided by Mohit (2026-12-22)
 
-1. Direction A, B or C. B and C change decision 21.
-2. Deploy the durability work: back up `~/.oni`, then restart both servers while no turn is active.
-3. Retention: delete background-job records after 30 days? Today nothing is that old; at 7 days it would be 12 threads.
-4. Should an expired Claude login hand messages to Codex? Decision 8 covers usage limits only.
-5. Licence: MIT, Apache 2.0, or none (all rights reserved).
-6. When to merge `better-oni` into `main`.
+1. Direction **C, the Atlas**, with a reading mode. The tools along its border were far too small: they grow a lot.
+2. The order of work is Claude's to choose.
+3. Codex takes over when Claude's login expires as well as at the usage limit, and can do everything Claude does.
+4. No licence for now.
+5. `better-oni` merges into `main` once everything is done.
 
-Only Mohit can do this one: sign in to Google again. Gmail's sign-in has expired and most Google Calendar calls fail.
+Still open: deleting background-job records after 30 days (off until Mohit says yes), and when the live servers move to the
+new code. Only Mohit can sign in to Google again: Gmail's sign-in has expired and most Google Calendar calls fail.
 
 ## Known gaps
 

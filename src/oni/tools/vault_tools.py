@@ -20,7 +20,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         meaning together. Each result starts with the note's relative PATH and the heading the
         passage sits under: cite that path when you rely on it. Pass `query` as Mohit's own
         question, and `also` as up to 3 alternative phrasings or the specific names, terms and
-        dates a matching note would use (people, project names, "MY.Alpha", "Annex B"); they are
+        dates a matching note would use (people, project names, "Northwind", "Annex B"); they are
         searched together and merged, which finds notes that word things differently. If a search
         misses, retry once with different words. Use before answering anything about Mohit, his
         people, courses, projects, preferences or past decisions. Do not use for live data

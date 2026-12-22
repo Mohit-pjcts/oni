@@ -22,7 +22,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     @server.tool()
     def schedule_task(prompt: str, at: str = "", in_minutes: float | None = None, repeat: str = "") -> str:
-        """Schedule something for Oni to DO later, at a set time ("call Rishabh at 1am", "every weekday at 8, check my inbox").
+        """Schedule something for Oni to DO later, at a set time ("call Tobias at 1am", "every weekday at 8, check my inbox").
         Use this, never Claude Code's own CronCreate/ScheduleWakeup: those die with the session and never fire. `prompt` is the
         complete instruction to carry out when the time comes (say who, which app, every detail, since nothing else is remembered).
         `at` is Hong Kong time, `YYYY-MM-DDTHH:MM` or just `HH:MM` (the next time that clock reads it); or give `in_minutes`.

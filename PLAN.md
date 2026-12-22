@@ -67,6 +67,8 @@ later when Claude limits hit.
      that survives MCP `tool_timeout_sec` (default 60s), Codex OTEL → Langfuse, engine A/B evals.
    - Trade-offs accepted: two transcripts to sync, per-engine event/trace adapters,
      features limited to what both engines share in Phase B.
+   - Amended by Mohit (2026-12-22): Codex also takes over when Claude's login expires, and it can do everything Claude
+     can, behind the same gates. This replaces the read-mostly fallback of Phase B.
 9. **RunPod:** open-model media gen (ComfyUI/Flux/Wan on serverless), training/fine-tunes
    (LoRA pods), heavy compute jobs. **Never asks; hard cap $20/month**; watchdog (plain code)
    auto-terminates idle >15 min / overdue pods; live GPU spend on dashboard. Tainted turns still

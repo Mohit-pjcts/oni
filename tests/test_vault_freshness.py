@@ -40,10 +40,10 @@ def test_search_does_not_rewalk_the_disk_on_every_query(tmp_path, monkeypatch):
 
 def test_search_many_merges_phrasings_and_boosts_agreement(tmp_path):
     v = Vault(tmp_path, embedder=NullEmbedder())
-    (tmp_path / "Offer.md").write_text("# Offer\n\nThe internship offer pays 12,800 a month and starts on 16 Dec.\n")
+    (tmp_path / "Offer.md").write_text("# Offer\n\nThe internship offer pays 9,400 a month and starts on 16 Dec.\n")
     (tmp_path / "Chat.md").write_text("# Chat\n\nWe talked about the weather and an internship briefly.\n")
     assert not v.search("which job did I say yes to")  # different words: a single phrasing misses
-    hits = v.search_many(["which job did I say yes to", "internship offer", "12,800"])
+    hits = v.search_many(["which job did I say yes to", "internship offer", "9,400"])
     assert hits[0].path == "Offer.md"
     assert v.search_many([]) == [] and v.search_many(["  ", ""]) == []
     assert v.search_many(["internship offer"]) == v.search("internship offer")
@@ -55,9 +55,9 @@ def test_usage_log_pairs_a_read_with_the_search_before_it(tmp_path):
 
     t = [1000.0]
     log = UsageLog(tmp_path / "u.sqlite", clock=lambda: t[0])
-    log.record_search("sohan", None, ["People/Sohan.md", "Sohan — CV.md"], True)
+    log.record_search("kenji", None, ["People/Kenji.md", "Kenji — CV.md"], True)
     t[0] += 5
-    log.record_read("Sohan — CV.md")  # 2nd result
+    log.record_read("Kenji — CV.md")  # 2nd result
     log.record_search("moodle", ["course links"], ["A.md"], False)
     t[0] += 5
     log.record_read("B.md")  # not in the results
@@ -65,7 +65,7 @@ def test_usage_log_pairs_a_read_with_the_search_before_it(tmp_path):
     t[0] += 2000
     log.record_read("C.md")  # too late to belong to any search
     pairs = log.pairs()
-    assert [(p["query"], p["read"], p["rank"]) for p in pairs] == [("sohan", "Sohan — CV.md", 2), ("moodle", "B.md", None)]
+    assert [(p["query"], p["read"], p["rank"]) for p in pairs] == [("kenji", "Kenji — CV.md", 2), ("moodle", "B.md", None)]
     s = log.stats()
     assert s["searches"] == 2 and s["read_was_top_1"] == 0.0 and s["read_was_top_3"] == 0.5 and s["read_not_in_results"] == 0.5
 

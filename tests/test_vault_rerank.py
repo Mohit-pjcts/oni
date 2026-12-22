@@ -22,7 +22,7 @@ class FakeReranker:
 
 
 def vault(tmp_path, reranker):
-    (tmp_path / "Offer.md").write_text("# Offer\n\nI accepted the internship and the pay is 12,800 per month.\n")
+    (tmp_path / "Offer.md").write_text("# Offer\n\nI accepted the internship and the pay is 9,400 per month.\n")
     (tmp_path / "Search.md").write_text("# Search\n\nInternship search log: internship postings internship deadlines internship tracker.\n")
     (tmp_path / "Other.md").write_text("# Other\n\nSomething about an internship in passing.\n")
     return Vault(tmp_path, embedder=NullEmbedder(), reranker=reranker)
@@ -32,7 +32,7 @@ def test_reranker_promotes_the_passage_that_actually_answers(tmp_path):
     q = "internship postings deadlines tracker"  # 4 content words, so the reranker applies; keywords favour Search.md
     plain = vault(tmp_path, NullReranker())
     assert plain.search(q)[0].path == "Search.md"  # keyword density wins without a reranker
-    ranked = vault(tmp_path, FakeReranker(["accepted", "12,800"]))
+    ranked = vault(tmp_path, FakeReranker(["accepted", "9,400"]))
     assert ranked.search(q)[0].path == "Offer.md"
 
 
@@ -56,7 +56,7 @@ def test_reranker_failure_keeps_the_hybrid_order(tmp_path):
 
 def test_a_verbatim_phrase_match_is_always_confident(tmp_path):
     v = vault(tmp_path, FakeReranker(["zzz"], base=-9.0))
-    hits = v.search("12,800 per month")
+    hits = v.search("9,400 per month")
     assert [h.path for h in hits] == ["Offer.md"] and hits[0].exact and hits[0].confident
 
 

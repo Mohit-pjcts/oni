@@ -324,18 +324,18 @@ def test_read_imessages_resolves_a_contact_name_via_contacts_search(monkeypatch)
         _make_fake_chat_db(
             db_path,
             chat_identifier="+15559876543",
-            messages=[(100_000_000_000, False, "hi from Rishabh", None)],
+            messages=[(100_000_000_000, False, "hi from Tobias", None)],
         )
         monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", db_path)
 
         def fake_run(argv, **kwargs):
-            return SimpleNamespace(returncode=0, stdout="Rishabh|mobile:+15559876543\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="Tobias|mobile:+15559876543\n", stderr="")
 
         monkeypatch.setattr(mac_tools.subprocess, "run", fake_run)
 
-        result = mac_tools.read_imessages(contact="Rishabh", limit=20)
+        result = mac_tools.read_imessages(contact="Tobias", limit=20)
 
-    assert "hi from Rishabh" in result
+    assert "hi from Tobias" in result
 
 
 def test_read_imessages_reports_unresolvable_contact_name(monkeypatch, tmp_path) -> None:
@@ -423,9 +423,9 @@ def test_reminders_create_with_remind_at_bad_timezone_reported_not_raised() -> N
 
 def test_contacts_search_passes_query_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
-        mac_tools.contacts_search(query="Rishabh")
+        mac_tools.contacts_search(query="Tobias")
 
-    assert calls == [["osascript", "-e", mac_tools._CONTACTS_SEARCH, "Rishabh"]]
+    assert calls == [["osascript", "-e", mac_tools._CONTACTS_SEARCH, "Tobias"]]
 
 
 def test_photos_search_passes_query_as_argv() -> None:

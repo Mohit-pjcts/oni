@@ -406,7 +406,7 @@ def photos_search(query: str) -> str:
     into the workspace so it can be viewed.
 
     Args:
-        query: Search text (e.g. "beach 2023", "dog", "Sarah").
+        query: Search text (e.g. "beach 2023", "dog", "Ingrid").
     """
     return _run_osascript(_PHOTOS_SEARCH, [query], empty_ok=True)
 
@@ -454,7 +454,7 @@ def contacts_search(query: str) -> str:
     first, since this is a slower, less certain source than a saved fact.
 
     Args:
-        query: Name (or substring) to search for, e.g. "Rishabh".
+        query: Name (or substring) to search for, e.g. "Tobias".
     """
     return _run_osascript(_CONTACTS_SEARCH, [query], empty_ok=True)
 

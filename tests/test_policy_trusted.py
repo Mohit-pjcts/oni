@@ -20,11 +20,11 @@ def test_known_sites_do_not_taint_unknown_ones_do() -> None:
 
 
 def test_saved_contacts_do_not_taint_raw_numbers_do() -> None:
-    assert taint_reason("mcp__oni__read_imessages", {"contact": "Riya"}, trusted=TRUSTED) is None
+    assert taint_reason("mcp__oni__read_imessages", {"contact": "Ingrid"}, trusted=TRUSTED) is None
     assert taint_reason("mcp__oni__read_imessages", {"contact": "+852 1234 5678"}, trusted=TRUSTED)
     assert taint_reason("mcp__oni__read_whatsapp", {"contact": "stranger@x.com"}, trusted=TRUSTED)
     no_contacts = TrustedSources(contacts_trusted=False)
-    assert taint_reason("mcp__oni__read_imessages", {"contact": "Riya"}, trusted=no_contacts)
+    assert taint_reason("mcp__oni__read_imessages", {"contact": "Ingrid"}, trusted=no_contacts)
 
 
 def test_email_from_trusted_senders_only() -> None:

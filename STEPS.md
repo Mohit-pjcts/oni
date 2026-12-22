@@ -692,8 +692,8 @@ keyword-trained reranker. Not done.
 
 ## 34. Backstage: why a draft was SENT, and the fixes (2026-12-14)
 
-34.1 TURN READ (History trace, last Backstage use): "draft a WhatsApp message to Riya, don't send". Three Backstage runs, 2 minutes: run 1 and 2
-  FAILED (stalled, low_confidence), run 3 reported "stalled" on its typing task. The message had been SENT to Riya (one check mark); Oni
+34.1 TURN READ (History trace, last Backstage use): "draft a WhatsApp message to Ingrid, don't send". Three Backstage runs, 2 minutes: run 1 and 2
+  FAILED (stalled, low_confidence), run 3 reported "stalled" on its typing task. The message had been SENT to Ingrid (one check mark); Oni
   noticed it afterwards from a screenshot, not from Stage.
 34.2 ROOT CAUSE, from Stage's own step log (`stage/runs/<run>/steps.jsonl`): in run 3 the typing step logged `type "..." into 'Compose message',
   then pressed Send`. Stage presses Send after typing into a message field only if `sendIntent(goal)` is true. Oni's goal ended "Do NOT press
@@ -793,7 +793,7 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
 
 - **S0 sweep.** Backed up `threads.sqlite` and `traces.sqlite` to `~/.oni/backup/*-20261214-174238.sqlite`.
   Read every old conversation: the Voice thread (47 messages), "hi", and the prompts of 27 deleted threads
-  (all my own speed-test questions). Nearly everything was already in the Vault. Kept: Riya's confirmed
+  (all my own speed-test questions). Nearly everything was already in the Vault. Kept: Ingrid's confirmed
   WhatsApp number now in her note's `contact:` field, and a dated line on the 14 Dec messages (one sent by
   mistake and deleted by Mohit, then the one he asked for). One Write-back Log line. No clutter added.
 - **S1.** `space*` frontmatter on the 12 seed home notes (7 course/hackathon overviews, Oni, Brainrot
@@ -807,7 +807,7 @@ Plan: `docs/plans/spaces.md`, approved by Mohit with one change: the router lear
   turn id and `reply_to`. `stream()` reads all sessions as one timeline with Space filter, paging and an
   escaped LIKE search. Existing databases migrate in place.
 - Tests: `tests/test_spaces.py` (5). Full suite 266 passed.
-- Vault edits are uncommitted in the Vault repo (Mohit's to commit): 12 home notes, Riya, Trusted
+- Vault edits are uncommitted in the Vault repo (Mohit's to commit): 12 home notes, Ingrid, Trusted
   Sources, Write-back Log.
 
 ## 40. Spaces, steps S2–S3: Stream engine, taint by source, router that learns (2026-12-14)
@@ -958,14 +958,14 @@ Asked for one markdown file explaining Oni v2 end to end, and one with pictures 
 Verified: dashboard vitest, `tsc`, `build:served`, Cost tab re-screenshotted showing `$0.00`. Not verified: the
 HTML in Safari or on a narrow phone-width viewport (min width of each diagram is 720px, so it scrolls sideways there).
 
-## 46. Scheduled tasks: "call Rishabh at 1:00am" never ran (2026-12-15)
+## 46. Scheduled tasks: "call Tobias at 1:00am" never ran (2026-12-15)
 
-Mohit asked Oni (dashboard Stream, 00:58) to WhatsApp-call Rishabh at 1:00am. Oni answered "scheduled for 1:00am", and
+Mohit asked Oni (dashboard Stream, 00:58) to WhatsApp-call Tobias at 1:00am. Oni answered "scheduled for 1:00am", and
 nothing happened. Read from the real Stream (`/stream/turn/<id>`): Oni had used Claude Code's built-in **`CronCreate`**,
 whose own result said "Session-only (not written to disk, dies when Claude exits)". The engine's SDK session had no
 scheduler running, and Oni had no tool of its own for "do this later", so the model reached for the built-in and told
-Mohit it worked. (The first two Rishabh turns were a separate, fine outcome: two WhatsApp contacts are called
-Rishabh, Oni asked, then wrote Mohit's "frequently contacted one every time" rule to `Inbox.md`.)
+Mohit it worked. (The first two Tobias turns were a separate, fine outcome: two WhatsApp contacts are called
+Tobias, Oni asked, then wrote Mohit's "frequently contacted one every time" rule to `Inbox.md`.)
 
 - `scheduled_tasks.py`: `TaskStore` (`scheduled_tasks.sqlite`, WAL) + `TaskRunner`. A 30 s ticker in the server fires due
   tasks through `SpaceStream.submit(channel="scheduled", pinned=<Space>)`, so a task runs the real agent with the real
@@ -1036,3 +1036,19 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   cases had run once.
 - New fault seen in those runs: Oni sometimes answers a question by reporting that it could not file the answer in a note,
   and never gives the answer. It is in the plan.
+
+## 51. Mohit's choices, and a Codex that can do everything (2026-12-22)
+
+- Mohit chose direction C, the Atlas, and found the tools along its border far too small. They were 13 to 14 px text and
+  16 px icons in a 52 px bar.
+- Codex takes over at a usage limit and when Claude's login expires, and can do everything Claude does. No licence for
+  now. `better-oni` merges when everything is done. The order of work is Claude's to choose.
+- How Codex can have every tool without a weaker gate: `codex app-server` can start a session with
+  `isolatedDynamicTools`, which has no shell, files, web or MCP of its own, only the tools Oni hands it. Every call comes
+  back to Oni as a request, so Oni's own gate decides before anything runs. The old fallback used `codex exec`, which
+  cannot wait for a click, and so had to leave every sending or spending tool out.
+- Tried on codex 0.179.0 with three fake tools: only those tools were callable, a 75 s wait for approval held, and a
+  declined send was reported as declined. It rejects namespaced tools and any `cwd` or sandbox setting in this mode. One
+  call came with garbled argument names, so Oni must check arguments before it asks for approval.
+- Real people's names, and a real job offer, are replaced by invented ones in the source, the tests and this log. The git
+  history still holds them, because pushed history is never rewritten.

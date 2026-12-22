@@ -67,6 +67,7 @@ small, and files work into the right **Space** (e.g. MATH2014) so notes, logs an
     list). Dashboard-only; never a tool, Oni cannot untaint itself.
 21. **Layout**: open straight into the three panes (wallpaper behind), Space tabs above panel C only, A/B global but
     dimmed to the Space in a Space tab, input box at the bottom of C (text, attach, Talk, chip, Send/Stop), maximize for focus.
+    Replaced by Mohit (2026-12-22): direction C, the Atlas (`docs/plans/better-oni.md`), with a reading mode.
 22. **Rate limits** (default): Codex failover applies per Space session, seeded the same bounded way.
 
 ## Build order (each step: tests, live check through the real backend, STEPS entry, commit + push of the oni repo)
