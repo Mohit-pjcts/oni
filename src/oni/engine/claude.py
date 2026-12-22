@@ -31,6 +31,7 @@ from claude_agent_sdk import (
     PermissionResultDeny,
     RateLimitEvent,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
     ThinkingBlock,
@@ -92,6 +93,7 @@ class _Progress:
     error: str | None = None  # the SDK's error kind of the main agent's latest message, None once a later one is fine
     error_text: str = ""  # that message's text: the CLI's words, not Oni's
     ended: bool = False  # a result arrived
+    doing: tuple[str, str | None] | None = None  # the latest "doing" event, so that it is not repeated
     handling: bool = False  # Oni's own code is running, so an exception now is not Claude's
 
     def say(self, text: str) -> None:
@@ -143,6 +145,7 @@ class ClaudeEngine:
         model: str,
         cwd: str | None = None,
         space: str | None = None,
+        watched: bool = True,
     ) -> ClaudeAgentOptions:
         """Isolated options for one turn. Pure apart from reading prompt files."""
         scratch = Path(cwd) if cwd else self.settings.data_dir / "scratch"
@@ -256,6 +259,7 @@ class ClaudeEngine:
             max_turns=MAX_TURNS,
             cwd=str(scratch),
             env=engine_env() | CLI_ENV,
+            include_partial_messages=watched,  # nobody watches a background job write
         )
 
     # ------------------------------------------------------------------ turns
@@ -298,7 +302,8 @@ class ClaudeEngine:
         self._stopping.discard(thread.id)
         model = request.model or (BACKGROUND_MODEL if request.background else
                                   os.environ.get("ONI_MODEL", DEFAULT_MODEL))
-        options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space)
+        options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space,
+                                     watched=not request.background)
         await emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
         task = asyncio.create_task(self._drive(thread.id, prompt, options, emit))
         try:
@@ -389,6 +394,11 @@ class ClaudeEngine:
         client: Any,
     ) -> None:
         """Turn one SDK message into zero or more events."""
+        if isinstance(msg, StreamEvent):
+            if msg.parent_tool_use_id is None:  # a subagent's half-written words are not the reply
+                await self._partial(msg.event, progress, emit)
+            return
+
         if isinstance(msg, SystemMessage):
             if msg.subtype == "init":
                 source = (msg.data or {}).get("apiKeySource")
@@ -479,6 +489,24 @@ class ClaudeEngine:
                 "cost_usd": msg.total_cost_usd,  # the session's running total; TraceStore works out the turn's share
                 "turns": msg.num_turns,
             }))
+
+    @staticmethod
+    async def _partial(raw: dict[str, Any], progress: _Progress, emit: Callable[[Event], Any]) -> None:
+        """One raw streaming event: the next words, or the first sign of what comes next. Display only."""
+        kind, block = raw.get("type"), raw.get("content_block") or {}
+        if kind == "content_block_delta" and (raw.get("delta") or {}).get("type") == "text_delta":
+            await emit(Event("text_delta", {"text": raw["delta"].get("text", ""), "agent": None}))
+            progress.doing = None
+            return
+        if kind == "message_start" or (kind == "content_block_start" and block.get("type") == "thinking"):
+            doing = ("thinking", None)
+        elif kind == "content_block_start" and block.get("type") == "tool_use":
+            doing = ("tool", block.get("name"))
+        else:
+            return
+        if doing != progress.doing:
+            progress.doing = doing
+            await emit(Event("doing", {"what": doing[0], "tool": doing[1]}))
 
     async def stop(self, thread_id: str) -> bool:
         """Interrupt a running turn and deny any approval it is waiting on."""

@@ -92,7 +92,7 @@ async def test_the_most_used_tools_come_with_their_schemas(tmp_path):
     ctx, _ = make_ctx(tmp_path)
     tools = {t.name: t for t in await build_server(ctx).list_tools()}
     marked = {n for n, t in tools.items() if (t.meta or {}).get("anthropic/alwaysLoad")}
-    assert marked == ALWAYS_LOADED and ALWAYS_LOADED <= set(tools)
+    assert marked == ALWAYS_LOADED and set(tools) >= ALWAYS_LOADED
     # Only tools that fail when called blind earn the tokens (read_vault_note checks its arguments itself).
     assert all(tools[n].input_schema.get("required") for n in ALWAYS_LOADED - {"read_vault_note"})
 

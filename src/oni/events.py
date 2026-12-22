@@ -17,6 +17,8 @@ EventType = Literal[
     "submitted",  # Stream receipt, including message_id and routed Space
     "turn_started",  # {thread_id, engine}
     "text",  # {text}                  assistant text block (final text of a step)
+    "text_delta",  # {text, agent: None}   the next characters of the block being written; its "text" event replaces them
+    "doing",  # {what: thinking|tool, tool}   what the main agent has just started on, before there is anything to show
     "thinking",  # {text}
     "tool_use",  # {id, name, input, agent}
     "tool_result",  # {id, ok, preview}
@@ -30,6 +32,10 @@ EventType = Literal[
     "vault_touch",  # {kind: search|read|write, paths: [relative paths], agent}   which notes a tool just touched
     "engine_switch",  # {from, to, reason, resets_at}   failover: the next events come from another engine
 ]
+
+# Shown while they happen and kept nowhere: not in the trace, not in a run's replay buffer. What they announce arrives as
+# a stored event of its own.
+LIVE_ONLY = frozenset({"text_delta", "doing"})
 
 
 @dataclass

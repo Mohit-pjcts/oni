@@ -47,6 +47,7 @@ ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (f
 PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
 REQUEUE_SECONDS = 1800  # a restart puts a queued message back only while it is this fresh
+LIVE_TYPES = ("turn.delta", "turn.doing")  # shown while they happen, never stored or replayed
 CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
@@ -133,6 +134,8 @@ class SpaceStream:
                 message_id: int | None = None) -> None:
         event = {"type": type_, "space": space, "message_id": message_id, "data": data or {}, "ts": time.time()}
         for q in list(self._watchers):
+            if type_ in LIVE_TYPES and q.qsize() > q.maxsize // 2:  # half-written words never push out what is stored
+                continue
             with contextlib.suppress(asyncio.QueueFull):  # a stalled dashboard never slows a turn
                 q.put_nowait(event)
 
@@ -232,7 +235,9 @@ class SpaceStream:
             space = thread.project_id or NO_SPACE
             self._session_space[thread_id] = space
         item = self._running.get(space)
-        self.publish(f"turn.{event.type}", space, event.data, item.message_id if item else None)
+        # ``turn.delta``: the next words of the reply being written; the ``turn.text`` that follows replaces them.
+        type_, data = ("turn.delta", {"text": event.data["text"]}) if event.type == "text_delta" else (f"turn.{event.type}", event.data)
+        self.publish(type_, space, data, item.message_id if item else None)
 
     # ---- submitting ---------------------------------------------------------------------------
 
