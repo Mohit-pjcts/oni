@@ -5,7 +5,7 @@ import { ThemeProvider } from "./lib/theme";
 import { UiScaleProvider } from "./lib/uiScale";
 import "./index.css";
 import "./legacy.css";
-import "./glass.css";
+import "./atlas.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -12,7 +12,7 @@ export function OutageBanner({ outage }: { outage: Outage }) {
   const login = outage.kind === "login";
   return (
     <div role="status" title={outage.message} data-testid="outage"
-         className="absolute inset-x-0 top-0 z-30 border-b border-border bg-card/95 px-3 py-1 text-center text-xs text-foreground">
+         className="notice-line">
       <strong className="font-medium">{login ? "Claude's login has expired" : "Claude can't run right now"}</strong>
       {` (since ${clock(outage.since)}). Background jobs are paused. `}
       {login
