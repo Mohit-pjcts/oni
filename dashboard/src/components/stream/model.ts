@@ -177,7 +177,9 @@ export function reduce(state: StreamState, action: Action): StreamState {
       for (const [, r] of Object.entries(action.page.running)) {
         live[r.message_id] = { ...(live[r.message_id] ?? { steps: [], startedAt: null, endedAt: null }), status: "running", turnId: r.turn_id };
       }
-      return { ...state, messages: unique, live, jobs: action.older ? state.jobs : [], approvals: action.older ? state.approvals : action.page.approvals,
+      // The page may have closed after Oni had a message but before it said so: that message is here, so it must not be offered again.
+      const arrived = (o: Outgoing) => unique.some((m) => m.role === "user" && m.content === o.text && m.created_at >= o.at - 2);
+      return { ...state, outbox: state.outbox.filter((o) => !arrived(o)), messages: unique, live, jobs: action.older ? state.jobs : [], approvals: action.older ? state.approvals : action.page.approvals,
                hasMore: earlier.length ? state.hasMore : action.page.messages.length >= action.limit };
     }
     case "dismissReopen":

@@ -25,7 +25,7 @@ export function TopBar({ tab, onChange, health, reading, onReading, onMap, onPal
         </span>
       </nav>
       <div className="topbar-end">
-        {waiting > 0 && <button type="button" className="waiting" onClick={onWaiting} data-testid="waiting">{waiting === 1 ? "Oni is asking" : `Oni is asking ${waiting} things`}</button>}
+        {waiting > 0 && <button type="button" className="waiting" onClick={onWaiting} data-testid="waiting"><span className="waiting-long">{waiting === 1 ? "Oni is asking" : `Oni is asking ${waiting} things`}</span><span className="waiting-short">{waiting} to answer</span></button>}
         <Usage health={health} onOpen={() => onChange("cost")} />
         <IconButton label="Find a place or command" keys="⌘K" onClick={onPalette}><Command aria-hidden /></IconButton>
         {tab === "chat" && <span className="topbar-map"><IconButton label="Open or close the map" onClick={onMap}><MapIcon aria-hidden /></IconButton></span>}

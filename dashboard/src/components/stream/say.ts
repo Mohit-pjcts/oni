@@ -116,6 +116,7 @@ export function question(name: string, input: unknown): { title: string; yes: st
 export function whyAsked(reason: string, taintOnly: boolean): string {
   if (taintOnly) return "Oni would normally just do this. It is asking because it has read something here from a source you haven't marked as trusted.";
   if (/sends something to another person/.test(reason)) return "Anything that goes to another person waits for you.";
+  if (/untrusted content/.test(reason)) return `Oni read ${untrusted(reason)} here, so it checks with you before it changes anything.`;
   return clip(reason.replace(/^\w+ /, (w) => (w.includes("_") ? "This " : w)), 220);
 }
 

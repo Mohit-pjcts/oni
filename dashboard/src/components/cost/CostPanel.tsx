@@ -9,6 +9,8 @@ import { formatMonth } from "@/lib/calendar";
 import { usePanelData } from "@/lib/panel";
 
 /** "in 2h 14m" / "in 3d 4h" for a unix-seconds reset time. */
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
 export function resetsIn(ts: number | null | undefined, now = Date.now() / 1000): string | null {
   if (!ts) return null;
   const s = Math.max(0, Math.round(ts - now));
@@ -42,7 +44,7 @@ function Meter({ label, used, resets, detail }: { label: string; used: number | 
     <div className="meter" data-testid={`bar-${label}`}>
       <p><span>{label}</span><b>{known ? `${pct}% used` : "Not known yet"}</b></p>
       <div className="meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? pct : undefined} aria-valuetext={known ? `${pct}% used${state ? `, ${state}` : ""}` : "not known yet"}><i data-level={level} style={{ width: `${pct}%` }} /></div>
-      {(when || detail || state) && <small>{[state && state[0].toUpperCase() + state.slice(1), detail, when && `resets ${when}`].filter(Boolean).join(", ")}</small>}
+      {(when || detail || state) && <small>{capital([state, detail, when && `resets ${when}`].filter(Boolean).join(", "))}</small>}
     </div>
   );
 }
@@ -73,11 +75,11 @@ export default function CostPanel() {
               <Meter label="5-hour window" used={c.five_hour} />
               <Meter label="7-day window" used={c.seven_day} />
             </Card>
-            <Card title="Codex" sub={x.plan} error={x.error} note={x.seen_at ? `A subscription, used when Claude can't run. As of its last session, ${ago(x.seen_at)}.${x.credits ? ` Credits: ${x.credits}.` : ""}` : "A subscription, used when Claude can't run."}>
+            <Card title="Codex" sub={x.plan && capital(x.plan)} error={x.error} note={x.seen_at ? `A subscription, used when Claude can't run. As of its last session, ${ago(x.seen_at)}.${x.credits ? ` Credits: ${x.credits}.` : ""}` : "A subscription, used when Claude can't run."}>
               <Meter label={windowLabel(x.five_hour, "5-hour window")} used={x.five_hour?.used} resets={x.five_hour?.resets_at} />
               <Meter label={windowLabel(x.weekly, "7-day window")} used={x.weekly?.used} resets={x.weekly?.resets_at} />
             </Card>
-            <Card title="ElevenLabs" sub={e.tier} error={e.error} note={e.floor ? `Talk doesn't start with fewer than ${e.floor.toLocaleString("en-GB")} credits left.` : null}>
+            <Card title="ElevenLabs" sub={e.tier && capital(e.tier)} error={e.error} note={e.floor ? `Talk doesn't start with fewer than ${e.floor.toLocaleString("en-GB")} credits left.` : null}>
               <Meter label="Voice credits this month" used={e.limit ? (e.used ?? 0) / e.limit : null} resets={e.resets_at} detail={e.left !== undefined && e.limit ? `${e.left.toLocaleString("en-GB")} of ${e.limit.toLocaleString("en-GB")} left` : undefined} />
             </Card>
             <Card title="RunPod" sub={r.month && formatMonth(r.month)} error={r.error} note={r.account_error ?? (r.spend_per_hour ? `Spending ${usd(r.spend_per_hour)} an hour right now.` : "Nothing is running.")}>

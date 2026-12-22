@@ -31,7 +31,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
   const follow = useRef(true);
   const open_ = useRef(open); open_.current = open;
   const [following, setFollowing] = useState(true);
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useState(false), [bare, setBare] = useState(false);
   const { resolvedTheme } = useTheme();
   const recentre = useRef<() => void>(() => {}), reframe = useRef<() => void>(() => {});
 
@@ -122,6 +122,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       reframe.current = measure;
       const col = column.current?.getBoundingClientRect();
       if (!view || !col?.width || !host.current?.clientWidth) return;  // another page or reading mode is up: the map keeps its place
+      stage.current?.style.setProperty("--free", `${col.left}px`);
       const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: 5 * rem, left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : 3 * rem });
       drawLeader();
@@ -136,7 +137,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       if (dead || !view) return;
       atlas = next; pins.forEach((el) => el.remove()); pins.clear();
       view.setWorld(next.world); measure(); sync(); view.settle();
-      stage.current?.classList.add("is-ready");
+      stage.current?.classList.add("is-ready"); setBare(!next.noteIds.length);
     };
 
     void (async () => {
@@ -173,12 +174,13 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
         <div ref={host} className="absolute inset-0" />
         <svg className="map-route" aria-hidden><path ref={routeLine} /></svg>
         <div ref={names} className="map-names" role="group" aria-label="Map of your Spaces" />
+        {bare && <p className="map-empty">No land yet. Every note you or Oni writes in the Vault becomes a place here.</p>}
       </div>
       <svg className="map-leader" aria-hidden><path ref={leader} pathLength={1} /></svg>
       <div ref={marks} className="map-marks" aria-hidden />
       {!missing && (
         <div className="map-tools">
-          <button type="button" onClick={() => onOpen(!open)} aria-pressed={open}><MapIcon aria-hidden />{open ? "Back to the conversation" : "Open the map"}</button>
+          <button type="button" onClick={() => onOpen(!open)} aria-pressed={open}><MapIcon aria-hidden />{open ? "Back to chat" : "Open the map"}</button>
           {open && <span className="map-tools-zoom">
             <button type="button" onClick={() => map.current?.zoom(1 / 1.5)} aria-label="Zoom out"><Minus aria-hidden /></button>
             <button type="button" onClick={() => map.current?.zoom(1.5)} aria-label="Zoom in"><Plus aria-hidden /></button>

@@ -1,6 +1,6 @@
 // Every Space in one place: open one, make one, put one away, and see what Oni has learned to file there.
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, BookOpen, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Lightbulb, Plus } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
@@ -11,10 +11,10 @@ import type { TabSpace } from "./SpaceTabs";
 
 const DAY = 86_400;
 const used = (s: TabSpace, now = Date.now() / 1000) => {
-  if (s.running) return s.queued ? `working, ${s.queued} waiting` : "working now";
-  if (s.last_at === null) return "not used yet";
+  if (s.running) return s.queued ? `Working, ${s.queued} waiting` : "Working now";
+  if (s.last_at === null) return "Not used yet";
   const days = Math.floor((now - s.last_at) / DAY);
-  return days < 1 ? "used today" : days === 1 ? "used yesterday" : `used ${days} days ago`;
+  return days < 1 ? "Used today" : days === 1 ? "Used yesterday" : `Used ${days} days ago`;
 };
 
 export function SpacesDialog({ all, onOpen, onCreate, onArchive, onRefresh, onClose }: {
@@ -38,12 +38,13 @@ export function SpacesDialog({ all, onOpen, onCreate, onArchive, onRefresh, onCl
   );
   return (
     <Dialog title="Spaces" onClose={onClose} testId="space-picker">
+      <div><Button onClick={() => { setError(null); setCreating(true); }}><Plus aria-hidden />New Space</Button></div>
       <ul className="rows">
         {active.map((s) => (
           <li key={s.id}>
             <div className="row">
-              <button type="button" className="row-main" onClick={() => { onOpen(s.id); onClose(); }}><strong>{spaceLabel(s.id)}</strong><span className="muted">{used(s)}</span></button>
-              <IconButton label={`What Oni has learned to file in ${spaceLabel(s.id)}`} aria-expanded={learned === s.id} onClick={() => setLearned(learned === s.id ? null : s.id)}><BookOpen aria-hidden /></IconButton>
+              <button type="button" data-autofocus={s === active[0] || undefined} className="row-main" onClick={() => { onOpen(s.id); onClose(); }}><strong>{spaceLabel(s.id)}</strong><span className="muted">{used(s)}</span></button>
+              <IconButton label={`What Oni has learned to file in ${spaceLabel(s.id)}`} aria-expanded={learned === s.id} onClick={() => setLearned(learned === s.id ? null : s.id)}><Lightbulb aria-hidden /></IconButton>
               {s.id !== NO_SPACE && <IconButton label={`Archive ${s.id}. Its notes and files stay`} disabled={busy} onClick={() => void attempt(() => onArchive(s.id))}><Archive aria-hidden /></IconButton>}
             </div>
             {learned === s.id && <Learned id={s.id} />}
@@ -51,7 +52,6 @@ export function SpacesDialog({ all, onOpen, onCreate, onArchive, onRefresh, onCl
         ))}
       </ul>
       {error && <p role="alert" className="text-alarm">{error}</p>}
-      <div><Button kind="solid" onClick={() => { setError(null); setCreating(true); }}><Plus aria-hidden />New Space</Button></div>
       {archived.length > 0 && (
         <details className="fold-section">
           <summary>{archived.length === 1 ? "1 archived Space" : `${archived.length} archived Spaces`}</summary>

@@ -30,7 +30,7 @@ export function BoardCard({ task, actions, floating }: { task: BoardTask; action
       </div>
       {task.description && <p className="task-text">{task.description}</p>}
       <p className="task-facts">
-        <span className="priority" data-priority={task.priority}><i aria-hidden /><i aria-hidden /><i aria-hidden />{PRIORITY[task.priority]}</span>
+        <span className="priority" data-priority={task.priority} title={`${PRIORITY[task.priority]} priority`}><i aria-hidden /><i aria-hidden /><i aria-hidden /><span className={task.priority === "high" ? "" : "sr-only"}>{PRIORITY[task.priority]}</span></span>
         <span>{task.ref}</span>{task.space && <span>{task.space}</span>}<time dateTime={task.updated_at}>{relativeTime(task.updated_at)}</time>
       </p>
     </article>
