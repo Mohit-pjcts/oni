@@ -10,7 +10,7 @@ import { Markdown } from "@/components/chat/Markdown";
 import { plainError } from "@/components/ui/State";
 import { mapLink, placeOf } from "@/components/map/link";
 import { STOPPED, switched, type LiveStep, type LiveTurn, type Outgoing, type StepStatus } from "./model";
-import { clip, say, taskTitle, untrusted, unwrap } from "./say";
+import { about, clip, say, taskTitle, untrusted, unwrap } from "./say";
 import { SpaceChip } from "./SpaceChip";
 
 // Only a step that worked on a screen needs these, and only once it is opened.
@@ -218,7 +218,7 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
       {ending && <Ended icon={ending.icon} title={ending.title}>{ending.text}</Ended>}
       {running && approvals.length === 0 && (
         <p className="turn-status" role="status">
-          <i className="live-dot" aria-hidden />{live?.doing ? (live.doing === "thinking" ? "Thinking" : "Working") : writing ? "Writing" : last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
+          <i className="live-dot" aria-hidden />{live?.doing ? about(live.doing) : writing ? "Writing" : last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
           {onStop && <button type="button" className="link" onClick={onStop}>Stop</button>}
         </p>
       )}

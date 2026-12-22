@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
-import { OutageBanner } from "./components/OutageBanner";
+import { EngineNotice } from "./components/EngineNotice";
 import { Palette } from "./components/shell/Palette";
 import { PhoneBar } from "./components/shell/PhoneBar";
 import { Shortcuts } from "./components/shell/Shortcuts";
@@ -109,7 +109,7 @@ export default function App() {
       <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onMap={toggleMap} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
       <div className="notices">
         {lost && <div role="status" className="notice"><p><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself, and what you write here is kept.</p></div>}
-        {health?.outage && <OutageBanner outage={health.outage} />}
+        {health && <EngineNotice health={health} />}
         {voice.error && <div role="alert" className="notice"><p><strong>Talk stopped.</strong> {voice.error}</p></div>}
         {elsewhere.length > 0 && (
           <div className="notice" data-tone="ask" role="status" data-testid="foreign-approvals">

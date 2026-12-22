@@ -11,11 +11,11 @@ export function relativeTime(when: string | number, now = Date.now()): string {
   return months < 12 ? say(months, "month") : say(Math.round(months / 12), "year");
 }
 
-/** "Today, 08:00", "Tuesday, 08:00", "3 March, 08:00": when something happened, in this Mac's own time. */
+/** "Today, 08:00", "Tuesday, 08:00", "3 March, 08:00": when something happened or will, in this Mac's own time. */
 export function dayTime(when: string | number, now = new Date()): string {
   const d = new Date(typeof when === "number" ? when * 1000 : when);
   if (Number.isNaN(d.getTime())) return String(when);
   const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
-  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : days > 1 && days < 7 ? d.toLocaleDateString("en-GB", { weekday: "long" }) : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : days === -1 ? "Tomorrow" : Math.abs(days) < 7 ? d.toLocaleDateString("en-GB", { weekday: "long" }) : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
   return `${day}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }

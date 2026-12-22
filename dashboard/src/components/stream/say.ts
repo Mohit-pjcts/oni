@@ -104,6 +104,9 @@ export function say(c: Call): Said {
   return { text: cap(past(verb)) + rest, gist: gist(c.name, c.preview) };
 }
 
+/** What Oni has just started on, before the call itself is here: "Searching your notes", without what it searches for. */
+export const about = ({ what, tool }: { what: "thinking" | "tool"; tool: string | null }) => (what === "tool" && tool ? say({ name: tool, input: null, preview: null, status: "pending" }).text : what === "tool" ? "Working" : "Thinking");
+
 /** The question an approval asks, and the words on its two buttons: the button says what pressing it does. */
 export function question(name: string, input: unknown): { title: string; yes: string; no: string } {
   const [verb, rest] = plain(name, input), short = shortTool(name);

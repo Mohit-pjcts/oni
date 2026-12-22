@@ -1,6 +1,7 @@
 // What Oni says around the conversation: that it is being careful, and small suggestions you answer with one word.
 import { useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
+import { plainError } from "@/components/ui/State";
 import { recall, remember } from "@/lib/remember";
 import { NO_SPACE, streamApi, trustFor } from "@/lib/stream";
 import { untrusted } from "./say";
@@ -35,12 +36,16 @@ export function TaintNotice({ space, reasons, onDone }: { space: string; reasons
 
 /** Something Oni suggests: one quiet sentence and two words to answer it with. */
 export function Offer({ children, yes, no, testId, onYes, onNo }: { children: ReactNode; yes: string; no: string; testId: string; onYes: () => Promise<void>; onNo: () => void }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const accept = async () => {
+    setBusy(true); setError(null);
+    try { await onYes(); } catch (e) { setError(plainError((e as Error).message)); } finally { setBusy(false); }
+  };
   return (
     <div className="offer" data-testid={testId}>
-      <p>{children}</p>
+      <p>{children}{error && <span role="alert" className="text-alarm"> That didn't work. {error}</span>}</p>
       <span>
-        <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void onYes().finally(() => setBusy(false)); }}>{yes}</button>
+        <button type="button" className="link" disabled={busy} onClick={() => void accept()}>{yes}</button>
         <button type="button" className="link" disabled={busy} onClick={onNo}>{no}</button>
       </span>
     </div>

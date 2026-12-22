@@ -64,6 +64,9 @@ it("says when something happened the way a person would", () => {
   expect(dayTime("2026-11-19T08:00:00", now)).toBe("Yesterday, 08:00");
   expect(dayTime("2026-11-17T08:00:00", now)).toBe("Tuesday, 08:00");
   expect(dayTime("2025-03-03T08:00:00", now)).toBe("3 March 2025, 08:00");
+  expect(dayTime("2026-11-21T08:00:00", now)).toBe("Tomorrow, 08:00");
+  expect(dayTime("2026-11-24T08:00:00", now)).toBe("Tuesday, 08:00");
+  expect(dayTime("2026-12-24T08:00:00", now)).toBe("24 December, 08:00");
 });
 
 describe("an error", () => {

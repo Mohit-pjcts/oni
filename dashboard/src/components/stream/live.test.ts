@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { StreamEvent, StreamMessage, StreamPage } from "@/lib/stream";
 import { initialState, preview, reduce, STOPPED, switched, type Action, type StreamState } from "./model";
+import { about } from "./say";
+import { likelySpace } from "./StreamPanel";
 import { howManyFit, openTabs, type TabSpace } from "./SpaceTabs";
 
 const run = (state: StreamState, ...actions: Action[]) => actions.reduce(reduce, state);
@@ -33,7 +35,7 @@ describe("an answer arriving word by word", () => {
 
   it("says what Oni has started on until there is something to show", () => {
     const s = run(begun, event("turn.doing", { what: "tool", tool: "Read" }));
-    expect(s.live[1].doing).toBe("tool");
+    expect(about(s.live[1].doing!)).toBe("Reading");
     expect(run(s, event("turn.tool_use", { id: "a", name: "Read" })).live[1].doing).toBeNull();
   });
 
@@ -105,4 +107,11 @@ describe("Space tabs", () => {
     expect(openTabs([row], { ...saved, closed: { Kelpie: 9050 } }, 9100)).toEqual([]);
     expect(openTabs([row], saved, 9000 + 3601)).toEqual([]);
   });
+});
+
+it("gets the Space ready where the next message will most likely go", () => {
+  const said = [message(1, { created_at: 1000, space: "Harbour" }), message(2, { created_at: 1010, role: "assistant", space: "Pottery" })];
+  expect(likelySpace(said, 1500)).toBe("Harbour");
+  expect(likelySpace(said, 1700)).toBe("none");  // Oni no longer assumes you go on with it
+  expect(likelySpace([], 1500)).toBe("none");
 });

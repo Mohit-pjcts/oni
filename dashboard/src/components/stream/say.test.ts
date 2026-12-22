@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { question, say, taskTitle, untrusted, unwrap } from "./say";
+import { about, question, say, taskTitle, untrusted, unwrap } from "./say";
 
 const line = (name: string, input: unknown, preview: string | null = null, status: "pending" | "ok" | "error" = "ok") => { const s = say({ name, input, preview, status }); return s.gist ? `${s.text}, ${s.gist}` : s.text; };
 
@@ -10,6 +10,11 @@ describe("say", () => {
     expect(line("mcp__oni__search_vault", { query: "hinge" }, '{"result": "- A.md: …x…"}')).toBe("Searched your notes for “hinge”, 1 note");
     expect(line("mcp__oni__codex_run", { task: "Plot it" }, '{"result": "Error: overloaded"}', "error")).toBe("Tried to hand a job to Codex: Plot it, overloaded");
     expect(line("mcp__oni__send_email", {}, "Mohit declined this action.", "error")).toBe("Didn't send an email, you said no");
+  });
+  it("names what has only just begun, before its input is known", () => {
+    expect(about({ what: "tool", tool: "mcp__oni__search_vault" })).toBe("Searching your notes");
+    expect(about({ what: "tool", tool: "mcp__oni__backstage" })).toBe("Working in the background");
+    expect(about({ what: "thinking", tool: null })).toBe("Thinking");
   });
   it("gives no count when the result was cut", () => expect(line("mcp__oni__list_board_tasks", {}, '{"result": "ONI-1 a\\nONI-2 b…')).toBe("Checked your board"));
   it("copes with a missing input and an unknown tool", () => {

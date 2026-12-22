@@ -35,6 +35,12 @@ export function announce(e: StreamEvent): string | null {
   return null;
 }
 
+/** The Space a message without one goes to: Oni stays where you last wrote for ten minutes (router.py), then usually files it nowhere. */
+export function likelySpace(messages: StreamMessage[], now = Date.now() / 1000): string {
+  const last = [...messages].reverse().find((m) => m.role === "user");
+  return last && now - last.created_at < 600 ? last.space : NO_SPACE;
+}
+
 /** Where you were reading when the page was closed: the message at the top of the view, and how far into it. */
 interface ReadingPlace { space: string; id: number; offset: number }
 const PLACE = "oni-reading-place", SPACE = "oni-space";
@@ -237,7 +243,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
             <button type="button" className="jump" onClick={() => { const el = scroller.current!; atBottom.current = true; el.scrollTop = el.scrollHeight; setShowJump(false); }}><ArrowDown aria-hidden />Latest</button>
           )}
           {notice && <p className="flash" role="status">{notice}</p>}
-          <Composer tab={tab} isRunning={(id) => (id === NO_SPACE ? !!none?.running : !!spaces.find((s) => s.id === id)?.running)} voice={voice} onSend={deliver} onError={flash} />
+          <Composer tab={tab} likely={likelySpace(state.messages)} isRunning={(id) => (id === NO_SPACE ? !!none?.running : !!spaces.find((s) => s.id === id)?.running)} voice={voice} onSend={deliver} onError={flash} />
         </div>
       </div>
     </SpacesContext.Provider>
