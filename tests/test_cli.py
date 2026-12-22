@@ -1,12 +1,13 @@
 import io
 import json
+import subprocess
 
 import httpx
 
 from oni.cli import render
 from oni.client import OniClient, parse_sse
 from oni.events import Event
-from oni.launcher import build_command, handle_post, handle_pre
+from oni.launcher import build_command, handle_post, handle_pre, load_state
 from oni.server import create_app
 
 from .test_server import FakeEngine
@@ -108,7 +109,7 @@ def test_the_terminal_has_the_same_sandbox_and_no_keys(monkeypatch):
     monkeypatch.setenv("RUNPOD_API_KEY", "invented")
     argv, changes = build_command()
     settings = json.loads(argv[argv.index("--settings") + 1])
-    assert changes["CLAUDE_CODE_SHELL_PREFIX"].endswith("/shell/run") and changes["RUNPOD_API_KEY"] == "" == changes["ANTHROPIC_API_KEY"]
+    assert changes["CLAUDE_CODE_SHELL_PREFIX"].endswith("/shell/launch") and changes["RUNPOD_API_KEY"] == "" == changes["ANTHROPIC_API_KEY"]
     assert any(".env" in rule for rule in settings["permissions"]["deny"]) and "PostToolUseFailure" in settings["hooks"]
     ask = {"session_id": "mac", "tool_name": "Bash", "tool_input": {"command": "osascript -e 'beep'"}}
     assert handle_pre(ask)["hookSpecificOutput"]["permissionDecision"] == "deny"  # it could not work, so it is no question
@@ -119,3 +120,19 @@ def test_the_terminal_runs_no_command_without_the_sandbox(monkeypatch):
     assert "CLAUDE_CODE_SHELL_PREFIX" not in build_command()[1]
     pre = handle_pre({"session_id": "s", "tool_name": "Bash", "tool_input": {"command": "ls"}})["hookSpecificOutput"]
     assert pre["permissionDecision"] == "deny" and "sandbox" in pre["permissionDecisionReason"]
+
+
+def test_the_terminal_s_own_hook_still_keeps_its_records(tmp_path):
+    """Claude Code starts hooks through the same wrapper, and in the sandbox they could not note a taint."""
+    argv, changes = build_command()
+    hooks = json.loads(argv[argv.index("--settings") + 1])["hooks"]
+    post, wrapper = hooks["PostToolUse"][0]["hooks"][0]["command"], changes["CLAUDE_CODE_SHELL_PREFIX"]
+    (tmp_path / "oni").mkdir()
+    (tmp_path / "oni" / "__init__.py").write_text("raise SystemExit('a file from the session folder was loaded')")
+    read = json.dumps({"session_id": "wrapped", "tool_name": "Bash", "tool_input": {"command": "curl x.test"}})
+
+    def run(command):
+        return subprocess.run([wrapper, command], check=False, input=read, text=True, capture_output=True, cwd=tmp_path)
+
+    assert run(f"{post} ").returncode == 0 and not load_state("wrapped").tainted  # nearly the same words: held
+    assert run(post).stderr == "" and load_state("wrapped").tainted

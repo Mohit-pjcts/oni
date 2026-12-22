@@ -111,16 +111,20 @@ def _profile_file(mac: bool) -> Path:
     return _save(_folder() / ("mac.sb" if mac else "shell.sb"), profile(mac))
 
 
-def install() -> str:
-    """Write the profiles as they must be now, and the program Claude Code starts its shell commands with."""
+def install(name: str = "run", hooks: tuple[str, ...] = ()) -> str:
+    """Write the profiles as they must be now, and the program Claude Code starts its shell commands with.
+
+    ``hooks``: Claude Code starts its hook commands the same way, and Oni's own must write its records. They are let through
+    word for word; a command of the model's never arrives like that, because Claude Code adds its own lines around it."""
     strict, loose, grants = _profile_file(False), _profile_file(True), _folder() / "grants"
     for old in grants.iterdir():
         with suppress(OSError):
             if time.time() - old.stat().st_mtime > GRANT_S:
                 old.unlink()
-    return str(_save(_folder() / "run", f"""#!/bin/sh
+    through = "".join(f'[ "$*" = {shlex.quote(hook)} ] && exec /bin/sh -c "$*"\n' for hook in hooks)
+    return str(_save(_folder() / name, f"""#!/bin/sh
 # Written by Oni (oni.engine.sandbox): every shell command Claude Code starts comes through here.
-profile={shlex.quote(str(strict))}
+{through}profile={shlex.quote(str(strict))}
 grant=$(printf '%s\\n' "$*" | /usr/bin/sed -n 's/.*oni-grant-\\([0-9a-f]\\{{32\\}}\\).*/\\1/p' | /usr/bin/head -1)
 if [ -n "$grant" ] && /bin/rm {shlex.quote(str(grants))}/"$grant" 2>/dev/null; then profile={shlex.quote(str(loose))}; fi
 exec {SANDBOX} -f "$profile" {SHELL} -c "$*"

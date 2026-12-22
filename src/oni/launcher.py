@@ -12,6 +12,7 @@ Not done yet: mirroring terminal turns into Oni Threads (the dashboard does not 
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -100,7 +101,8 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
     from oni.engine.claude import _hidden
 
     s = get_settings()
-    hook = f"{sys.executable} -m oni.cli hook"
+    # -P: never load a Python file from the folder the session happens to be in.
+    hook = f"{shlex.quote(sys.executable)} -P -m oni.cli hook"
     settings = {
         "permissions": {"deny": _hidden()},
         "hooks": {
@@ -130,5 +132,5 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
         argv += ["--model", model]
     argv += extra_args or []
     # Billing-forcing keys must not reach the child, or it would bill the Console instead of the subscription.
-    shell = {} if sandbox.missing() else {"CLAUDE_CODE_SHELL_PREFIX": sandbox.install(), "SHELL": sandbox.SHELL}
+    shell = {} if sandbox.missing() else {"CLAUDE_CODE_SHELL_PREFIX": sandbox.install("launch", (f"{hook} pre", f"{hook} post")), "SHELL": sandbox.SHELL}
     return argv, engine_env() | shell
