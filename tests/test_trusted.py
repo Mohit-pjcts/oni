@@ -50,7 +50,7 @@ class Watching:
         await asyncio.sleep(0.03)
         cards = self.approvals.pending()
         assert len(cards) <= 1
-        return cards[0].input["new_lines"] if cards else None
+        return cards[0].input["new_lines"].split("\n") if cards else None
 
     async def click(self, yes: bool) -> None:
         self.approvals.resolve(self.approvals.pending()[0].id, yes)
@@ -154,7 +154,7 @@ async def test_the_question_reaches_the_dashboard(note) -> None:
     seen = app.state.stream.watch()
     await app.state.trusted_watch.check()
     event = await asyncio.wait_for(seen.get(), 1)
-    assert event["type"] == "job_approval" and event["data"]["job"] == "Trusted Sources" and event["data"]["input"] == {"new_lines": ["site: news.example"]}
+    assert event["type"] == "job_approval" and event["data"]["job"] == "Trusted Sources" and event["data"]["input"] == {"new_lines": "site: news.example"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
         card = (await c.get("/stream")).json()["approvals"][0]  # also after a reload of the page
         assert card["job"] == "Trusted Sources" and (await c.post(f"/approvals/{card['id']}", json={"approved": True})).status_code == 200

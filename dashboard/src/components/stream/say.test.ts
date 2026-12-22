@@ -33,5 +33,6 @@ it("titles a scheduled task without its instructions", () => {
 it("asks with the action on the button and names the source in words", () => {
   expect(question("mcp__oni__send_imessage", {})).toEqual({ title: "Send this message?", yes: "Send message", no: "Don't send" });
   expect(question("mcp__oni__schedule_delete", {}).title).toBe("Remove an event from your calendar?");
+  expect(question("Trusted Sources", { new_lines: "site: example.net" })).toEqual({ title: "Did you add this to Trusted Sources?", yes: "Yes, I added it", no: "No, don't trust it" });
   expect(untrusted("form_open read https://bookings.example.net/mirante, which is not a trusted site")).toBe("a page on bookings.example.net");
 });

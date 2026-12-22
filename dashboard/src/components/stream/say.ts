@@ -106,6 +106,7 @@ export function say(c: Call): Said {
 
 /** The question an approval asks, and the words on its two buttons: the button says what pressing it does. */
 export function question(name: string, input: unknown): { title: string; yes: string; no: string } {
+  if (name === "Trusted Sources") return { title: "Did you add this to Trusted Sources?", yes: "Yes, I added it", no: "No, don't trust it" };
   const [verb, rest] = plain(name, input), short = shortTool(name);
   const yes: Record<string, string> = { send_imessage: "Send message", send_email: "Send email", schedule_delete: "Remove event", Bash: "Run command", Write: "Write file", Edit: "Edit file", delete_vault_note: "Delete note" };
   const title = short === "send_imessage" ? "Send this message?" : short === "send_email" ? "Send this email?" : `${cap(verb)}${rest}?`;

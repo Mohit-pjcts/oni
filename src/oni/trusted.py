@@ -136,7 +136,7 @@ class TrustedWatch:
 
     async def _ask(self, lines: list[str]) -> None:
         answer = await self.approvals.request(
-            ASKS_AS, ASKS_AS, {"new_lines": lines},
+            ASKS_AS, ASKS_AS, {"new_lines": "\n".join(lines)},
             "These lines are new in your Trusted Sources note. Did you add them? Until you say yes, Oni treats these sources like "
             "any stranger's. A no leaves the note as it is.", self.show, wait_forever=True)
         if answer in (Answer.APPROVED, Answer.DECLINED):
