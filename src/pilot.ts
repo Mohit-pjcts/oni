@@ -131,7 +131,7 @@ const SYSTEM =
   "hotkey (text such as cmd+shift+g) only when no control does it. save_dialog (text = folder or full file path) when a macOS Save or Open panel is open. " +
   "In Calculator NEVER press the number keys yourself: use ONE compute step (text = the sum, such as 128*37 or 250+175-80), then read the result. In Finder, files cannot be dragged: sort_into (text = comma-separated folder names) sorts the open folder's files; make_folder (text). For several lines in one text area use ONE type step with line breaks.\n" +
   "tick / untick (ref of a checkbox, switch or radio button) sets it to that state whatever it is now: always use these for them, never click. To repeat a click N times, give N steps.\n" +
-  "SAFETY: never send, post, buy, delete or submit anything the goal does not ask for. Never edit or overwrite the user's existing content unless the goal says so: create a new item first. " + UNTRUSTED_SCREEN;
+  "SAFETY: never send, post, buy, delete or submit anything the goal does not ask for. Looking something up changes nothing: never press Add, Save, Follow or Subscribe for it. Never edit or overwrite the user's existing content unless the goal says so: create a new item first. " + UNTRUSTED_SCREEN;
 
 /** live mode: the goal is what the user is saying right now */
 const LIVE =

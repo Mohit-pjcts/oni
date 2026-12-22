@@ -496,9 +496,13 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const t = performance.now();
     let print = fingerprint(o, task.goal);
     let woken = false;
-    if (until && print !== printBefore && until(o)) return o;
+    // an address was opened: only another title means its page is here (live: a menu closing on the old page passed for it)
+    const titled = (x: string | undefined) => x?.slice(x.lastIndexOf("#") + 1);
+    const going = /^open https?:/.test(prev[prev.length - 1] ?? "");
+    const arrived = (now: string) => !going || titled(now) !== titled(printBefore);
+    if (until && print !== printBefore && arrived(print) && until(o)) return o;
     // the read just taken already shows the next page, and the browser has stopped loading: another read says the same (0.7 s)
-    if (web && acted && print !== printBefore && pageReady(o) && !pageLoading(o)) return o;
+    if (web && acted && print !== printBefore && arrived(print) && pageReady(o) && !pageLoading(o)) return o;
     while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
       await sleep(web ? 200 : 120);
       const n = await driver.observe(agent, win, slowOpts);
@@ -510,7 +514,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
       const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
       const changed = !acted || now !== printBefore;
-      if (until && changed && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
+      if (until && changed && arrived(now) && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
         if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > 500) {
           woken = true;
@@ -521,8 +525,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
       if (web && !changed && pageLoading(n)) continue; // the next page is on its way: what is shown is still the old one
       if (web && changed && !same && performance.now() - t > 5000) break; // a page that never sits still (a feed, an advert)
-      if (web && acted && changed && !pageLoading(n)) break; // the next page is there and the browser has stopped loading
-      if (same && (!acted || now !== printBefore || performance.now() - t > patience)) break;
+      if (web && acted && changed && arrived(now) && !pageLoading(n)) break; // the next page is there and the browser has stopped loading
+      if (same && (!acted || (now !== printBefore && arrived(now)) || performance.now() - t > patience)) break;
     }
     return o;
   };
@@ -1106,13 +1110,15 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (!noEnter && !signal.aborted) await driver.pressKey(agent, win, "return", field.token);
         task.counts.actions += noEnter ? 1 : 2;
         acted = noEnter ? `searched Weather for ${city}: Enter blocked (${noEnter})` : `searched Weather for ${city}: no matching result`;
-        const want = city.toLowerCase();
+        // "Reykjavik" is listed as "Reykjavík": accents never decide (live: "no matching result", and a long detour)
+        const plainly = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+        const want = plainly(city);
         for (let i = 0; i < 8 && !signal.aborted; i++) {
           await sleep(500);
           const o = await driver.observe(agent, win);
           const text = (e: AxElement) => (e.label || e.value || "").trim();
           const match = o.elements
-            .filter((e) => /^AX(Button|Cell|Row|StaticText|GenericElement)$/.test(e.role) && text(e).toLowerCase().startsWith(want) && !/airport/i.test(text(e)))
+            .filter((e) => /^AX(Button|Cell|Row|StaticText|GenericElement)$/.test(e.role) && plainly(text(e)).startsWith(want) && !/airport/i.test(text(e)))
             .sort((a, b) => text(a).length - text(b).length)[0];
           // the matching text may be a plain label inside a clickable row: click the nearest clickable ancestor
           let hit: AxElement | undefined = match;
@@ -1126,7 +1132,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
             for (let j = 0; j < 16; j++) {
               await sleep(500);
               const f = await driver.observe(agent, win);
-              if (f.elements.some((e) => text(e).toLowerCase().startsWith(want) && /\bdegrees?\b|°/i.test(text(e)))) break;
+              if (f.elements.some((e) => plainly(text(e)).startsWith(want) && /\bdegrees?\b|°/i.test(text(e)))) break;
             }
             break;
           }
