@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Helper, Item, PlanStep } from "./contracts.ts";
 import { asksQuestion, compilePlan, explicitText, FIND_FIELD, goalValues, MESSAGE_FIELD, mustCompute } from "./compile.ts";
 import { JEV_MODEL, JEV_PRICE_PER_TOKEN } from "./decide.ts";
+import { pilot } from "./pilot.ts";
 import { joinFragments, relevantLines, TEXT_INPUT } from "./perceive.ts";
 
 const CACHE = join(import.meta.dir, "..", "runs", "plan-cache.json");
@@ -47,6 +48,9 @@ export class JevHelper implements Helper {
     if (!fb?.readPicture) return undefined;
     return (goal: string, png: string) => { this.stats.llmFallback++; return fb.readPicture!(goal, png); };
   }
+
+  /** the per-screen pilot needs an LLM; PILOT=off keeps the older per-step path (for comparisons) */
+  get pilot() { return this.fallback && process.env.PILOT !== "off" ? pilot : undefined; }
 
   constructor(private fallback?: Helper, model = JEV_MODEL) {
     this.client = new TypeSafeClient({ timeout: 4000, retry: { maxRetries: 1 }, defaultModel: model });

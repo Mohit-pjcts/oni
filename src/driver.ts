@@ -142,11 +142,27 @@ export class CliDriver implements Driver {
     return rc.json;
   }
 
-  async listApps(): Promise<AppInfo[]> {
+  /**
+   * The installed apps. Cua takes ~2 s to list them (measured) and every job asks at least once, though the list hardly ever
+   * changes: the last list is used at once, and read again in the background when it is over a minute old. fresh: wait for a
+   * new one (an app that is not on the list may just have been installed).
+   */
+  private apps?: { list: AppInfo[]; at: number };
+  private appsRead?: Promise<AppInfo[]>;
+  async listApps(fresh = false): Promise<AppInfo[]> {
+    const read = () => (this.appsRead ??= this.readApps().finally(() => { this.appsRead = undefined; }));
+    if (!this.apps || fresh) return read();
+    if (Date.now() - this.apps.at > 60_000) void read().catch(() => undefined);
+    return this.apps.list;
+  }
+
+  private async readApps(): Promise<AppInfo[]> {
     const rc = await cua("list_apps", {});
     const arr = Array.isArray(rc.json) ? rc.json : rc.json?.apps;
     if (!Array.isArray(arr)) throw new Error(`list_apps failed: ${rc.raw.slice(0, 200)}`);
-    return arr.map((a: any) => ({ name: clean(a.name), bundle_id: a.bundle_id, running: !!a.running, pid: a.pid }));
+    const list = arr.map((a: any) => ({ name: clean(a.name), bundle_id: a.bundle_id, running: !!a.running, pid: a.pid }));
+    this.apps = { list, at: Date.now() };
+    return list;
   }
 
   async launchApp(agent: AgentName, bundleId: string, urls: string[] = [], opts: { newInstance?: boolean; args?: string[] } = {}): Promise<{ pid: number }> {
@@ -157,6 +173,15 @@ export class CliDriver implements Driver {
     const rc = await cua("launch_app", args, 30000);
     if (!rc.json?.pid) throw new Error(`launch_app failed: ${rc.raw.slice(0, 200)}`);
     return { pid: rc.json.pid };
+  }
+
+  async openQuick(bundleId: string, urls: string[]): Promise<void> {
+    const r = await runLimited(["/usr/bin/open", "-g", "-b", bundleId, ...urls], 8000);
+    if (r.exit !== 0) throw new Error(`open failed: ${r.err.slice(0, 160)}`);
+  }
+
+  async wakePage(app: string, title: string): Promise<boolean> {
+    return (await import("./apps.ts")).wakePage(app, title);
   }
 
   async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation> {

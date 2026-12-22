@@ -65,6 +65,35 @@ const junkLabel = (s: string | undefined) => !s || !s.trim() || /^_NS:\d+$/.test
 /** internal class names leaking as labels, e.g. "ICMNoteListCell": better to describe the row by its text */
 const classLike = (s: string) => /^[A-Z]{2,}[A-Za-z]+(Cell|View|Row|Item)[A-Za-z]*$/.test(s.trim());
 
+export const classLikeLabel = (s: string | undefined) => !!s && (junkLabel(s) || classLike(s));
+
+/**
+ * Which elements of a window matter for a goal. In a browser that shows a page: the page itself, plus the browser's own
+ * buttons that move through it or that ask something (a permission bar, a dialog). Its tab strip, bookmarks and extensions
+ * are left out unless the goal speaks of them: live, 26 open tabs took the whole 40-control list, and the one button on the
+ * page was never offered. Every other window: everything.
+ */
+const BROWSER_OWN = /^(back|forward|reload( this page)?|stop|allow|allow once|never allow|block|deny|don.t allow|save|open|cancel|close|ok|leave|stay|not now|never|keep|discard|continue|done|find next|find previous)\b/i;
+const ABOUT_BROWSER = /\b(tabs?|bookmarks?|extensions?|toolbar|address bar|downloads?|browser (?:menu|settings)|sidebar|window)\b/i;
+export const browserOwn = (e: AxElement) => e.role === "AXButton" && BROWSER_OWN.test((e.label ?? "").trim());
+export function controlsOf(els: AxElement[], goal: string): (e: AxElement) => boolean {
+  const byIndex = new Map(els.map((x) => [x.index, x] as const));
+  const pages = els.filter((e) => e.role === "AXWebArea");
+  const memo = new Map<number, boolean>();
+  const inPage = (e: AxElement): boolean => {
+    const seen = memo.get(e.index);
+    if (seen !== undefined) return seen;
+    const up = e.parent === undefined ? undefined : byIndex.get(e.parent);
+    const r = !!up && (up.role === "AXWebArea" || inPage(up));
+    memo.set(e.index, r);
+    return r;
+  };
+  // an app built on web pages (WhatsApp, Slack) has no tab strip to leave out; a browser has its address bar outside the page
+  const browser = pages.length > 0 && els.some((e) => TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? "") && !inPage(e));
+  if (!browser || ABOUT_BROWSER.test(goal) || !els.some((e) => e.token && inPage(e))) return () => true;
+  return (e) => inPage(e) || ((e.role === "AXButton" || e.role === "AXSheet") && BROWSER_OWN.test((e.label ?? "").trim()));
+}
+
 /** elements of the window itself (the app's menu bar is excluded: menus are not driven by clicks here) */
 export function windowElements(obs: Observation): AxElement[] {
   const byIndex = new Map(obs.elements.map((e) => [e.index, e] as const));
@@ -186,6 +215,16 @@ export function screenText(els: AxElement[], max = 600): string[] {
   return out;
 }
 
+/** one control as the agent's numbered item */
+export function itemOf(els: AxElement[], e: AxElement, label: string, i: number, byIndex?: Map<number, AxElement>): Item {
+  // a field that shows only its own prompt holds nothing: empty, whatever its "value" says (see isPlaceholder)
+  const holdsNothing = showsPrompt(els, e, byIndex);
+  return {
+    i, id: `${e.role}:${label}`, text: label, role: e.role, token: e.token, value: holdsNothing ? "" : e.value, state: stateOf(e, holdsNothing), actions: e.actions,
+    ...(holdsNothing ? { placeholder: true } : {}),
+  };
+}
+
 export interface Perceived { items: Item[]; screen: string[]; dropped: number }
 
 /** items ranked: things whose words appear in the goal first, then text inputs, then the rest in reading order */
@@ -197,8 +236,9 @@ export function perceive(obs: Observation, goal = "", cap = CAP, focus = ""): Pe
   const cands: { e: AxElement; label: string; score: number; order: number }[] = [];
   const seen = new Set<string>();
   const rowNames = namesOfRows(els);
+  const matters = controlsOf(els, goal);
   els.forEach((e, order) => {
-    if (!e.token || !(ACTIONABLE.has(e.role) || pressableText(e))) return;
+    if (!e.token || !(ACTIONABLE.has(e.role) || pressableText(e)) || !matters(e)) return;
     if (e.role === "AXImage" && !e.actions.includes("AXOpen")) return; // decorative images
     let label = junkLabel(e.label) ? "" : e.label!.trim();
     if (label && classLike(label)) label = e.value?.trim() ? `${ROLE_WORDS[e.role] ?? e.role} "${e.value.trim().slice(0, 50)}"` : "";
@@ -227,14 +267,7 @@ export function perceive(obs: Observation, goal = "", cap = CAP, focus = ""): Pe
   const kept = [...fields, ...byScore.filter((c) => !fields.includes(c))].slice(0, cap);
   kept.sort((a, b) => a.order - b.order); // present in reading order
   const byIndex = new Map(els.map((x) => [x.index, x] as const));
-  const items: Item[] = kept.map((c, i) => {
-    // a field that shows only its own prompt holds nothing: empty, whatever its "value" says (see isPlaceholder)
-    const holdsNothing = showsPrompt(els, c.e, byIndex);
-    return {
-      i, id: `${c.e.role}:${c.label}`, text: c.label, role: c.e.role, token: c.e.token, value: holdsNothing ? "" : c.e.value, state: stateOf(c.e, holdsNothing), actions: c.e.actions,
-      ...(holdsNothing ? { placeholder: true } : {}),
-    };
-  });
+  const items: Item[] = kept.map((c, i) => itemOf(els, c.e, c.label, i, byIndex));
   let screen = obs.markdown ? screenFromMarkdown(obs.markdown) : screenText(els);
   // multi-line field contents (a document, a note) don't survive the markdown rendering: add them in full
   const seenLines = new Set(screen);

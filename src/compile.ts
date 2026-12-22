@@ -231,6 +231,8 @@ export function clickGoal(goal: string): number | undefined {
   const verbs = text.match(/\b(click|tap|type|enter|write|send|search|scroll|tell|read|find|compute|navigate|drag|fill|paste)\b/gi) ?? [];
   const clicks = verbs.filter((v) => /^(click|tap)$/i.test(v)).length;
   if (!clicks || clicks !== verbs.length) return undefined;
+  // "click it three times", "click every box": one press is not the goal (live: done was reported after 1 of 3)
+  if (/\b(twice|thrice|(?:\d+|two|three|four|five|six|seven|eight|nine|ten|several|a few) times|times|each|every|all|both|again)\b/i.test(text)) return undefined;
   if (asksQuestion(goal) || /\b(so that|so (?:a|an|the|it|you)\b|until|confirm|verify|ensure|make sure|and see|and report|and check)\b/i.test(text)) return undefined;
   return clicks;
 }
@@ -380,7 +382,9 @@ const OPS: [RegExp, string][] = [
 /** "128 times 37", "45 × 12", "1200 / 3", "15% of 2480" -> button presses */
 export function calculatorPlan(goal: string, items: Item[]): PlanStep[] | null {
   const labels = new Set(items.map((i) => i.text));
-  const clear = labels.has("All Clear") ? "All Clear" : labels.has("Clear") ? "Clear" : null;
+  // "Clear" only clears the last number: a sum left half done ("250 +") would run into this one (live: 250 + 128 × 37 was
+  // given as the answer to 128 × 37). Pressed once it turns into "All Clear", which clears everything
+  const clear = labels.has("All Clear") ? ["All Clear"] : labels.has("Clear") ? ["Clear", "All Clear"] : [];
   const digitsOf = (n: string): string[] => [...n].map((ch) => (ch === "." ? "Point" : ch));
   const press = (keys: string[]) => keys.map((k) => ({ action: "click" as const, target: k }));
   const g = goal.replace(/,(?=\d{3})/g, "");
@@ -388,20 +392,35 @@ export function calculatorPlan(goal: string, items: Item[]): PlanStep[] | null {
   if (m) {
     // p% of n  =  n × p ÷ 100
     const keys = [...digitsOf(m[2]!), "Multiply", ...digitsOf(m[1]!), "Divide", "1", "0", "0", "Equals"];
-    return press([...(clear ? [clear] : []), ...keys]);
+    return press([...clear, ...keys]);
   }
   m = g.match(/\bsquare of\s+(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s+squared\b/i);
   if (m) {
     const n = m[1] ?? m[2]!;
     const keys = [...digitsOf(n), "Multiply", ...digitsOf(n), "Equals"];
-    if (keys.every((k) => labels.has(k))) return press([...(clear ? [clear] : []), ...keys]);
+    if (keys.every((k) => labels.has(k))) return press([...clear, ...keys]);
   }
-  const chain = calcChain(g);
+  const chain = calcChain(g) ?? spokenChain(g);
   if (!chain) return null;
   // Equals after every operation: the Calculator carries the result into the next one (no reliance on its precedence)
   const keys = [...digitsOf(chain.first), ...chain.rest.flatMap(([op, n]) => [op, ...digitsOf(n), "Equals"])];
   if (keys.some((k) => !labels.has(k))) return null; // the window doesn't show these buttons: don't guess
-  return press([...(clear ? [clear] : []), ...keys]);
+  return press([...clear, ...keys]);
+}
+
+/** "add 250 and 175, then subtract 80", "multiply 6 by 7 and divide by 2", "subtract 8 from 20": one order after another */
+export function spokenChain(goal: string): { first: string; rest: [string, string][] } | null {
+  const N = "(\\d+(?:\\.\\d+)?)";
+  const m = goal.match(new RegExp(`\\b(add|subtract|multiply|divide)\\s+${N}\\s+(and|to|with|from|by)\\s+${N}`, "i"));
+  if (!m) return null;
+  const op: Record<string, string> = { add: "Add", subtract: "Subtract", multiply: "Multiply", divide: "Divide" };
+  const verb = m[1]!.toLowerCase(), link = m[3]!.toLowerCase();
+  const first = verb === "subtract" && link === "from" ? m[4]! : m[2]!, second = first === m[4] ? m[2]! : m[4]!;
+  const rest: [string, string][] = [[op[verb]!, second]];
+  let tail = goal.slice(m.index! + m[0].length);
+  const next = new RegExp(`^[\\s,.]*(?:and |then |and then |finally )*(add|subtract|multiply|divide)(?: (?:it|that|the result|the total|the answer))?(?: by)?\\s+${N}`, "i");
+  for (let n = tail.match(next); n; n = tail.match(next)) { rest.push([op[n[1]!.toLowerCase()]!, n[2]!]); tail = tail.slice(n[0].length); }
+  return /\d/.test(tail) ? null : { first, rest }; // a number left over: something was not understood, so nothing is guessed
 }
 
 const RANK: Record<string, number> = { Add: 1, Subtract: 1, Multiply: 2, Divide: 2 };

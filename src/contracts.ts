@@ -50,8 +50,14 @@ export interface ActionResult {
 export interface Driver {
   ensureSession(agent: AgentName): Promise<void>;
   listWindows(): Promise<{ windows: WindowRaw[] }>;
-  listApps(): Promise<AppInfo[]>;
+  /** fresh: read the list again now (it is remembered for speed) */
+  listApps(fresh?: boolean): Promise<AppInfo[]>;
   launchApp(agent: AgentName, bundleId: string, urls?: string[], opts?: { newInstance?: boolean; args?: string[] }): Promise<{ pid: number }>;
+  /** optional: hand web addresses straight to a browser, ~0.1 s where Cua's launch takes 4-9 s (measured). A Chromium browser
+   *  comes to the front when it gets one, so openUrl uses this only when that disturbs nobody */
+  openQuick?(bundleId: string, urls: string[]): Promise<void>;
+  /** optional: a browser page that reads as empty although it has loaded, made readable again (see wakePage) */
+  wakePage?(app: string, title: string): Promise<boolean>;
   observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation>;
   /** foreground=true briefly fronts the window for the click (Cua's delivery_mode): the fallback when a background click is refused or lands nowhere */
   click(agent: AgentName, w: WindowRef, token: string, foreground?: boolean): Promise<ActionResult>;
@@ -97,7 +103,7 @@ export interface Facts {
 }
 
 export interface PlanStep {
-  action: "click" | "type" | "press_enter" | "press_escape" | "scroll_down" | "scroll_up" | "open_url" | "make_folder" | "move_file" | "sort_into" | "save_as" | "pick_city" | "hotkey" | "save_dialog";
+  action: "click" | "type" | "press_enter" | "press_escape" | "scroll_down" | "scroll_up" | "open_url" | "make_folder" | "move_file" | "sort_into" | "save_as" | "pick_city" | "hotkey" | "save_dialog" | "choose" | "wait";
   target?: string;
   text?: string;
 }
@@ -147,6 +153,8 @@ export interface Helper {
   writeText(goal: string, field: Item, screenText: string[], previous: string[]): Promise<{ text: string; costUsd: number; ms: number; llm?: boolean }>;
   /** before = the screen text when the task started: evidence that was already there does not count for tasks that DO something */
   verify(goal: string, screenText: string[], items: Item[], before?: string[], opts?: { acted?: boolean }): Promise<{ achieved: boolean; answer: string; reason: string; costUsd: number; ms: number; llm?: boolean }>;
+  /** optional: one call per screen that plans, checks and answers (src/pilot.ts); without it the older per-step path runs */
+  pilot?(i: import("./pilot.ts").PilotInput): Promise<import("./pilot.ts").PilotTurn>;
   /** true if this helper can call an LLM when jev is stuck */
   canEscalate?: boolean;
   /** optional: read the answer to a question off ONE picture of the agent's own window, for apps that draw their content
@@ -179,6 +187,8 @@ export interface Task {
   llmCalls: string[];
   decideMs: number[];
   now?: string;
+  /** the page or folder the task was started on: it is open already, so a plan never starts by searching the web for it */
+  startUrl?: string;
   /** the window the agent works in (for the live preview in its widget) */
   windowId?: number;
 }

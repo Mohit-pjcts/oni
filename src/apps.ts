@@ -147,11 +147,44 @@ export async function frontApp(): Promise<string> {
   const p = Bun.spawn(["osascript", "-e", 'tell application "System Events" to get name of first process whose frontmost is true'], { stdout: "pipe", stderr: "ignore" });
   return (await new Response(p.stdout).text()).trim();
 }
+/** seconds since the user last touched the keyboard, mouse or trackpad (0 when it cannot be read: assume they are there) */
+export async function userIdle(): Promise<number> {
+  try {
+    const out = await new Response(Bun.spawn(["ioreg", "-c", "IOHIDSystem", "-d", "4"], { stdout: "pipe", stderr: "ignore" }).stdout).text();
+    return Number(out.match(/"HIDIdleTime" = (\d+)/)?.[1] ?? 0) / 1e9;
+  } catch { return 0; }
+}
 async function activate(name: string) {
   if (!name) return;
   await Bun.spawn(["osascript", "-e", `tell application ${JSON.stringify(name)} to activate`], { stdout: "ignore", stderr: "ignore" }).exited;
 }
 const CHROMIUM = /chrome|brave|edge|arc|chromium|vivaldi|opera/i;
+
+/**
+ * Make a page readable again. A Chromium browser that is behind other windows stops describing a page to accessibility once a
+ * link in it was followed: the window reads as having no page at all, for as long as it stays behind (live: Brave, every link).
+ * Of five quiet ways tried only asking the tab for its own address again brings the page back (~0.6-0.9 s), and it leaves the
+ * app in front alone. Used only when nothing of the page can be read, so nothing that was visible is lost.
+ */
+export async function wakePage(appName: string, title: string): Promise<boolean> {
+  if (!CHROMIUM.test(appName)) return false;
+  const name = title.replace(/ [-–] (?:Brave|Google Chrome|Chrome|Microsoft Edge|Chromium)\b.*$/i, "");
+  const p = Bun.spawn(["osascript", "-e", `on run argv
+tell application ${JSON.stringify(appName)}
+repeat with w in windows
+if (title of active tab of w) is (item 1 of argv) or (count of windows) is 1 then
+tell active tab of w to set URL to (get URL)
+return "ok"
+end if
+end repeat
+end tell
+return "none"
+end run`, name], { stdout: "pipe", stderr: "ignore" });
+  const t = setTimeout(() => p.kill(), 4000);
+  const out = (await new Response(p.stdout).text()).trim();
+  clearTimeout(t);
+  return out === "ok";
+}
 
 /** the app links Stage's own compilers build (src/compile.ts: Maps directions, Stocks quotes); every other custom scheme is refused */
 const APP_SCHEMES = new Set(["maps", "stocks"]);
@@ -221,14 +254,16 @@ export async function openUrl(driver: Driver, agent: AgentName, app: AppInfo, ur
   const full = urls[0]!;
   const before = new Map((await windowsOf(driver, app.name)).map((w) => [w.windowId, w.title] as const));
   const wasFront = await frontApp();
+  let quick = false;
   if (newWindow && CHROMIUM.test(app.name)) await driver.launchApp(agent, app.bundle_id, [], { newInstance: true, args: ["--new-window", ...urls] });
+  else if (driver.openQuick && urls.every((u) => /^https?:/i.test(u)) && (!CHROMIUM.test(app.name) || wasFront === app.name || (await userIdle()) > 60)) { await driver.openQuick(app.bundle_id, urls); quick = true; }
   else await driver.launchApp(agent, app.bundle_id, urls);
   // a new window, or an existing one whose title changed (the URL opened in a tab there), or, for a folder, a window
   // already showing it (Finder just brings an existing window forward: no new window, no title change)
   const folder = full.startsWith("/") ? full.replace(/\/+$/, "").split("/").pop() : undefined;
   // an app's own link (maps://, stocks://) opens in its existing window, often without a title change: don't wait long
   const appLink = /^(maps|stocks):/i.test(full);
-  const w = await waitForWindow(driver, app.name, (x) => !before.has(x.windowId) || before.get(x.windowId) !== x.title || (!!folder && x.title === folder), appLink ? 1500 : 6000);
+  const w = await waitForWindow(driver, app.name, (x) => !before.has(x.windowId) || before.get(x.windowId) !== x.title || (!!folder && x.title === folder), appLink || quick ? 1500 : 6000); // (a quick open shows its tab at once; only a page with the same title as the last one waits this out)
   let all = await windowsOf(driver, app.name);
   if (!all.length && (await restoreMinimized(app.name))) all = await windowsOf(driver, app.name); // it opened in a minimised window
   const pick = w ?? (folder ? all.find((x) => x.title === folder) : undefined) ?? all[0];

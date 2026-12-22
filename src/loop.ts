@@ -11,13 +11,18 @@ import { join } from "node:path";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
-import { asksQuestion, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
+import { asksQuestion, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
+import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, type PilotTurn } from "./pilot.ts";
+import { LLM_BRAIN_MODEL } from "./llm.ts";
+import { groundedIn } from "./jevhelper.ts";
+import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
 import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
 import { secretText, addressBarForbidden, clickBlocked, editAllowed, enterForbidden, typingForbidden } from "./safety.ts";
 import { isSaveNameField, macFront, panelWindowOf, parseChord, runSaveDialog, type SaveDeps } from "./savedialog.ts";
 
 export const MAX_STEPS = 25;
+/** calls the pilot may use on one task (each about $0.0004): enough for a job over many pages, and an end to one that goes nowhere */
+export const PILOT_MAX = 14;
 
 /** a step decided in code (no classifier call), for the log */
 const codeDecision = (model: string, kind: Decision["kind"] = "click", item?: number): Decision =>
@@ -165,7 +170,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const reached = new Set<string>(); // things the goal asks to reach that the agent already clicked (once each)
   const norm = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const max = ctx.maxSteps ?? MAX_STEPS;
+  const max = ctx.maxSteps ?? (helper.pilot ? 60 : MAX_STEPS); // the pilot's steps are cheap and its calls have their own limit
   const agent = task.agent;
   const t0 = performance.now();
   task.status = "running";
@@ -217,6 +222,24 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const usePlan = brain.kind === "jev"; // the LLM arm decides every step itself, like a normal LLM agent
   let freeMode = false; // no plan available: jev decides step by step from the goal alone
   const planActive = () => usePlan && !!plan && !freeMode;
+  // the pilot (src/pilot.ts): one cheap call per screen that plans all its steps, sees what was tried and says when it is
+  // done. It takes over wherever no compiled plan covers the goal, and wherever one got stuck
+  const canPilot = usePlan && !!helper.pilot;
+  let piloting = false;
+  let pilotTurns = 0;
+  let pilotNote: string | undefined; // what the next call must know (a rejected answer, why the last plan failed)
+  let pilotStrong = false; // the cheap model went round in circles: the better one gets the rest of this task
+  let pilotBlocked = 0;
+  let pilotMiss = 0; // reads in a row that did not show the next step's control
+  const pilotEls = new WeakMap<PlanStep, AxElement>(); // the control each of its steps means
+  const pilotBatches = new Map<string, number>(); // the same steps on the same screen: counted, so it never loops
+  let unproven = 0;
+  let carried: Awaited<ReturnType<Driver["observe"]>> | undefined; // the read the pilot decided on: used once, not read again
+  let printBefore: string | undefined; // the window before the last action (did it change anything?)
+  const takeOver = (why?: string) => {
+    piloting = true; freeMode = false; plan = []; planPos = 0; planSource = "pilot"; pilotNote = why ?? pilotNote;
+    idle = 0; resetCounts(); tried.length = 0;
+  };
   // every LLM call is recorded with the reason it was needed. A pure-LLM helper (HELPER=haiku) counts every call.
   const llmHelper = helper.canEscalate === undefined;
 
@@ -269,6 +292,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   };
   /** jev is stuck: ask the LLM for a plan from the CURRENT screen, once or twice per task. false = no LLM available */
   const escalate = async (p: { screen: string[]; items: Item[] }, reason: string): Promise<boolean> => {
+    if (canPilot) { if (pilotTurns >= PILOT_MAX) return false; takeOver(reason); return true; }
     if (!usePlan || llmHelper || !helper.canEscalate || escalations >= 2) return false;
     escalations++;
     noteLlm(`plan (jev stuck: ${reason.slice(0, 90)})`);
@@ -448,6 +472,120 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return undefined;
   };
 
+  /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
+  const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean) => {
+    const web = BROWSERS.test(task.app);
+    const t = performance.now();
+    let print = fingerprint(o, task.goal);
+    let woken = false;
+    while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
+      await sleep(web ? 200 : 120);
+      const n = await driver.observe(agent, win, slowOpts);
+      if (!n.elements.length) continue;
+      const now = fingerprint(n, task.goal);
+      const same = now === print;
+      print = now; o = n;
+      // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
+      const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
+      const changed = !acted || now !== printBefore;
+      if (web && !pageReady(n)) {
+        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > 500) {
+          woken = true;
+          const title = (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
+          await driver.wakePage(task.app, title ?? n.window.title).catch(() => false);
+        }
+        continue;
+      }
+      if (web && !changed && pageLoading(n)) continue; // the next page is on its way: what is shown is still the old one
+      if (web && changed && !same && performance.now() - t > 5000) break; // a page that never sits still (a feed, an advert)
+      if (same && (!acted || now !== printBefore || performance.now() - t > patience)) break;
+    }
+    return o;
+  };
+  /** one call of the pilot on the window as it is now. A finished task, or undefined to carry on with the loop */
+  const pilotTurn = async (first: Awaited<ReturnType<Driver["observe"]>>, stepNo: number): Promise<Task | undefined> => {
+    if (pilotTurns >= PILOT_MAX) return finish("not_achieved", `not finished after ${PILOT_MAX} looks at the window${pilotNote ? `: ${pilotNote}` : ""}`);
+    const acted = printBefore !== undefined;
+    const o = acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted) : first;
+    if (signal.aborted) return finish("stopped", "stopped by the user");
+    const print = fingerprint(o, task.goal);
+    if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
+    printBefore = undefined;
+    const seen = outline(o, task.goal);
+    if (fileOps) seen.text += `\n(contents of ${fileOps.root}, read from the file system:)\n${listTree(fileOps.root).join("\n")}`;
+    update("thinking");
+    pilotTurns++;
+    let turn: PilotTurn;
+    try {
+      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, history: prev, note: pilotNote, ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
+      turn = await ask().catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
+    } catch (e: any) {
+      return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
+    }
+    task.counts.helperCalls++;
+    task.cost.helperUsd += turn.costUsd;
+    noteLlm(`look ${pilotTurns}${pilotStrong ? " (stronger model)" : ""}`);
+    if (signal.aborted) return finish("stopped", "stopped by the user");
+    const p = perceive(o, task.goal);
+    const say = (what: "plan" | "verify", detail: string) => log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what, detail: detail.slice(0, 900), costUsd: turn.costUsd, ms: turn.ms });
+    pilotNote = undefined;
+    if (turn.status === "done") {
+      const reject = (why: string) => { say("verify", `pilot says done → NOT accepted: ${why}`); pilotNote = `You said done, but ${why}`; notDone++; carried = o; };
+      // the same rules in code as for any other "done": a message must really have been sent, a sum really computed, an
+      // answer really be on the screen, and a goal that DOES something is not done by what was there before
+      if (sendText && !messageSent) reject("the message has not been sent yet: open the chat with the person, type the message and send it");
+      else if (mustCompute(task.goal) && !task.counts.actions) reject("nothing has been computed yet: the result on the screen is from before, so do the calculation");
+      else if (asksQuestion(task.goal) && (!turn.answer || !groundedIn(turn.answer, task.goal, seen.text.split("\n"), p.items))) reject(`the answer "${turn.answer.slice(0, 60)}" is not on the screen: find the page that shows it`);
+      else if (!task.counts.actions && notDone === 0 && /\b(add|create|write|type|make|play|fill|compute|calculate|draft|compose)\b/i.test(task.goal) && !asksQuestion(task.goal)) reject("nothing has been done in this task yet: what is on the screen was there before");
+      else {
+        const proven = evidenceShown(turn.evidence, `${o.window.title}\n${seen.text}`);
+        if (!proven && ++unproven < 2) reject("the evidence is not on the screen: do what is missing, or quote the exact words that show it");
+        else {
+          say("verify", `pilot → achieved: ${turn.answer} (evidence${proven ? "" : ", not found on the screen"}: ${turn.evidence.slice(0, 200)})`);
+          return finish(null, "", (turn.answer || "done") + (proven ? "" : " (done, but the screen does not confirm it)"));
+        }
+      }
+      if (notDone >= 3) return finish("not_achieved", `the screen does not show the goal achieved: ${pilotNote}`);
+      return undefined;
+    }
+    if (turn.status === "stuck") {
+      say("plan", `pilot is stuck: ${turn.answer}`);
+      if (pilotStrong) return finish("stalled", turn.answer || "nothing on this screen can make progress toward the goal");
+      pilotStrong = true;
+      pilotNote = `A first attempt gave up here: ${turn.answer}`;
+      carried = o;
+      return undefined;
+    }
+    const steps: PlanStep[] = [];
+    for (const s of turn.steps) {
+      const ref = controlFor(s, seen.refs, seen.names);
+      const el = ref === undefined ? undefined : seen.refs.get(ref);
+      if ((s.do === "click" || s.do === "type" || s.do === "choose") && !el) { pilotNote = `there is no control [${s.ref ?? "?"}] "${s.name ?? ""}" on the screen: use only the numbers in the outline`; break; }
+      const target = el ? seen.names.get(ref!) : undefined;
+      const st: PlanStep = { action: s.do, ...(target ? { target } : {}), ...(s.text !== undefined ? { text: s.text } : {}) };
+      if (el) pilotEls.set(st, el);
+      steps.push(st);
+    }
+    const key = `${steps.map(stepText).join(";")}@${print}`;
+    const waits = steps.length > 0 && steps.every((x) => x.action === "wait"); // waiting for a slow page is not going round in circles
+    const again = (pilotBatches.get(key) ?? 0) + (waits && (pilotBatches.get(key) ?? 0) < 3 ? 0.4 : 1);
+    pilotBatches.set(key, again);
+    say("plan", `[pilot${pilotStrong ? "+" : ""}] ${steps.map(stepText).join(" → ") || "(no steps)"}${again >= 2 ? " (the same steps on the same screen again)" : ""}`);
+    if (again >= 2 || !steps.length) {
+      // the same steps on the same screen: never carried out again. The better model gets one go, then the task ends
+      if (pilotStrong && again >= 2) return finish("stalled", `the same steps were chosen again on an unchanged screen (${steps.map(stepText).join(", ").slice(0, 160)})`);
+      pilotStrong = pilotStrong || again >= 2;
+      pilotNote ??= steps.length ? `These steps were already done on this exact screen and changed nothing: ${steps.map(stepText).join(", ")}. Choose something else.` : "You gave no steps: give the next step, or say done or stuck.";
+      if (!steps.length && pilotTurns > 3) pilotStrong = true;
+      carried = o;
+      return undefined;
+    }
+    plan = steps; planPos = 0; pilotMiss = 0;
+    task.plan = [...(stepNo > 1 && task.plan ? task.plan : []), ...steps];
+    carried = o;
+    return undefined;
+  };
+
   // a dropdown opened while its app is in the background is shut by bringing the app forward afterwards, and its entries
   // then ignore a press (Outlook's Attach File menu, live 24 Oct 2026); opened while the app is already in front it stays
   // open and an entry can be picked. So a goal with a dropdown brings its app forward FIRST (counted, put back at the end)
@@ -465,7 +603,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.steps = step;
 
     update("reading the window");
-    let obs = await driver.observe(agent, win, slowOpts);
+    const reused = carried;
+    carried = undefined;
+    let obs = reused ?? (await driver.observe(agent, win, slowOpts));
     const learnFields = (o: typeof obs) => { for (const e of o.elements) if (TEXT_INPUT.has(e.role) && e.frame && !firstLabel.has(fieldKey(e))) firstLabel.set(fieldKey(e), e.label ?? ""); };
     learnFields(obs);
     if (obs.truncated && !slowOpts && !BROWSERS.test(task.app)) {
@@ -537,7 +677,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     focusOnly = false;
     lastSig = sig;
-    if (idle >= 3 && !(await escalate(p, "three actions changed nothing on screen"))) return finish("stalled", "three actions in a row changed nothing on screen");
+    if (idle >= 3 && !piloting && !(await escalate(p, "three actions changed nothing on screen"))) return finish("stalled", "three actions in a row changed nothing on screen");
     // every control the goal names was clicked (and the last click changed the window): done, no verifier needed. Nothing on
     // screen "shows" a click, so the verifier read 25% on a button that had been pressed fine (live: 3 tasks in a row)
     if (clickWanted) {
@@ -578,6 +718,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       try {
         if (llmHelper) noteLlm("plan");
         await makePlan(p.screen, p.items, undefined, obs);
+        // a plan that only searches the web, for a task that was given its page: the answer is on (or one click from) that page
+        const only = plan as PlanStep[] | undefined;
+        const searches = !!task.startUrl && only?.length === 1 && only[0]!.action === "open_url";
+        if (canPilot && (!only?.length || searches)) takeOver();
       } catch (e: any) {
         return finish("error", `planning failed: ${String(e?.message ?? e).slice(0, 200)}`);
       }
@@ -585,6 +729,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (signal.aborted) return finish("stopped", "stopped by the user"); // stop as soon as possible: planning and reading take seconds
     // the plan is finished: check the screen directly (no classifier call needed). If the last action SENT something
     // (Enter / confirm), give the app a moment to answer first (chat apps reply after a few seconds)
+    if (planActive() && planPos >= plan!.length && !piloting && canPilot && BROWSERS.test(task.app) && plan!.length && plan!.every((s) => s.action === "open_url") && !openOnly(task.goal)) takeOver();
+    if (piloting && planPos >= plan!.length) {
+      const r = await pilotTurn(obs, step);
+      if (r) return r;
+      continue;
+    }
     if (planActive() && planPos >= plan!.length && !waitedAfterSend && /^(press return|confirm )/.test(prev[prev.length - 1] ?? "")) {
       waitedAfterSend = true;
       update("waiting for the app to respond");
@@ -597,6 +747,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       continue;
     }
 
+    if (piloting && plan![planPos]?.action === "wait") { planPos++; await sleep(900); continue; }
+    if (piloting) printBefore = fingerprint(obs, task.goal);
     // a planned open_url needs no decision: the code opens the address without the keyboard
     if (planActive() && plan![planPos]?.action === "open_url" && !(BROWSERS.test(task.app) || URL_APPS.test(task.app))) {
       // an LLM plan once tried to "open icloud.com/pages" inside Notes: addresses only open in a browser or Finder
@@ -908,8 +1060,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
 
     // what the agent needs isn't on screen, but there is a search field: search for it (what a person does) instead
     // of clicking whatever else is there. "What it needs": the plan's next click, or what the goal asks to reach
-    // ("message Sohan", "reply to Sohan", "open the chat with Mum").
-    {
+    // ("message Sohan", "reply to Sohan", "open the chat with Mum"). The pilot decides that itself
+    if (!piloting) {
       const low = compact;
       const words = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
       const next = planActive() ? plan![planPos] : undefined;
@@ -1040,7 +1192,35 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // list from earlier), so nothing was typed. The typing still goes through every guard below.
     const codedType = planActive() && planSource === "compiled" && plan![planPos]?.action === "type" && !plan![planPos]!.target && plan![planPos]!.text !== undefined;
     const blank = codedType ? p.items.filter((i) => isTextInput(i) && i.state === "empty" && /\(no label\)$/.test(i.text)) : [];
-    if (exact.length === 1 && exact[0]!.token && !isTextInput(exact[0])) dec = codeDecision("plan", "click", exact[0]!.i);
+    // the pilot's step: the same control on this read of the window, carried out through the same guards as any other
+    const own = piloting ? plan![planPos] : undefined;
+    if (own) {
+      const was = pilotEls.get(own);
+      const el = was ? (obs.elements.includes(was) ? was : refind(obs.elements, was)) : undefined;
+      if (was && !el?.token) {
+        // not drawn yet, or gone because an earlier step changed the page: look a few times, then decide anew
+        if (pilotMiss++ < 4) { step--; await sleep(200); continue; }
+        prev.push(`(did not ${stepText(own)}: that control is no longer on the screen)`);
+        plan = []; planPos = 0; pilotMiss = 0;
+        continue;
+      }
+      pilotMiss = 0;
+      if (own.action === "choose") {
+        const t2 = performance.now();
+        const why = clickBlocked({ role: el!.role, label: own.text ?? "", token: el!.token! }, task.goal, obs.elements);
+        const r = why ? refused(why) : await driver.setValue(agent, win, el!.token!, own.text ?? "");
+        const acted = why ? `blocked: ${why}` : `choose '${own.text}' in '${own.target}'${r.ok ? "" : ` FAILED (${r.error?.detail?.slice(0, 120) ?? r.effect}): click the drop-down instead`}`;
+        if (!why) task.counts.actions++;
+        log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: p.items, decision: codeDecision("pilot"), acted, results: [r], ms: { observe: obs.ms, decide: 0, act: Math.round(performance.now() - t2) } });
+        prev.push(acted);
+        if (r.ok) planPos++; else { plan = []; planPos = 0; }
+        continue;
+      }
+      let item = el ? p.items.find((i) => i.token === el.token) : undefined;
+      if (el && !item) { item = itemOf(obs.elements, el, own.target ?? el.label ?? "", p.items.length ? Math.max(...p.items.map((i) => i.i)) + 1 : 0); p.items.push(item); }
+      const kind: Decision["kind"] = own.action === "type" ? "type_text" : (own.action as Decision["kind"]);
+      dec = { ...codeDecision("pilot", kind, item?.i), ...(own.action === "type" ? { text: own.text ?? "" } : {}) };
+    } else if (exact.length === 1 && exact[0]!.token && !isTextInput(exact[0])) dec = codeDecision("plan", "click", exact[0]!.i);
     else if (blank.length === 1 && blank[0]!.token) dec = codeDecision("plan", "type_text", blank[0]!.i);
     else {
       try {
@@ -1091,7 +1271,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
 
     const key = `${dec.kind}:${chosen?.id ?? ""}`;
-    if (tried.includes(key) && dec.kind !== "wait" && dec.kind !== "done") {
+    if (!piloting && tried.includes(key) && dec.kind !== "wait" && dec.kind !== "done") {
       logStep(`repeat: ${key}`, [], 0);
       return finish("stalled", blockedHere ? prev.at(-1)! : `kept choosing the same action on an unchanged screen (${dec.kind} ${chosen?.text ?? ""})`);
     }
@@ -1124,7 +1304,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       case "click": {
         if (!chosen?.token) { desc = "blocked: no such control"; break; }
         // already the open content (the chat with X is open, X is clicked again): that step is already done
-        if (planActive() && plan![planPos]?.action === "click" && goalValues(task.goal).targets.some((t) => compact(t) === compact(chosen.text) || compact(chosen.text).startsWith(compact(t))) && goalValues(task.goal).targets.some((t) => headed(obs, t))) {
+        if (!piloting && planActive() && plan![planPos]?.action === "click" && goalValues(task.goal).targets.some((t) => compact(t) === compact(chosen.text) || compact(chosen.text).startsWith(compact(t))) && goalValues(task.goal).targets.some((t) => headed(obs, t))) {
           desc = `skipped: '${chosen.text}' is already open`;
           planPos = Math.min(planPos + 1, plan!.length);
           holdPlan = true;
@@ -1136,7 +1316,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // element "Sohan", the chat header a 51-pt button "Sohan" that opens the contact's info): the biggest one is
         // the item itself; a title or a badge with the same text is small (a local choice: the Item is shared)
         const twins = obs.elements.filter((e) => e.token && !TEXT_INPUT.has(e.role) && e.frame && compact(e.label ?? "") === compact(chosen.text));
-        const big = twins.length > 1 ? twins.sort((a, b) => b.frame!.w * b.frame!.h - a.frame!.w * a.frame!.h)[0]! : undefined;
+        const big = twins.length > 1 && !piloting ? // (the pilot saw both, and named one)
+           twins.sort((a, b) => b.frame!.w * b.frame!.h - a.frame!.w * a.frame!.h)[0]! : undefined;
         const token = big?.token ?? chosen.token;
         // SAFETY (guardedClick): no Send unless the goal sends, nothing that spends money or can't be undone unless the
         // goal asks for exactly that
@@ -1148,7 +1329,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (/^search\b/i.test(chosen.text.trim())) searchOpenedAt = step; // the field it brings up is a search box
         // a "Search" / "Go" button with the goal's term already in a search box: the term still has to be submitted (live,
         // App Store kept the term from an earlier run, and pressing its Search button only showed the search page)
-        if (/^(search|go|find)$/i.test(chosen.text.trim()) && !signal.aborted) {
+        if (!piloting && /^(search|go|find)$/i.test(chosen.text.trim()) && !signal.aborted) {
           // (never a browser's address bar, which holds the page's address and so often the goal's own words; and never a
           // field that only shows its prompt)
           const box = obs.elements.find((e) => e.token && SINGLE_LINE.has(e.role) && (e.value ?? "").trim().length >= 2 &&
@@ -1183,7 +1364,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // a note's TEXT as its label too (Notes), so a text area counts only when perceive found it prompt-shaped (in a web
         // page, or ending in "...") and a filled-in name could equal its label (the engine safety test caught the wide version)
         const placeholder = chosen.placeholder === true || (chosen.role !== "AXTextArea" && (chosen.value ?? "").trim().length <= 40 &&
-          PLACEHOLDER.test((chosen.value ?? "").trim()) && [chosen.text, purpose].some((l) => norm(l) === norm(chosen.value ?? "")));
+          PLACEHOLDER.test((chosen.value ?? "").trim()) && [chosen.text, purpose].some((l) => norm(l) === norm(chosen.value ?? ""))) ||
+          // a web box that shows its prompt under another label ("New Todo" holding "What needs to be done?"), on a page this
+          // task opened itself, not typed into yet: a question or a "..." is a prompt, never someone's saved name or address
+          (!wrote.has(id) && !!(task.startUrl || opened) && (chosen.value ?? "").trim().length <= 60 && /(?:\?|…|\.\.\.)$/.test((chosen.value ?? "").trim()) && !!chosenEl && inWebPage(obs.elements, chosenEl));
         const before = placeholder ? "" : chosen.value ?? "";
         // SAFETY: never add to text the agent did not write (e.g. the body of one of the user's existing notes): its own
         // text is a field still holding exactly what the agent left there; the goal may name the text to edit
@@ -1199,7 +1383,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           if (usePlan && safetyReplans < 1) {
             safetyReplans++;
             logStep(desc, [], 0);
-            await makePlan(p.screen, p.items, "the text area shows EXISTING content that must not be edited: first create a new item (for example click New Note or New Document), then type").catch(() => {});
+            if (canPilot) takeOver("the text area shows EXISTING content that must not be edited: first create a new item (for example click New Note or New Document), then type into it");
+            else await makePlan(p.screen, p.items, "the text area shows EXISTING content that must not be edited: first create a new item (for example click New Note or New Document), then type").catch(() => {});
             desc = "re-planned: create a new item first";
             holdPlan = true;
           }
@@ -1461,6 +1646,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.counts.actions += results.filter((r) => !blockedBy(r)).length;
     logStep(desc, results, actMs);
     prev.push(desc);
+    if (piloting && (desc.startsWith("blocked") || desc.startsWith("typing "))) {
+      // the pilot sees why in what was done so far, and decides anew; a goal the safety rules do not allow ends here
+      plan = []; planPos = 0; printBefore = undefined;
+      if (++pilotBlocked >= 4) return finish("stalled", desc);
+      continue;
+    }
     if (desc.startsWith("blocked")) {
       blockedHere++;
       if (blockedHere >= 2 && !(await escalate(p, desc))) return finish("stalled", desc);
@@ -1494,6 +1685,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // e.g. AXPress unsupported on a text area, or keys refused because the app has two windows: note it, try another way
       prev.push(`(${desc} FAILED: ${bad.error?.code}${bad.error?.code === "keyboard_ambiguity" ? ": the app has more than one window, keys are refused" : ""})`);
       if (plan && dec.kind === "click" && isTextInput(chosen)) planPos = Math.min(planPos + 1, plan.length); // clicking a field first is unnecessary
+      if (piloting) { plan = []; planPos = 0; }
       failedHere++;
       if (failedHere >= 3) return finish("driver_refused", `actions keep failing: ${bad.error?.code}: ${bad.error?.detail ?? ""}`);
       continue;

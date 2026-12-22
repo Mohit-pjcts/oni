@@ -508,7 +508,11 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           } catch (e: any) {
             return json({ ok: false, error: `couldn't list the installed apps: ${String(e?.message ?? e).slice(0, 200)}` });
           }
-          const found = asked.map((t) => resolveAppStrict(apps, t.app));
+          let found = asked.map((t) => resolveAppStrict(apps, t.app));
+          if (found.some((f) => !f)) { // not on the remembered list: it may have been installed since
+            apps = await driver.listApps(true).catch(() => apps);
+            found = asked.map((t) => resolveAppStrict(apps, t.app));
+          }
           const unknown = [...new Set(asked.filter((_, i) => !found[i]).map((t) => t.app))];
           if (unknown.length) return json({ ok: false, ...noSuchApp(apps, unknown), unknownApps: unknown });
           // the app's real name (so "brave" and "Brave Browser" are one app, and its tasks wait for each other); a Finder

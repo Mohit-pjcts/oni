@@ -251,6 +251,9 @@ export interface RunOpts {
    * caller's own `clientRunId` (Oni's tool-call id). Omitted fields are left off the line.
    */
   meta?: { source?: string; clientRunId?: string };
+  /** where in the list of agent names this run starts: two runs at the same time must not share a name, because closing one
+   *  run's session ends the other's ("session is ending": live, one job killed another) */
+  agentOffset?: number;
 }
 
 /** one task per app and place: the same app and the same place (or none) become one goal, "… Then: …" */
@@ -286,7 +289,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
   const merged = o.merge === false ? plan.map((t) => ({ ...t })) : mergeSameApp(plan);
   const tasks: Task[] = merged.map((t, i) => ({
     id: `t${i + 1}`,
-    agent: AGENT_NAMES[i % AGENT_NAMES.length]!,
+    agent: AGENT_NAMES[(i + (o.agentOffset ?? 0)) % AGENT_NAMES.length]!,
     app: t.app,
     goal: t.goal,
     brain: o.brainKind,
@@ -318,7 +321,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
         o.onUpdate?.(tasks);
         return;
       }
-      const app = matchApp(apps, task.app);
+      const app = matchApp(apps, task.app) ?? matchApp(await o.driver.listApps(true).catch(() => apps), task.app);
       if (!app) {
         task.status = "failed";
         task.exception = { code: "no_app", reason: `no installed app called "${task.app}"` };
@@ -328,6 +331,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
       }
       task.app = app.name;
       task.bundleId = app.bundle_id;
+      if (merged[i]!.url) task.startUrl = merged[i]!.url;
       try {
         await o.driver.ensureSession(task.agent);
         const { win, note } = await prepareWindow(o.driver, task.agent, app, merged[i]!.url);
