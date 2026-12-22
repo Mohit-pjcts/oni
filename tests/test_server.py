@@ -10,6 +10,7 @@ from oni.config import get_settings
 from oni.engine.base import TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.events import Event
+from oni.local_only import _is_this_mac
 from oni.media import MediaLibrary
 from oni.server import create_app
 from oni.threads import ThreadStore
@@ -204,3 +205,30 @@ async def test_cors_allows_the_local_dashboard_and_refuses_other_origins():
         assert "access-control-allow-origin" not in evil.headers
         pre = await c.options("/threads", headers={"origin": "http://localhost:5173", "access-control-request-method": "POST"})
         assert pre.status_code == 200
+
+
+async def test_a_strange_page_cannot_press_a_button():
+    """A request like these needs no CORS permission, so the browser sends it; the server has to refuse it."""
+    app = create_app(engine=FakeEngine())
+    async with client_for(app) as c:
+        for origin in ("https://evil.example", "http://localhost:3000", "null"):  # also a page some command of Oni's serves here
+            assert (await c.post("/spaces/none/untaint", headers={"origin": origin})).status_code == 403, origin
+        for origin in ("http://localhost:5173", "tauri://localhost", str(c.base_url).rstrip("/")):
+            assert (await c.post("/spaces/none/untaint", headers={"origin": origin})).status_code == 200, origin
+        assert (await c.post("/spaces/none/untaint")).status_code == 200  # the terminal, the voice app
+        pre = await c.options("/approvals/x", headers={"origin": "http://localhost:3000", "access-control-request-method": "POST"})
+        assert "access-control-allow-origin" not in pre.headers
+
+
+async def test_this_mac_cannot_answer_a_card_the_long_way_round(monkeypatch):
+    """Through its own address on the network, or through Tailscale's proxy, a program here would look like the phone."""
+    app = create_app(engine=FakeEngine())
+    monkeypatch.setattr("oni.local_only._is_this_mac", lambda address: address == "100.64.0.1")
+    for peer, code in (("100.64.0.1", 403), ("100.64.0.9", 404), ("127.0.0.1", 404)):  # 404: it was let through, and there is no such card
+        transport = httpx.ASGITransport(app=app, client=(peer, 5000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://mac.tailnet.example") as c:
+            assert (await c.post("/approvals/none", json={"approved": True})).status_code == code, peer
+
+
+def test_only_this_macs_own_addresses_count_as_its_own():
+    assert _is_this_mac("127.0.0.1") and not _is_this_mac("192.0.2.1") and not _is_this_mac("testclient") and not _is_this_mac("")

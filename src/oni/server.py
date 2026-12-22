@@ -40,7 +40,8 @@ from oni.engine.base import Engine, TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
-from oni.local_only import require_local_client
+from oni.events import Event
+from oni.local_only import OTHER_ORIGINS, require_local_client, require_mohits_click
 from oni.media import MediaLibrary
 from oni.notify import Notifier
 from oni.outage import OutageMonitor
@@ -55,6 +56,7 @@ from oni.stream_routes import build_stream_router
 from oni.threads import ThreadStore
 from oni.trace_store import TraceStore
 from oni.tracing import setup as setup_tracing
+from oni.trusted import ASKS_AS, TrustedLedger, TrustedWatch
 from oni.turns import Busy, TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault
@@ -228,6 +230,13 @@ def create_app(
                          notifier=notifier)
 
     task_runner = TaskRunner(TaskStore(), stream, notifier, outage, stand_in=usage.codex_answers)
+    trusted = TrustedLedger(settings.vault_dir, settings.data_dir)
+
+    async def show_question(event: Event) -> None:
+        kind = "job_approval" if event.type == "approval_request" else "job_resolved"
+        stream.publish(kind, None, {**event.data, "job": ASKS_AS, "thread_id": ASKS_AS})
+
+    trusted_watch = TrustedWatch(trusted, approvals, show_question)
     retention = Retention(threads, trace, turns.active, settings.job_retention_days)
 
     @asynccontextmanager
@@ -259,6 +268,7 @@ def create_app(
                     ("brief", brief.run_if_due, 60.0),
                     ("alerts", alerts.check, 300.0),
                     ("retention", retention.run, 86_400.0),
+                    ("trusted sources", trusted_watch.check, 20.0),
                 ))
 
         lock = own_data_dir(settings)
@@ -291,6 +301,7 @@ def create_app(
         for job in jobs:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
+        await trusted_watch.close()
         await task_runner.close()
         await stream.close()
         await turns.shutdown()
@@ -303,19 +314,20 @@ def create_app(
         if app.state.foreign_data and request.method not in ("GET", "HEAD", "OPTIONS"):
             raise HTTPException(503, "another Oni server is using this data folder; this one takes no work until it stops")
 
-    app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan, dependencies=[Depends(owner_only)])
+    app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan, dependencies=[Depends(require_mohits_click), Depends(owner_only)])
     app.state.foreign_data = False
-    # The browser dashboard (Vite dev server / Tauri webview) is a different origin from the API. Only
-    # loopback and Tauri origins are allowed; the backend has no credentials to protect via CORS, but
-    # a random website must not be able to script the local API from the user's browser.
+    # The dashboard in development (Vite) and in the Tauri app is a different origin from the API. Only those two are allowed; the
+    # backend has no credentials to protect via CORS, but a random website must not be able to script the local API from the
+    # user's browser (requests that need no CORS permission are refused by require_mohits_click).
     app.add_middleware(
         CORSMiddleware,
-        allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost|https?://tauri\.localhost)$",
+        allow_origin_regex=OTHER_ORIGINS.pattern,
         allow_methods=["*"], allow_headers=["*"],
     )
     app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
     app.state.brief, app.state.phone, app.state.sweep = brief, phone, sweep
     app.state.outage, app.state.task_runner = outage, task_runner
+    app.state.trusted_watch = trusted_watch
     app.state.stream, app.state.spaces, app.state.router = stream, spaces, space_router
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
@@ -686,7 +698,7 @@ def create_app(
 
     app.include_router(build_router(settings, trace, usage))
     app.include_router(build_stream_router(stream, space_router, spaces, threads, engine, trace,
-                                           settings.vault_dir, vault.log_change, approvals))
+                                           trusted, vault.log_change, approvals))
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen

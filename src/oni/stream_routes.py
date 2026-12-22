@@ -25,6 +25,7 @@ from oni.spaces import NO_SPACE, SpaceRegistry, add_trusted
 from oni.stream import CHANNELS, SpaceStream
 from oni.threads import ThreadStore
 from oni.trace_store import TraceStore
+from oni.trusted import TrustedLedger
 
 ACTIVE_WINDOW = 3600  # a Space used in the last hour gets a tab
 
@@ -61,7 +62,7 @@ class Decline(BaseModel):
 
 
 def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceRegistry, threads: ThreadStore,
-                        engine: Any, trace: TraceStore | None, vault_dir, vault_log=None,
+                        engine: Any, trace: TraceStore | None, trusted: TrustedLedger, vault_log=None,
                         approvals: ApprovalBroker | None = None) -> APIRouter:
     api = APIRouter(dependencies=[Depends(require_local_client)])
 
@@ -156,7 +157,9 @@ def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceR
         if body.kind not in ("site", "sender"):
             raise HTTPException(422, "kind must be site or sender")
         try:
-            add_trusted(vault_dir, body.kind, body.value)
+            trusted.believed()  # a first look adopts what the note says already
+            add_trusted(trusted.vault_dir, body.kind, body.value)
+            trusted.approve_named_in(body.value)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
