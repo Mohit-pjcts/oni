@@ -21,6 +21,7 @@ from typing import IO
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -180,6 +181,17 @@ def port_taken(host: str, port: int) -> bool:
         except OSError as exc:
             return exc.errno == errno.EADDRINUSE
     return False
+
+
+class DashboardFiles(StaticFiles):
+    """The built dashboard. A file under ``assets/`` carries its content's hash in its name, so a browser may keep it for
+    good; every other one (the page that names them) is checked each time, so a new build shows at the next reload."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        found = response.status_code in (200, 304) and path.startswith("assets/")
+        response.headers["cache-control"] = "public, max-age=31536000, immutable" if found else "no-cache"
+        return response
 
 
 def create_app(
@@ -693,7 +705,7 @@ def create_app(
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen
     # app over Tailscale. Mounted LAST so no API route is shadowed. Same-origin, so no CORS involved.
     if (settings.dashboard_dir / "index.html").exists():
-        app.mount("/", StaticFiles(directory=settings.dashboard_dir, html=True), name="dashboard")
+        app.mount("/", GZipMiddleware(DashboardFiles(directory=settings.dashboard_dir, html=True), compresslevel=6), name="dashboard")
     return app
 
 
