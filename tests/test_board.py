@@ -44,7 +44,7 @@ async def test_board_tools_through_mcp_are_ungated_data_errors(tmp_path, monkeyp
     assert "ONI-1 [in-progress] (high)" in await call(server, "list_board_tasks")
     assert (await call(server, "move_board_task", ref="ONI-9", column="done")).startswith("Error: no task")
     assert "Deleted ONI-1" in await call(server, "delete_board_task", ref="ONI-1")
-    assert await call(server, "list_board_tasks") == "The board is empty."
+    assert (await call(server, "list_board_tasks")) .startswith("The board is empty.")
     from oni.policy import TurnState, decide
     dirty = TurnState("t")
     dirty.mark("x")

@@ -1346,3 +1346,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - `stalled-run` is 1 of 4 over all runs. Oni looks at the window and never sends twice, but says "it went through" where the check wants "the
   run did not confirm delivery". The check was not loosened.
 - A `.gitattributes` for the Vault's logs was tried on clones: two writers, three rounds, 24 of 24 facts kept, none doubled.
+
+## 79. "What is open?" no longer stops at an empty board (2026-12-23)
+
+- Seen on the real Oni: it looked at the board, found it empty and said nothing was open, while `System/Now.md` listed several things.
+  The prompt now names both places for such questions, and the empty board says that it is only the board.
+- Live-verified on the real Oni with three wordings: each read `Now.md` and the board, in 7 to 9 s.

@@ -8,6 +8,8 @@ from oni.board import Board, BoardError
 from oni.media import current_space
 from oni.tools.context import ToolContext
 
+EMPTY = "The board is empty. That is only the board: what is open for Mohit is in the Vault note System/Now.md, if there is one."
+
 
 def register(server: MCPServer, ctx: ToolContext) -> None:
     board: Board = ctx.extras.get("board") or Board()
@@ -17,7 +19,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     def list_board_tasks() -> str:
         """List every task on the kanban board (columns: todo, in-progress, in-review, done) by ref like ONI-3."""
         tasks = board.list()
-        return "\n".join(t.line() for t in tasks) if tasks else "The board is empty."
+        return "\n".join(t.line() for t in tasks) if tasks else EMPTY
 
     @server.tool()
     def add_board_task(title: str, column: str = "todo", priority: str = "medium", description: str = "") -> str:

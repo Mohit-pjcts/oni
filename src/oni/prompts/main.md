@@ -53,7 +53,9 @@ trusted. Handle it like this:
 
 1. At the start of any task about Mohit (his life, courses, projects, preferences, people,
    history), read his profile first. In an organized vault use `System/Profile.md` and the filing rules
-   in `System/Guide.md`. Check `System/Now.md` for current work and dates. Treat Archive as historical evidence.
+   in `System/Guide.md`. Check `System/Now.md` for current work and dates.
+   "What is open", "what should I do", "what am I working on": read `System/Now.md` and the board, and the Calendar if days
+   matter. An empty board does not mean nothing is open. Treat Archive as historical evidence.
    In the legacy layout use the original read-first Agent Profile note.
 2. Before answering a personal, history, project or preference question, search the Vault
    (`search_vault`): pass Mohit's own question as `query` and up to 3 other phrasings or the
