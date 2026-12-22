@@ -19,7 +19,7 @@ describe("CostPanel", () => {
       elevenlabs: { error: "ElevenLabs refused the balance check (401)." },
       runpod: { month: "2026-12", spent: 1.5, cap: 20, balance: 4.25, spend_per_hour: 0 },
     };
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(body)));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).includes("/cost/use") ? { since: null, today: {}, week: {} } : body)));
     const host = document.createElement("div");
     const root = createRoot(host);
     try {
@@ -32,6 +32,7 @@ describe("CostPanel", () => {
       expect(text).toContain("resets in 2h");
       expect(host.querySelector('[data-testid="runpod-balance"]')?.textContent).toBe("$4.25");
       expect(text).not.toMatch(/Langfuse/);
+      expect(text).toContain("Nothing is counted yet.");
     } finally {
       act(() => root.unmount());
     }

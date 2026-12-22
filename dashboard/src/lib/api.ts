@@ -243,6 +243,13 @@ export interface Limits {
   runpod: { month?: string; spent?: number; cap?: number; balance?: number; spend_per_hour?: number; account_error?: string; error?: string };
 }
 
+/** GET /cost/use: what took from the limits, by kind of work, Space and model (src/oni/token_log.py). Shares are estimates. */
+export interface UseCount { share: number; turns: number; fresh: number; cache_read: number; cache_write: number; output: number }
+export interface UseGroup extends UseCount { name: string | null }  // null: work that belongs to no conversation
+export interface EngineUse extends UseCount { cache_share: number | null; kinds: UseGroup[]; spaces: UseGroup[]; models: UseGroup[] }
+export type PeriodUse = Partial<Record<"claude" | "codex", EngineUse>>;
+export interface Use { since: number | null; today: PeriodUse; week: PeriodUse }
+
 export type BoardColumnId = "todo" | "in-progress" | "in-review" | "done";
 
 export type BoardPriority = "high" | "medium" | "low";
@@ -326,6 +333,7 @@ export async function uploadFile(file: File): Promise<Attachment> {
 }
 
 export const fetchStageRun = (runId: string) => json<StageRunDetail>(`/stage/runs/${encodeURIComponent(runId)}`);
+export const fetchUse = () => json<Use>("/cost/use");
 export const fetchLimits = (fresh = false) => json<Limits>(fresh ? "/cost?fresh=true" : "/cost");
 
 // ---- Board: a task is addressed by its ref ---------------------------------------------------

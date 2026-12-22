@@ -54,6 +54,7 @@ from oni.spaces import SpaceRegistry
 from oni.stream import SpaceStream
 from oni.stream_routes import build_stream_router
 from oni.threads import ThreadStore
+from oni.token_log import TokenLog
 from oni.trace_store import TraceStore
 from oni.tracing import setup as setup_tracing
 from oni.trusted import ASKS_AS, TrustedLedger, TrustedWatch
@@ -210,7 +211,8 @@ def create_app(
         if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
             engine = FailoverEngine(engine, CodexEngine(threads, approvals, usage, settings), usage)
     trace = TraceStore() if trace is None else trace
-    turns = TurnManager(engine, trace)
+    tokens = quick.tokens = TokenLog(settings.db_path("tokens.sqlite"))
+    turns = TurnManager(engine, trace, tokens)
     spaces = SpaceRegistry(settings.vault_dir)
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
@@ -696,7 +698,7 @@ def create_app(
     async def board_delete(ref: str):
         return board_call(board.delete, ref)
 
-    app.include_router(build_router(settings, trace, usage))
+    app.include_router(build_router(settings, trace, usage, tokens))
     app.include_router(build_stream_router(stream, space_router, spaces, threads, engine, trace,
                                            trusted, vault.log_change, approvals))
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only

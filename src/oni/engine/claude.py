@@ -59,6 +59,7 @@ from oni.phone import action_for
 from oni.policy import TurnState
 from oni.protected import places
 from oni.threads import ThreadStore
+from oni.token_log import claude_use
 from oni.trusted import TrustedLedger
 from oni.usage import UsageTracker
 
@@ -556,6 +557,7 @@ class ClaudeEngine:
                 "text": final, "session_id": msg.session_id, "is_error": failed,
                 "cost_usd": msg.total_cost_usd,  # the session's running total; TraceStore works out the turn's share
                 "turns": msg.num_turns,
+                "tokens": claude_use(msg.model_usage, msg.usage, resumed=process.session_id is not None),
             }))
 
     def _context(self, thread_id: str, usage: dict[str, Any]) -> None:

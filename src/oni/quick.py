@@ -1,7 +1,8 @@
 """One-shot model calls with no tools (Working Log summaries, the router's tie-breaker, the outage probe).
 
 Runs Haiku through the Agent SDK on the subscription, like every other Oni call: no built-in tools,
-no MCP servers, no inherited settings, billing keys stripped, one turn. Callers check
+no MCP servers, no inherited settings, billing keys stripped, one turn. ``kind`` says what the
+call was for in the Cost tab. Callers check
 ``usage.should_defer_background()`` first when the call is background work.
 """
 
@@ -18,10 +19,12 @@ from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage
 
 from oni.config import engine_env, get_settings
 from oni.outage import ENGINE, failure_kind
+from oni.token_log import TokenLog, claude_use
 
 log = logging.getLogger(__name__)
 
 QUICK_MODEL = "haiku"
+tokens: TokenLog | None = None  # set by the server: these calls take from the same limits as a turn
 PROBE_TIMEOUT_S = 120.0  # with no network the CLI retries for minutes; that is an answer too
 
 
@@ -31,7 +34,7 @@ class Answer:
     failure: tuple[str, str] | None = None  # (kind, message) when Claude did not answer, see outage.failure_kind
 
 
-async def call(system: str, prompt: str, model: str = QUICK_MODEL) -> Answer:
+async def call(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "other") -> Answer:
     """Ask ``prompt`` and report either the answer or what kind of failure it was. Never raises an engine error."""
     scratch = get_settings().data_dir / "scratch"
     scratch.mkdir(parents=True, exist_ok=True)
@@ -55,15 +58,17 @@ async def call(system: str, prompt: str, model: str = QUICK_MODEL) -> Answer:
             return Answer(failure=(failure_kind(None, None, message), message))
     if result is None:
         return Answer(failure=(ENGINE, "Claude stopped without an answer"))
+    if tokens:
+        tokens.add(kind, "claude", claude_use(result.model_usage, result.usage, resumed=False))
     if result.is_error or error:
         message = result.result or "; ".join(result.errors or []) or "\n".join(texts) or "the engine reported an error"
         return Answer(failure=(failure_kind(error, result.api_error_status, message, result.subtype), message))
     return Answer(text=(result.result or "\n".join(texts)).strip())
 
 
-async def ask(system: str, prompt: str, model: str = QUICK_MODEL) -> str:
+async def ask(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "other") -> str:
     """Return the model's text answer to ``prompt`` (empty string on an engine error)."""
-    answer = await call(system, prompt, model)
+    answer = await call(system, prompt, model, kind)
     if answer.failure:
         log.warning("quick call failed (%s): %s", *answer.failure)
     return answer.text
@@ -72,7 +77,7 @@ async def ask(system: str, prompt: str, model: str = QUICK_MODEL) -> str:
 async def probe() -> tuple[str, str] | None:
     """The smallest possible check that Claude works again: None if it answered, else what failed."""
     try:
-        return (await asyncio.wait_for(call("Reply with the single word: ok", "ok?"), PROBE_TIMEOUT_S)).failure
+        return (await asyncio.wait_for(call("Reply with the single word: ok", "ok?", kind="check"), PROBE_TIMEOUT_S)).failure
     except TimeoutError:
         return ENGINE, f"Claude did not answer within {PROBE_TIMEOUT_S:.0f} s"
 

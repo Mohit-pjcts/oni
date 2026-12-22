@@ -619,6 +619,11 @@ The **Cost** tab reads four sources, independently, so one failing never blanks 
 
 Remote reads are cached for 60 seconds; the Refresh button bypasses the cache.
 
+Below the cards, **What used it** shows where Oni's own use went, today and in the last seven days: by kind of work (chat, Talk,
+scheduled tasks, the brief, memory passes and so on), by Space and by model, with the share that came from the cache
+(`token_log.py`, `GET /cost/use`). The plans only report how full a window is, so these shares are estimates: tokens are weighed
+the way list prices weigh them, no price is shown, and what you use outside Oni is not in them.
+
 | Guard | Where |
 |---|---|
 | RunPod `$20/month`, 2 pods, 6 hours per pod | `spend.py`, `tools/runpod_tools.py` |
@@ -653,6 +658,7 @@ Remote reads are cached for 60 seconds; the Refresh button bypasses the cache.
 | `router.sqlite` | Learned routing examples and declined Space suggestions |
 | `board.sqlite` | Kanban tasks |
 | `spend.sqlite` | The spend ledger |
+| `tokens.sqlite` | Tokens per turn by model, kind of work and Space, for the Cost tab. Numbers only |
 | `runpod.sqlite` | The RunPod watchdog's pod records |
 | `automations.sqlite` | Automations and their runs |
 | `brief.sqlite`, `alerts.sqlite` | Brief and alert settings and history |

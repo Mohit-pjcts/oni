@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from oni.engine.base import STOPPED, Engine, TurnRequest
 from oni.events import LIVE_ONLY, MUST_ARRIVE, Acts, Event, acts
 from oni.fanout import Watcher
+from oni.token_log import TokenLog
 from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
@@ -90,9 +91,10 @@ class TurnRun:
 
 
 class TurnManager:
-    def __init__(self, engine: Engine, trace: TraceStore | None = None) -> None:
+    def __init__(self, engine: Engine, trace: TraceStore | None = None, tokens: TokenLog | None = None) -> None:
         self.engine = engine
         self.trace = trace
+        self.tokens = tokens
         self._runs: dict[str, TurnRun] = {}
         self._watchers: set[Watcher[tuple[str, Event]]] = set()  # the dashboard's live graphs
 
@@ -131,6 +133,8 @@ class TurnManager:
     async def _drive(self, run: TurnRun, request: TurnRequest) -> None:
         turn_id = request.turn_id or TraceStore.new_turn_id()
         request.turn_id = turn_id
+        engine = self.engine.name
+
         def books(keep: Callable[[TraceStore], None]) -> None:
             """The trace is Oni's memory of the turn, not a part of it: a full disk must not cost Mohit the answer."""
             try:
@@ -152,6 +156,13 @@ class TurnManager:
             run.begun = True
             async with contextlib.aclosing(self.engine.run_turn(request)) as events:
                 async for event in events:
+                    if event.type == "turn_started":  # after a failover the second engine says its own name
+                        engine = event.data.get("engine", engine)
+                    elif event.type == "result" and self.tokens:
+                        try:
+                            self.tokens.turn(request, engine, event.data)
+                        except Exception:  # like the trace: counting must not cost Mohit the answer
+                            log.exception("could not count what turn %s used", turn_id)
                     await emit(event)
         except asyncio.CancelledError:
             await emit(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))

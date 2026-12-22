@@ -198,6 +198,8 @@ class AppServer:
         self._reader = asyncio.create_task(self._read())
         self.on_tool: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None  # runs a tool Codex calls
         self.on_limits: Callable[[dict[str, Any]], None] = lambda limits: None
+        self.model = "codex"
+        self.tokens: dict[str, Any] = {}  # what its thread has used so far, as Codex counts it
 
     @classmethod
     async def start(cls, args: Iterable[str], cwd: Path, launch: Launch | None = None) -> AppServer:
@@ -292,6 +294,8 @@ class AppServer:
         elif isinstance(method, str):
             if method == "account/rateLimits/updated" and isinstance(params.get("rateLimits"), dict):
                 self._limits_seen(params["rateLimits"])
+            elif method == "thread/tokenUsage/updated" and isinstance(used := (params.get("tokenUsage") or {}).get("total"), dict):
+                self.tokens = used
             self._notes.put_nowait((method, params))
         elif isinstance(key, int) and (reply := self._replies.get(key)) is not None and not reply.done():
             reply.set_result(message)
@@ -357,6 +361,7 @@ class AppServer:
         thread = started.get("thread")
         if not isinstance(thread, dict) or not isinstance(thread.get("id"), str):
             raise CodexError("Codex did not start a thread")
+        self.model = str(started.get("model") or self.model)
         return thread["id"]
 
     async def turn(self, thread_id: str, text: str, items: set[str], effort: str | None = None,

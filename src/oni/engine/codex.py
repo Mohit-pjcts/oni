@@ -44,6 +44,7 @@ from oni.outage import ENGINE, RATE_LIMIT
 from oni.phone import action_for
 from oni.policy import ONI_PREFIX, TurnState, hard_to_undo
 from oni.threads import ThreadStore
+from oni.token_log import codex_use
 from oni.trusted import TrustedLedger
 from oni.usage import UsageTracker
 
@@ -84,6 +85,7 @@ class _Turn:
         self.task: asyncio.Task[None] | None = None
         self.ended: str | None = None  # how it is over: "" with an answer, otherwise what went wrong
         self.calls = 0
+        self.lookups: list[tuple[str, dict[str, Any]]] = []  # (model, tokens) of each web lookup, for the Cost tab
         self._one_at_a_time = asyncio.Lock()  # nothing else runs while Mohit is being asked
 
     async def emit(self, event: Event) -> None:
@@ -174,7 +176,7 @@ class _Turn:
 
         try:
             return Output(await research(question, launch=self.engine.launch, models=self.engine.models, seen=seen,
-                                         on_limits=self.engine.usage.codex.update))
+                                         on_limits=self.engine.usage.codex.update, used=self.lookups))
         except CodexError as exc:
             return Output(f"Error: {exc}", ok=False)
 
@@ -322,7 +324,8 @@ class CodexEngine:
         self.threads.append(thread_id, "assistant", texts[-1], engine=self.name, channel=request.channel, turn_id=request.turn_id,
                             reply_to=request.user_message_id)
         turn.ended = ""
-        await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts)}))
+        await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts),
+                                         "tokens": codex_use([(app.model, app.tokens), *turn.lookups])}))
 
     def _context(self, thread_id: str, body: dict[str, Any]) -> None:
         """The size of the prompt so far, which decides when a Space's session rolls over (and its taint ends)."""

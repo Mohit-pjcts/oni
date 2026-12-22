@@ -1,6 +1,6 @@
 """Recall benchmark for Vault search (PLAN A3). Read-only; never writes the Vault.
 
-    .venv/bin/python -m evals.vault_recall [--vault DIR] [--queries FILE.json] [--limit N]
+    .venv/bin/python -m evals.vault_recall [--vault DIR] [--queries FILE.json] [--limit N] [--half tune|judge]
 
 Two question sources:
 * generated: keyword queries built from each note's own body BEYOND its first 500 characters (four distinctive
@@ -9,18 +9,24 @@ Two question sources:
   paraphrases, exact-code lookups and no-hit questions (``[query, null]`` = nothing should match). Keep the
   private file under ``evals/private/`` (gitignored).
 
-Reports recall@1/3/5 on note identity, the wrong-note rate, whether results carry a heading (citation quality)
-and the no-hit false-positive rate. Uses the configured embedder (local MiniLM if installed, else BM25 only);
+Before changing the ranking, tune on ``--half tune`` and look at ``--half judge`` once, at the end: the halves are fixed by
+a hash of the question. On 22 December 2026 a boost for matching titles took the first place from 33% to 71% on the tuning
+half, but only from 43% to 52% (10 to 12 of 23) on the other, and lost it for questions made of a note's own words.
+
+Reports recall@1/3/5/10 on note identity, the wrong-note rate, whether results carry a heading (citation quality), the
+no-hit false-positive rate and how long a search takes. Uses the configured embedder (local MiniLM if installed, else BM25 only);
 no model API is called.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
 import sys
+import time
 from pathlib import Path
 
 from oni.config import get_settings
@@ -50,6 +56,12 @@ def generated_queries(vault: Vault, limit: int | None, seed: int = 7) -> list[tu
     return out[:limit] if limit else out
 
 
+def half(pairs: list, which: str) -> list:
+    """Every second question, in the order of their hashes: the same halves every time, and nobody chose them."""
+    ordered = sorted(pairs, key=lambda p: hashlib.sha256(" ".join(p[0].lower().split()).encode()).hexdigest())
+    return ordered[0 if which == "tune" else 1 :: 2]
+
+
 def _matches(expected: str | list[str], hit_path: str) -> bool:
     """``expected`` is one note (path or title) or a list of acceptable notes."""
     if isinstance(expected, list):
@@ -59,10 +71,17 @@ def _matches(expected: str | list[str], hit_path: str) -> bool:
 
 
 def evaluate(vault: Vault, pairs: list[tuple[str, str | list[str] | None]]) -> dict:
-    ranked = [(q, e, vault.search(q)) for q, e in pairs]
+    if pairs:
+        vault.search(pairs[0][0])  # the first search also loads the models
+    ranked, took = [], []
+    for q, e in pairs:
+        started = time.perf_counter()
+        ranked.append((q, e, vault.search(q)))
+        took.append((time.perf_counter() - started) * 1000)
+    took.sort()
     positives = [(q, e, h) for q, e, h in ranked if e]
     negatives = [(q, h) for q, e, h in ranked if not e]
-    at = {1: 0, 3: 0, 5: 0}
+    at = {1: 0, 3: 0, 5: 0, 10: 0}
     wrong_top = headings = 0
     for _, expected, results in positives:
         paths = [h.path for h in results]
@@ -79,6 +98,8 @@ def evaluate(vault: Vault, pairs: list[tuple[str, str | list[str] | None]]) -> d
         "top_hit_has_heading": round(headings / total, 3),
         "no_hit_questions": len(negatives),
         "no_hit_false_positive_rate": round(sum(1 for _, h in negatives if any(getattr(x, "confident", True) for x in h)) / (len(negatives) or 1), 3),
+        "search_ms_p50": round(took[len(took) // 2], 1) if took else None,
+        "search_ms_p95": round(took[int(0.95 * len(took))], 1) if took else None,
     }
 
 
@@ -87,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vault", type=Path, default=None)
     ap.add_argument("--queries", type=Path)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--half", choices=("tune", "judge"), help="only this half of the --queries file")
     ap.add_argument("--only-queries", action="store_true", help="skip the generated queries; ask only the --queries file")
     ap.add_argument("--show-misses", action="store_true", help="print each missed question with the top 3 notes returned")
     args = ap.parse_args(argv)
@@ -102,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"retrieval: {mode}")
     pairs: list[tuple[str, str | None]] = [] if args.only_queries else list(generated_queries(vault, args.limit))
     if args.queries:
-        pairs += [(q, e) for q, e in json.loads(args.queries.read_text())]
+        asked = [(q, e) for q, e in json.loads(args.queries.read_text())]
+        pairs += half(asked, args.half) if args.half else asked
     if not pairs:
         print("no questions to ask (vault has no long notes and no --queries given)")
         return 0
