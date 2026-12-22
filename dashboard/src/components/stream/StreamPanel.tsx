@@ -1,19 +1,25 @@
-// Panel C: the one Stream, Claude Code style. Space tabs on top, the transcript in the middle, the input box below.
+// The conversation: Space tabs on top, the one Stream in the middle, the message box below. It lies on the map (see MapStage).
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, CalendarSearch, Loader2, Mic, MicOff, Paperclip, Search, Send, ShieldAlert, Sparkles, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Mic, MicOff, Paperclip, Search, Square, TriangleAlert, X } from "lucide-react";
 import { uploadFile, type Attachment } from "@/lib/api";
 import { NO_SPACE, streamApi, trustFor, type StreamEvent, type StreamMessage } from "@/lib/stream";
 import { InterruptGate } from "@/components/chat/InterruptGate";
 import { gatePayload } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { mapLink } from "@/components/map/link";
 import type { VoiceControls } from "@/useVoice";
 import { needsQuote, type Filter } from "./model";
+import { untrusted } from "./say";
 import { AUTO, SpaceChip, SpacesContext, spaceLabel } from "./SpaceChip";
 import { SpaceTabs } from "./SpaceTabs";
 import { ReplyBlock, TurnSteps, UserLine } from "./Transcript";
 import { isSpaceEvent, useSpaces, useStream } from "./useStream";
 
-const fmtDay = (ts: number) => new Date(ts * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const fmtDay = (ts: number) => {
+  const d = new Date(ts * 1000), now = new Date(), ago = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+};
 
 export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus?: (space: string | null) => void }) {
   const { spaces, none, soon, refresh } = useSpaces();
@@ -24,21 +30,28 @@ export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus
   const filter: Filter = useMemo(() => ({ space: tab === "all" ? null : tab, q, since }), [tab, q, since]);
   const onEvent = useCallback((e: StreamEvent) => { if (isSpaceEvent(e)) soon(); }, [soon]);
   const { state, dispatch, loading, error, connected, more } = useStream(filter, onEvent);
+  const [careful, setCareful] = useState(false);  // in All, the caution is one line until opened; in its own Space it is said in full
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => { onFocus?.(tab === "all" ? null : tab); }, [tab, onFocus]);
+  useEffect(() => { onFocus?.(tab === "all" ? null : tab); mapLink.setSpace(tab === "all" ? null : tab); }, [tab, onFocus]);
+  useEffect(() => { mapLink.reset(); setCareful(false); }, [filter]);
 
-  const select = (t: string) => { setTab(t); setQ(null); setSince(null); setSearching(false); };
+  const select = useCallback((t: string) => { setTab(t); setQ(null); setSince(null); setSearching(false); }, []);
+  useEffect(() => { mapLink.onPick(select); return () => mapLink.onPick(null); }, [select]);  // a territory on the map was clicked
   const flash = (text: string) => { setNotice(text); setTimeout(() => setNotice((n) => (n === text ? null : n)), 6000); };
 
   // ---- scrolling: stick to the bottom while there, keep position when older messages load above ------------------
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const lastTop = useRef(0);
   const anchor = useRef<{ height: number; top: number } | null>(null);
   const [showJump, setShowJump] = useState(false);
   const onScroll = () => {
     const el = scroller.current!;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    // Only a hand moving up leaves the end; content or a notice changing the height does not.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) atBottom.current = true;
+    else if (el.scrollTop < lastTop.current - 1) atBottom.current = false;
+    lastTop.current = el.scrollTop;
     setShowJump(!atBottom.current);
     if (el.scrollTop < 80 && state.hasMore && !loading && since === null) {
       anchor.current = { height: el.scrollHeight, top: el.scrollTop };
@@ -51,13 +64,21 @@ export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus
     if (anchor.current) { el.scrollTop = el.scrollHeight - anchor.current.height + anchor.current.top; anchor.current = null; }
     else if (atBottom.current && since === null) el.scrollTop = el.scrollHeight;
   });
+  // Steps of finished turns load on their own and make the page taller: stay at the end while we are there.
+  const inner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!inner.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && since === null) el.scrollTop = el.scrollHeight; });
+    ro.observe(inner.current); if (scroller.current) ro.observe(scroller.current);
+    return () => ro.disconnect();
+  }, [since]);
   useEffect(() => { atBottom.current = since === null; if (since !== null && scroller.current) scroller.current.scrollTop = 0; }, [key(filter)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- actions --------------------------------------------------------------------------------------------------
   const refile = async (m: StreamMessage, space: string) => {
     try {
       const r = await streamApi.correct(m.id, space);
-      flash(r.queued ? `moved to ${spaceLabel(space)}` : `re-filed to ${spaceLabel(space)}${r.files.length ? `, moved ${r.files.length} file(s)` : ""}`);
+      flash(r.queued ? `Moved to ${spaceLabel(space)}` : `Moved to ${spaceLabel(space)}${r.files.length ? ` with ${r.files.length} ${r.files.length === 1 ? "file" : "files"}` : ""}`);
     } catch (e) { flash((e as Error).message); }
   };
   const answer = (id: string, approved: boolean) => { void streamApi.answer(id, approved).catch((e) => flash((e as Error).message)); };
@@ -70,114 +91,104 @@ export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus
 
   const tainted = (tab === "all" ? [...spaces, ...(none ? [{ id: NO_SPACE, ...none }] : [])] : [...spaces, ...(none ? [{ id: NO_SPACE, ...none }] : [])].filter((s) => s.id === tab))
     .filter((s) => s.tainted.length > 0);
-  const suggestions = state.suggestions;
   const orphanApprovals = state.approvals.filter((a) => (filter.space === null || a.space === filter.space)
     && (q || a.message_id === null || !state.messages.some((m) => m.id === a.message_id)));
   const systemLines = state.system.filter((s) => filter.space === null || s.space === filter.space);
 
+  const gate = (a: { id: string; tool: string; input: unknown; reason: string; job?: string | null }, done?: () => void) => (
+    <div key={a.id} className="offer-gate">
+      {a.job && <p className="turn-note">From a background job, {a.job.replace(/^Automation: /, "")}</p>}
+      <InterruptGate payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => { answer(a.id, true); done?.(); }} onDecline={() => { answer(a.id, false); done?.(); }} />
+    </div>
+  );
+
   return (
     <SpacesContext.Provider value={spaces}>
-      <div className="flex h-full min-h-0 flex-col" data-testid="stream-panel">
-        <div className="flex items-end">
-          <div className="min-w-0 flex-1">
-            <SpaceTabs onRefresh={refresh} spaces={spaces} none={none} active={tab} onSelect={select}
-                       onCreate={async (name, description) => { const s = await streamApi.createSpace(name, description); await refresh(); select(s.id); }}
-                       onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); if (tab === id) select("all"); }} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1 border-b border-graphite/30 pl-2 pr-8 pb-1">
-            <span title={connected ? "live" : "reconnecting"} className={cn("inline-block size-1.5 rounded-full", connected ? "bg-emerald-400" : "bg-amber-400 animate-pulse")} />
-            <button type="button" onClick={() => setSearching((s) => !s)} aria-label="Search the Stream" title="Search and jump to a date" className={cn("rounded p-1 text-muted-foreground hover:text-foreground", searching && "text-accent-signal")}>
-              <Search className="size-3.5" />
-            </button>
-          </div>
+      <div className="conversation" data-testid="stream-panel">
+        <div className="conversation-head">
+          <SpaceTabs onRefresh={refresh} spaces={spaces} none={none} active={tab} onSelect={select}
+                     onCreate={async (name, description) => { const s = await streamApi.createSpace(name, description); await refresh(); select(s.id); }}
+                     onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); if (tab === id) select("all"); }} />
+          <button type="button" className="icon-button" onClick={() => setSearching((s) => !s)} aria-label="Search the conversation" aria-expanded={searching} title="Search, or go to a date"><Search aria-hidden /></button>
         </div>
-
         {searching && <SearchBar q={q} since={since} onSearch={(v) => { setSince(null); setQ(v || null); }} onDate={(d) => { setQ(null); setSince(d); }} onClear={() => { setQ(null); setSince(null); setSearching(false); }} />}
+        {tab === "all" && !careful && tainted.length > 0 && (
+          <p className="caution" data-testid="taint-line"><TriangleAlert aria-hidden /><span>{tainted.length > 1 ? `Being careful in ${tainted.length} Spaces.` : tainted[0].id === NO_SPACE ? "Being careful where there is no Space." : `Being careful in ${tainted[0].id}.`} <button type="button" onClick={() => setCareful(true)}>See why</button></span></p>
+        )}
+        {(tab !== "all" || careful) && tainted.map((s) => <TaintNotice key={s.id} space={s.id} reasons={s.tainted} onDone={(t) => { flash(t); void refresh(); }} />)}
 
-        {tainted.map((s) => <TaintBar key={s.id} space={s.id} reasons={s.tainted} onDone={(t) => { flash(t); void refresh(); }} />)}
+        <div ref={scroller} onScroll={onScroll} className="transcript" data-testid="transcript" tabIndex={-1}>
+          <div ref={inner} className="transcript-inner">
+            {loading && state.messages.length > 0 && since === null && scroller.current && scroller.current.scrollTop < 80 && <p className="turn-note">Fetching earlier messages</p>}
+            {!state.hasMore && state.messages.length > 0 && since === null && !q && <p className="turn-note">This is where {tab === "all" ? "the conversation" : spaceLabel(tab)} begins.</p>}
+            {q && <p className="turn-note">{state.messages.length} {state.messages.length === 1 ? "message matches" : "messages match"} “{q}”</p>}
+            {!loading && state.messages.length === 0 && !error && <Empty tab={tab} searching={!!q || since !== null} />}
+            {error && connected && <p className="turn-note is-error" role="alert"><strong>The conversation didn't load.</strong> {error}</p>}
 
-        <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4" data-testid="transcript">
-          {loading && state.messages.length > 0 && since === null && <div className="flex justify-center py-2"><Loader2 className="size-3.5 animate-spin text-muted-foreground" /></div>}
-          {!state.hasMore && state.messages.length > 0 && since === null && !q && <div className="py-3 text-center font-mono text-[0.66rem] text-muted-foreground">beginning of {tab === "all" ? "the Stream" : spaceLabel(tab)}</div>}
-          {since !== null && <div className="sticky top-0 z-10 -mx-4 bg-card/80 px-4 py-1 font-mono text-[0.68rem] text-accent-signal backdrop-blur">from {fmtDay(since)}</div>}
-          {q && <div className="py-2 font-mono text-[0.68rem] text-muted-foreground">{state.messages.length} message(s) matching “{q}”</div>}
-          {!loading && state.messages.length === 0 && !error && <Empty tab={tab} searching={!!q || since !== null} />}
-          {error && <div className="my-2 rounded-md border border-rust/40 bg-rust/10 px-3 py-2 text-xs text-rust">{error}</div>}
+            {state.messages.map((m, i) => {
+              const day = fmtDay(m.created_at);
+              const prevDay = i > 0 ? fmtDay(state.messages[i - 1].created_at) : null;
+              return (
+                <Fragment key={m.id}>
+                  {day !== prevDay && <h2 className="day">{day}</h2>}
+                  {m.role === "user" ? (
+                    <>
+                      <UserLine message={m} showChip locked={state.live[m.id]?.status === "running"} onChip={(s) => void refile(m, s)} />
+                      {!q && (
+                        <TurnSteps message={m} live={state.live[m.id]} reply={userIndex.get(m.id)}
+                                   approvals={state.approvals.filter((a) => a.message_id === m.id)} onAnswer={answer}
+                                   onStop={() => void streamApi.stop(m.space).catch((e) => flash((e as Error).message))} />
+                      )}
+                      {state.live[m.id]?.status === "queued" && (
+                        <p className="turn-status"><button type="button" onClick={() => void streamApi.cancel(m.id).catch((e) => flash((e as Error).message))}>Cancel this message</button></p>
+                      )}
+                    </>
+                  ) : (
+                    <ReplyBlock message={m} quote={needsQuote(state.messages, i)} />
+                  )}
+                </Fragment>
+              );
+            })}
 
-          {state.messages.map((m, i) => {
-            const day = fmtDay(m.created_at);
-            const prevDay = i > 0 ? fmtDay(state.messages[i - 1].created_at) : null;
-            return (
-              <Fragment key={m.id}>
-                {day !== prevDay && <div className="mt-4 flex items-center gap-2 font-mono text-[0.62rem] uppercase tracking-wider text-muted-foreground"><span className="h-px flex-1 bg-graphite/30" />{day}<span className="h-px flex-1 bg-graphite/30" /></div>}
-                {m.role === "user" ? (
-                  <>
-                    <UserLine message={m} showChip locked={state.live[m.id]?.status === "running"} onChip={(s) => void refile(m, s)} />
-                    {!q && (
-                      <TurnSteps message={m} live={state.live[m.id]} reply={userIndex.get(m.id)}
-                                 approvals={state.approvals.filter((a) => a.message_id === m.id)} onAnswer={answer}
-                                 onStop={() => void streamApi.stop(m.space).catch((e) => flash((e as Error).message))} />
-                    )}
-                    {state.live[m.id]?.status === "queued" && (
-                      <button type="button" onClick={() => void streamApi.cancel(m.id).catch((e) => flash((e as Error).message))} className="ml-3 font-mono text-[0.68rem] text-muted-foreground hover:text-rust">cancel</button>
-                    )}
-                  </>
-                ) : (
-                  <ReplyBlock message={m} quote={needsQuote(state.messages, i)} />
-                )}
-              </Fragment>
-            );
-          })}
+            {systemLines.map((s) => <p key={s.id} className="turn-note">{tab === "all" && s.space ? `${spaceLabel(s.space)}: ` : ""}{s.text}</p>)}
 
-          {systemLines.map((s) => <div key={s.id} className="mt-2 font-mono text-[0.66rem] text-muted-foreground">· {tab === "all" && s.space ? `${spaceLabel(s.space)}: ` : ""}{s.text}</div>)}
-
-          {orphanApprovals.map((a) => (
-            <div key={a.id} className="my-2 max-w-xl">{a.job && <div className="mb-1 font-mono text-[0.68rem] text-muted-foreground">background job: {a.job}</div>}<InterruptGate payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => answer(a.id, true)} onDecline={() => answer(a.id, false)} /></div>
-          ))}
-          {tab === "all" && state.jobs.filter((j) => !state.approvals.some((a) => a.id === j.id)).map((j) => (
-            <div key={j.id} className="my-2 max-w-xl">
-              <div className="mb-1 font-mono text-[0.68rem] text-muted-foreground">background job: {j.job}</div>
-              <InterruptGate payload={gatePayload({ tool: j.tool, input: j.input, reason: j.reason })}
-                             onApprove={() => { answer(j.id, true); dispatch({ type: "dismissJob", id: j.id }); }}
-                             onDecline={() => { answer(j.id, false); dispatch({ type: "dismissJob", id: j.id }); }} />
-            </div>
-          ))}
-          {state.reopens.map((r) => (
-            <OfferCard key={`reopen-${r.messageId}`} testId="reopen-card" yes="Reopen"
-                       body={<><b>{r.space}</b> is archived. Reopen it and move this message there?</>}
-                       onYes={async () => {
-                         await streamApi.setStatus(r.space, "active");
-                         await streamApi.correct(r.messageId, r.space).catch(() => undefined);
-                         dispatch({ type: "dismissReopen", messageId: r.messageId }); await refresh(); flash(`reopened ${r.space}`);
-                       }}
-                       onNo={() => dispatch({ type: "dismissReopen", messageId: r.messageId })} />
-          ))}
-          {tab === "all" && since === null && !q && (
-            <ArchiveOffers spaces={spaces} onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); }} />
-          )}
-          {suggestions.map((s) => (
-            <SuggestCard key={s.messageId} name={s.name} description={s.description}
-                         onCreate={async () => {
-                           const made = await streamApi.createSpace(s.name, s.description);
-                           await streamApi.correct(s.messageId, made.id).catch(() => undefined);
-                           dispatch({ type: "dismissSuggestion", messageId: s.messageId }); await refresh(); flash(`created ${made.id}`);
-                         }}
-                         onNo={async () => { await streamApi.declineSpace(s.name).catch(() => undefined); dispatch({ type: "dismissSuggestion", messageId: s.messageId }); }} />
-          ))}
-          {since !== null && state.hasMore && (
-            <button type="button" className="my-3 w-full rounded border border-graphite/30 py-1 font-mono text-[0.7rem] text-muted-foreground hover:text-foreground"
-                    disabled={loading} onClick={() => void more()}>load later</button>
-          )}
+            {orphanApprovals.map((a) => gate(a))}
+            {tab === "all" && state.jobs.filter((j) => !state.approvals.some((a) => a.id === j.id)).map((j) => gate(j, () => dispatch({ type: "dismissJob", id: j.id })))}
+            {state.reopens.map((r) => (
+              <Offer key={`reopen-${r.messageId}`} testId="reopen-card" yes="Reopen it" no="Leave it"
+                     onYes={async () => {
+                       await streamApi.setStatus(r.space, "active");
+                       await streamApi.correct(r.messageId, r.space).catch(() => undefined);
+                       dispatch({ type: "dismissReopen", messageId: r.messageId }); await refresh(); flash(`Reopened ${r.space}`);
+                     }}
+                     onNo={() => dispatch({ type: "dismissReopen", messageId: r.messageId })}><b>{r.space}</b> is archived. Reopen it and move this message there?</Offer>
+            ))}
+            {tab === "all" && since === null && !q && !spaces.some((s) => s.running) && !none?.running && (
+              <ArchiveOffers spaces={spaces} onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); }} />
+            )}
+            {state.suggestions.map((s) => (
+              <Offer key={s.messageId} testId="suggest-card" yes="Create it" no="No"
+                     onYes={async () => {
+                       const made = await streamApi.createSpace(s.name, s.description);
+                       await streamApi.correct(s.messageId, made.id).catch(() => undefined);
+                       dispatch({ type: "dismissSuggestion", messageId: s.messageId }); await refresh(); flash(`Created ${made.id}`);
+                     }}
+                     onNo={async () => { await streamApi.declineSpace(s.name).catch(() => undefined); dispatch({ type: "dismissSuggestion", messageId: s.messageId }); }}>
+                This looks like something new. Make a Space called <b>{s.name}</b>{s.description ? ` (${s.description})` : ""}?</Offer>
+            ))}
+            {since !== null && state.hasMore && <p className="turn-status"><button type="button" disabled={loading} onClick={() => void more()}>Show later messages</button></p>}
+          </div>
         </div>
 
-        {showJump && since === null && (
-          <button type="button" onClick={() => { const el = scroller.current!; el.scrollTop = el.scrollHeight; }} aria-label="Jump to the latest"
-                  className="absolute bottom-24 right-6 z-20 rounded-full border border-graphite/40 bg-card/90 p-1.5 shadow"><ArrowDown className="size-3.5" /></button>
-        )}
-        {notice && <div className="mx-4 mb-1 truncate font-mono text-[0.68rem] text-accent-signal" role="status">{notice}</div>}
-        <Composer tab={tab} isRunning={(id) => (id === NO_SPACE ? !!none?.running : !!spaces.find((s) => s.id === id)?.running)}
-                  voice={voice} onSent={(r) => { if (tab === "all") flash(`→ ${spaceLabel(r.space)} (${r.route}${r.position > 0 ? `, queued #${r.position}` : ""})`); if (since !== null || q) { setSince(null); setQ(null); } atBottom.current = true; }}
-                  onError={flash} />
+        <div className="conversation-foot">
+          {showJump && since === null && (
+            <button type="button" className="jump" onClick={() => { const el = scroller.current!; el.scrollTop = el.scrollHeight; }}><ArrowDown aria-hidden />Latest</button>
+          )}
+          {notice && <p className="flash" role="status">{notice}</p>}
+          <Composer tab={tab} isRunning={(id) => (id === NO_SPACE ? !!none?.running : !!spaces.find((s) => s.id === id)?.running)}
+                    voice={voice} onSent={(r) => { if (r.position > 0) flash(`Number ${r.position} in line in ${spaceLabel(r.space)}`); if (since !== null || q) { setSince(null); setQ(null); } atBottom.current = true; }}
+                    onError={flash} />
+        </div>
       </div>
     </SpacesContext.Provider>
   );
@@ -186,9 +197,12 @@ export function StreamPanel({ voice, onFocus }: { voice?: VoiceControls; onFocus
 const key = (f: Filter) => `${f.space}|${f.q}|${f.since}`;
 
 function Empty({ tab, searching }: { tab: string; searching: boolean }) {
+  if (searching) return <p className="turn-note">Nothing found.</p>;
+  if (tab !== "all") return <p className="turn-note">Nothing in {spaceLabel(tab)} yet.</p>;
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-1 py-10 text-center text-sm text-muted-foreground">
-      {searching ? "Nothing found." : tab === "all" ? <>Talk to Oni. It files each message into a Space on its own.<span className="text-xs">The chip by the input shows where it went; click it to move it.</span></> : `Nothing in ${spaceLabel(tab)} yet.`}
+    <div className="empty">
+      <h2>Ask for anything on this Mac.</h2>
+      <p>Your notes, calendar, messages, files and apps. Oni files each message in the right Space by itself; the Space above a message shows where it went, and you can move it.</p>
     </div>
   );
 }
@@ -199,40 +213,37 @@ function SearchBar({ q, since, onSearch, onDate, onClear }: {
   const [text, setText] = useState(q ?? "");
   const date = since !== null ? new Date(since * 1000 - new Date(since * 1000).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "";
   return (
-    <form className="flex items-center gap-2 border-b border-graphite/30 px-3 py-1.5" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
-      <Search className="size-3.5 text-muted-foreground" />
-      <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Search this view…" aria-label="Search text"
-             className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
-      <label className="flex items-center gap-1 text-muted-foreground" title="Jump to a date">
-        <CalendarSearch className="size-3.5" />
-        <input type="date" value={date} aria-label="Jump to date" onChange={(e) => { if (e.target.value) { const [y, m, d] = e.target.value.split("-").map(Number); onDate(new Date(y, m - 1, d).getTime() / 1000); } }}
-               className="bg-transparent font-mono text-[0.68rem] outline-none [color-scheme:dark]" />
-      </label>
-      <button type="button" onClick={onClear} aria-label="Close search" className="rounded p-0.5 text-muted-foreground hover:text-foreground"><X className="size-3.5" /></button>
+    <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
+      <input autoFocus type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search this conversation" aria-label="Search text" />
+      <label>Go to<input type="date" value={date} aria-label="Go to date" onChange={(e) => { if (e.target.value) { const [y, m, d] = e.target.value.split("-").map(Number); onDate(new Date(y, m - 1, d).getTime() / 1000); } }} /></label>
+      <button type="button" className="icon-button" onClick={onClear} aria-label="Close search"><X aria-hidden /></button>
     </form>
   );
 }
 
-function TaintBar({ space, reasons, onDone }: { space: string; reasons: string[]; onDone: (text: string) => void }) {
+function TaintNotice({ space, reasons, onDone }: { space: string; reasons: string[]; onDone: (text: string) => void }) {
   const [busy, setBusy] = useState(false);
   const trusts = reasons.map(trustFor).filter((t): t is NonNullable<ReturnType<typeof trustFor>> => t !== null);
   const unique = [...new Map(trusts.map((t) => [`${t.kind}:${t.value}`, t])).values()];
   const untaint = async () => {
     setBusy(true);
-    try { const r = await streamApi.untaint(space); onDone(`${spaceLabel(space)} untainted${r.released ? `, released ${r.released}` : ""}`); }
+    try { const r = await streamApi.untaint(space); onDone(`${spaceLabel(space)} is back to normal${r.released ? `, and ${r.released} waiting ${r.released === 1 ? "action went" : "actions went"} ahead` : ""}`); }
     catch (e) { onDone((e as Error).message); } finally { setBusy(false); }
   };
+  const read = [...new Set(reasons.map(untrusted))].join(" and ");
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/30 bg-amber-400/5 px-3 py-1 font-mono text-[0.68rem] text-amber-300" data-testid="taint-bar">
-      <ShieldAlert className="size-3.5" />
-      <span className="min-w-0 flex-1 truncate" title={reasons.join("\n")}>{spaceLabel(space)} is tainted: {reasons[reasons.length - 1]}</span>
-      <button type="button" disabled={busy} onClick={() => void untaint()} className="rounded border border-amber-400/50 px-1.5 hover:bg-amber-400/10">Untaint</button>
-      {unique.map((t) => (
-        <button key={`${t.kind}:${t.value}`} type="button" disabled={busy} className="rounded border border-amber-400/50 px-1.5 hover:bg-amber-400/10"
-                onClick={async () => { setBusy(true); try { await streamApi.trust(t.kind, t.value); } catch (e) { onDone((e as Error).message); setBusy(false); return; } setBusy(false); await untaint(); }}>
-          Always trust {t.value}
-        </button>
-      ))}
+    <div className="caution" data-testid="taint-bar">
+      <TriangleAlert aria-hidden />
+      <p title={reasons.join("\n")}><strong>{space === NO_SPACE ? "Careful in messages with no Space." : `Careful in ${space}.`}</strong> Oni read {read}, so it asks before it changes or deletes anything.</p>
+      <div>
+        <button type="button" disabled={busy} title="Untaint: let Oni work normally in this Space again" onClick={() => void untaint()}>It's fine this time</button>
+        {unique.map((t) => (
+          <button key={`${t.kind}:${t.value}`} type="button" disabled={busy}
+                  onClick={async () => { setBusy(true); try { await streamApi.trust(t.kind, t.value); } catch (e) { onDone((e as Error).message); setBusy(false); return; } setBusy(false); await untaint(); }}>
+            Always trust {t.value}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -260,38 +271,22 @@ function ArchiveOffers({ spaces, onArchive }: { spaces: { id: string; status: st
   return (
     <>
       {staleSpaces(spaces, kept).map((s) => (
-        <OfferCard key={s.id} testId="archive-card" yes="Archive" no="Keep"
-                   body={<><b>{s.id}</b> hasn't been used in {s.days} days. Archive it? Its notes and files stay, and it stays searchable.</>}
-                   onYes={() => onArchive(s.id)} onNo={() => keep(s.id)} />
+        <Offer key={s.id} testId="archive-card" yes="Archive it" no="Keep it" onYes={() => onArchive(s.id)} onNo={() => keep(s.id)}>You haven't used <b>{s.id}</b> in {s.days} days. Archive it? Its notes and files stay.</Offer>
       ))}
     </>
   );
 }
 
-function OfferCard({ body, yes, no = "No", testId, onYes, onNo }: {
-  body: React.ReactNode; yes: string; no?: string; testId: string; onYes: () => Promise<void>; onNo: () => void;
-}) {
+/** Something Oni suggests: one quiet sentence and two words to answer it with. */
+function Offer({ children, yes, no, testId, onYes, onNo }: { children: React.ReactNode; yes: string; no: string; testId: string; onYes: () => Promise<void>; onNo: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="my-2 flex max-w-xl items-start gap-2 rounded-lg border border-graphite/40 bg-card/50 px-3 py-2 text-xs" data-testid={testId}>
-      <div className="min-w-0 flex-1">{body}</div>
-      <button type="button" disabled={busy} onClick={() => { setBusy(true); void onYes().finally(() => setBusy(false)); }} className="rounded bg-accent-signal px-2 py-0.5 text-white">{yes}</button>
-      <button type="button" disabled={busy} onClick={onNo} className="rounded px-2 py-0.5 text-muted-foreground hover:text-foreground">{no}</button>
-    </div>
-  );
-}
-
-function SuggestCard({ name, description, onCreate, onNo }: { name: string; description: string; onCreate: () => Promise<void>; onNo: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="my-2 flex max-w-xl items-start gap-2 rounded-lg border border-accent-signal/40 bg-accent-signal/5 px-3 py-2 text-xs" data-testid="suggest-card">
-      <Sparkles className="mt-0.5 size-3.5 text-accent-signal" />
-      <div className="min-w-0 flex-1">
-        <div>Make a Space <b>{name}</b>?</div>
-        {description && <div className="text-muted-foreground">{description}</div>}
-      </div>
-      <button type="button" disabled={busy} onClick={() => { setBusy(true); void onCreate().finally(() => setBusy(false)); }} className="rounded bg-accent-signal px-2 py-0.5 text-white">Create</button>
-      <button type="button" disabled={busy} onClick={onNo} className="rounded px-2 py-0.5 text-muted-foreground hover:text-foreground">No</button>
+    <div className="offer" data-testid={testId}>
+      <p>{children}</p>
+      <span>
+        <button type="button" disabled={busy} onClick={() => { setBusy(true); void onYes().finally(() => setBusy(false)); }}>{yes}</button>
+        <button type="button" disabled={busy} onClick={onNo}>{no}</button>
+      </span>
     </div>
   );
 }
@@ -320,7 +315,11 @@ function Composer({ tab, isRunning, voice, onSent, onError }: {
       setText(""); setFiles([]);
       if (tab === "all") setChip(AUTO);
       onSent(r);
-    } catch (e) { onError((e as Error).message); } finally { setSending(false); input.current?.focus(); }
+    } catch (e) { onError((e as Error).message); } finally { 
+      setSending(false);
+      // On a phone the keyboard goes away and the map comes back, to show where Oni is going.
+      if (window.innerWidth < 820) input.current?.blur(); else input.current?.focus();
+    }
   };
   const attach = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -331,45 +330,32 @@ function Composer({ tab, isRunning, voice, onSent, onError }: {
   const stopSpace = target ?? (tab === "all" ? null : tab);
   const live = voice?.phase === "live";
 
+  const running = !!stopSpace && isRunning(stopSpace);
+
   return (
-    <div className="border-t border-graphite/30 px-3 pb-3 pt-2" data-testid="composer"
-         onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
+    <div className="composer" data-testid="composer" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void attach(e.dataTransfer.files); }}>
       {files.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap gap-1">
-          {files.map((f) => (
-            <span key={f.path} className="inline-flex items-center gap-1 rounded bg-graphite/20 px-1.5 py-0.5 font-mono text-[0.66rem]">
-              {f.filename}<button type="button" aria-label={`Remove ${f.filename}`} onClick={() => setFiles((x) => x.filter((y) => y.path !== f.path))}><X className="size-2.5" /></button>
-            </span>
-          ))}
-        </div>
+        <ul className="composer-files" aria-label="Attached files">
+          {files.map((f) => <li key={f.path}>{f.filename}<button type="button" aria-label={`Remove ${f.filename}`} onClick={() => setFiles((x) => x.filter((y) => y.path !== f.path))}><X aria-hidden /></button></li>)}
+        </ul>
       )}
-      <div className="flex items-end gap-2 rounded-lg border border-graphite/40 bg-background/40 px-2 py-1.5 focus-within:border-accent-signal/60">
-        <span className="select-none pb-1 font-mono text-sm text-accent-signal" aria-hidden>&gt;</span>
-        <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message Oni"
-                  placeholder={live ? "Talking… (type too, if you like)" : tab === "all" ? "Message Oni" : `Message Oni in ${spaceLabel(tab)}`}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
-                  className="max-h-[180px] min-w-0 flex-1 resize-none bg-transparent py-0.5 text-[0.86rem] outline-none placeholder:text-muted-foreground" />
-        <div className="flex shrink-0 items-center gap-1 pb-0.5">
-          <SpaceChip value={target} auto={chip === AUTO} allowAuto onChange={setChip} title="Where this message goes (auto lets Oni decide)" />
+      <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message Oni"
+                placeholder={live ? "Talking. You can type too" : tab === "all" ? "Message Oni" : `Message Oni in ${spaceLabel(tab)}`}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+      <div className="composer-row">
+        <SpaceChip value={target} auto={chip === AUTO} allowAuto onChange={setChip} title="Where this message is filed" />
+        <span className="composer-actions">
           <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
-          <button type="button" onClick={() => picker.current?.click()} aria-label="Attach files" title="Attach files" className="rounded p-1 text-muted-foreground hover:text-foreground">
-            {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Paperclip className="size-3.5" />}
-          </button>
+          <button type="button" className="icon-button" onClick={() => picker.current?.click()} aria-label="Attach files" title="Attach files">{uploading ? <Loader2 className="animate-spin" aria-hidden /> : <Paperclip aria-hidden />}</button>
           {voice && (
-            <button type="button" onClick={() => (live ? voice.stop() : voice.start())} aria-pressed={live} aria-label={live ? "End Talk" : "Talk"}
-                    title={live ? "End the voice call" : "Talk to Oni (realtime voice)"} disabled={voice.phase === "connecting"}
-                    className={cn("rounded p-1", live ? "text-accent-signal" : "text-muted-foreground hover:text-foreground", live && voice.speaking && "animate-pulse")}>
-              {voice.phase === "connecting" ? <Loader2 className="size-3.5 animate-spin" /> : live ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
+            <button type="button" className="icon-button" data-live={live || undefined} onClick={() => (live ? voice.stop() : voice.start())} aria-pressed={live} aria-label={live ? "End Talk" : "Talk"}
+                    title={live ? "End the call" : "Talk to Oni"} disabled={voice.phase === "connecting"}>
+              {voice.phase === "connecting" ? <Loader2 className="animate-spin" aria-hidden /> : live ? <MicOff aria-hidden /> : <Mic aria-hidden />}
             </button>
           )}
-          {stopSpace && isRunning(stopSpace) && (
-            <button type="button" onClick={() => void streamApi.stop(stopSpace).catch((e) => onError((e as Error).message))} aria-label="Stop" title={`Stop the running turn in ${spaceLabel(stopSpace)}`}
-                    className="rounded p-1 text-rust hover:bg-rust/10"><Square className="size-3.5" /></button>
-          )}
-          <button type="button" onClick={() => void send()} disabled={!text.trim() || sending || uploading} aria-label="Send" className="rounded bg-accent-signal p-1 text-white disabled:opacity-40">
-            {sending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-          </button>
-        </div>
+          {running && <button type="button" className="icon-button" onClick={() => void streamApi.stop(stopSpace!).catch((e) => onError((e as Error).message))} aria-label="Stop" title={`Stop what Oni is doing in ${spaceLabel(stopSpace)}`}><Square aria-hidden /></button>}
+          <button type="button" className="send" onClick={() => void send()} disabled={!text.trim() || sending || uploading} aria-label="Send" title="Send">{sending ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp aria-hidden />}</button>
+        </span>
       </div>
     </div>
   );
