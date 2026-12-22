@@ -31,6 +31,12 @@ describe("an answer arriving word by word", () => {
     expect(run(begun, event("turn.delta", { text: "inner", agent: "researcher" })).live[1].steps).toEqual([]);
   });
 
+  it("says what Oni has started on until there is something to show", () => {
+    const s = run(begun, event("turn.doing", { what: "tool", tool: "Read" }));
+    expect(s.live[1].doing).toBe("tool");
+    expect(run(s, event("turn.tool_use", { id: "a", name: "Read" })).live[1].doing).toBeNull();
+  });
+
   it("stops writing when the turn is stopped, and says who stopped it", () => {
     const s = run(begun, event("turn.delta", { text: "High wa" }), event("turn.error", { kind: "cancelled" }));
     expect(s.live[1].steps.some((x) => x.kind === "text" && x.writing)).toBe(false);
