@@ -107,7 +107,7 @@ def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None =
     if scenario != "empty":
         five, seven = {"busy": (0.78, 0.61), "error": (0.02, 0.44), "limit": (1.0, 0.71)}.get(scenario, (0.34, 0.52))
         status = {"busy": "allowed_warning", "limit": "rejected"}.get(scenario, "allowed")
-        usage.update(claude_usage(five, seven, status, max(now, time.time()) if scenario == "limit" else now))
+        usage.update(claude_usage(five, seven, status, max(now, time.time())))  # a window that has reset shows nothing
     engine: Any = DemoEngine(threads, approvals, usage, settings, speed, signed_out=scenario == "error")
     if scenario != "error":  # Oni's own failover, between two scripted engines
         engine = FailoverEngine(engine, DemoEngine(threads, approvals, usage, settings, speed, name="codex"), usage)
