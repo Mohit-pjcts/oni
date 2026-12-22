@@ -21,9 +21,7 @@ One person built it for one Mac, and it is still changing. [Status](#status) say
 - **Email asks for a click.** Chat messages, Stage, apps and commands run without one. Reading untrusted text
   suspends standing email permissions. Programs opened through apps can escape the shell sandbox.
   [How the checks work](docs/adr/0013-email-approvals.md)
-- **Instagram mentions** can get short replies in direct and group chats. Set `ONI_INSTAGRAM_ACCOUNT` in
-  `.env` and keep Direct open in Brave with a compatible Stage. Automations shows the switch and recent outcomes.
-  The first scan skips history. Anybody in those chats can trigger a reply. The writer sees only that chat.
+- Stage can list chats, read a conversation and send a message on request. It does not monitor your inbox.
 
 - **There are no chats to pick from.** Oni files each message under a *Space* (a course, a project, a trip) and learns from your
   corrections. Each Space keeps a short context and a log of where the work stands.

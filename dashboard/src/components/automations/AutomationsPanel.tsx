@@ -11,12 +11,11 @@ import { Empty, Refresh, Shown, plainError } from "@/components/ui/State";
 import { fetchAutomationRuns, oni, type AutomationRun } from "@/lib/api";
 import { usePanelData } from "@/lib/panel";
 import { dayTime } from "@/lib/relativeTime";
-import { InstagramMentions } from "./InstagramMentions";
 import { NewAutomation } from "./NewAutomation";
 import { ScheduledTasks } from "./ScheduledTasks";
 
 const OUTCOME: Record<AutomationRun["outcome"], { text: string; tone?: string }> = { fired: { text: "Done" }, running: { text: "Running", tone: "live" }, interrupted: { text: "Cut off", tone: "bad" }, error: { text: "Failed", tone: "bad" } };
-const sends = (a: Automation) => a.pre_approved.map((p) => `${p.tool === "send_email" ? "Emails" : "Messages"} ${p.recipients.join(", ")} without asking`);
+const sends = (a: Automation) => a.pre_approved.filter((p) => p.tool === "send_email").map((p) => `Emails ${p.recipients.join(", ")} without asking`);
 
 export default function AutomationsPanel() {
   const panel = usePanelData<{ all: Automation[]; runs: AutomationRun[] }>(async () => { const all = await oni.automations(); return { all, runs: await fetchAutomationRuns(all) }; }, { every: 15_000 });
@@ -40,8 +39,8 @@ export default function AutomationsPanel() {
     <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} automations on.` : undefined)}
           actions={<><Button kind="solid" onClick={() => setCreating(true)}><Plus aria-hidden />New automation</Button><Refresh panel={panel} /></>}>
       {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
-      <ScheduledTasks />
-      <InstagramMentions />
+      <div className="automation-overview">
+        <ScheduledTasks />
       <section className="page-section" aria-labelledby="automations-title">
       <h2 id="automations-title">Daily and on demand</h2>
       <Shown panel={panel} what="The automations" rows={3} height="10rem">{({ all, runs }) => all.length === 0 ? (
@@ -60,12 +59,13 @@ export default function AutomationsPanel() {
                   <tr key={r.id}><th scope="row"><time dateTime={r.fired_at}>{dayTime(r.fired_at)}</time></th><td><span className="badge" data-tone={OUTCOME[r.outcome].tone}>{OUTCOME[r.outcome].text}</span></td><td>{r.detail}</td></tr>
                 ))}</tbody></table>
               )}
-              <div className="actions"><Button busy={busy} onClick={() => (a.pre_approved.length ? setAsking(a) : run(a))}>{!busy && <Play aria-hidden />}{busy ? "Running" : "Run now"}</Button><IconButton label={`Delete ${a.name}`} onClick={() => setDeleting(a)}><Trash2 aria-hidden /></IconButton></div>
+              <div className="actions"><Button busy={busy} onClick={() => (sends(a).length ? setAsking(a) : run(a))}>{!busy && <Play aria-hidden />}{busy ? "Running" : "Run now"}</Button><IconButton label={`Delete ${a.name}`} onClick={() => setDeleting(a)}><Trash2 aria-hidden /></IconButton></div>
             </li>
           );
         })}</ul>
       )}</Shown>
       </section>
+      </div>
       {creating && <NewAutomation onClose={() => setCreating(false)} onCreate={async (body) => { await oni.addAutomation(body); void panel.reload(); }} />}
       {asking && <Confirm title={`Run ${asking.name} now?`} yes="Run it" onClose={() => setAsking(null)} onYes={() => { run(asking); }}>{sends(asking).join(". ")}.</Confirm>}
       {deleting && <Confirm title="Delete this automation?" yes="Delete automation" onClose={() => setDeleting(null)} onYes={async () => { await oni.deleteAutomation(deleting.id); panel.set((d) => ({ ...d, all: d.all.filter((x) => x.id !== deleting.id) })); }}>“{deleting.name}” stops running, and its record of past runs goes with it.</Confirm>}

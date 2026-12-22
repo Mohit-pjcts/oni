@@ -45,7 +45,6 @@ from oni.job_routes import build_job_router
 from oni.local_only import OTHER_ORIGINS, require_mohits_click
 from oni.media import MediaLibrary
 from oni.media_routes import build_media_router
-from oni.mentions import Mentions
 from oni.notify import Notifier
 from oni.outage import OutageMonitor
 from oni.phone import PhoneStore
@@ -140,7 +139,6 @@ def create_app(
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
     sweep = WritebackSweep(threads, turns, usage, trace)
-    mentions = Mentions(settings.db_path("mentions.sqlite"), os.environ.get("ONI_INSTAGRAM_ACCOUNT", ""), usage)
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
     brief = BriefService(threads, turns, usage, notifier)
@@ -190,7 +188,6 @@ def create_app(
                     ("working log", stream.log_idle_sessions, 600.0),
                     ("memory pass", sweep.run_pending, 60.0),
                     ("automations", automation_runner.run_due, 60.0),
-                    ("mentions", mentions.tick, 30.0),
                     ("scheduled tasks", task_runner.run_due, 30.0),
                     ("brief", brief.run_if_due, 60.0),
                     ("alerts", alerts.check, 300.0),
@@ -256,12 +253,11 @@ def create_app(
     app.state.outage, app.state.task_runner = outage, task_runner
     app.state.trusted_watch = trusted_watch
     app.state.stream, app.state.spaces, app.state.router = stream, spaces, space_router
-    app.state.mentions = mentions
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
     app.include_router(build_status_router(engine, usage, outage, turns, threads, vault_graph, agent_graph))
-    app.include_router(build_job_router(automations, automation_runner, brief, alerts, mentions))
+    app.include_router(build_job_router(automations, automation_runner, brief, alerts))
     app.include_router(build_channel_router(stream, threads, approvals, spaces, phone))
     app.include_router(build_thread_router(settings, threads, turns, approvals, trace))
     app.include_router(build_media_router(media))

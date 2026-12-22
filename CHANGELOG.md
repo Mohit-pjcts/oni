@@ -9,7 +9,7 @@ The first version of the rewrite. [Version 1](https://github.com/Mohit-pjcts/ass
 ### 2026-12-23
 
 - Chat and desktop work can proceed after outside reads. Email, guest notifications and final payment still ask.
-- Added model-free Stage chat tools and automatic Instagram mention replies with a switch and recent outcomes.
+- Added model-free Stage chat tools.
 - Added support for an organized vault layout. Existing vaults stay in place.
 
 ### What it has

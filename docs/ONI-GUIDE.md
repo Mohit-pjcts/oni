@@ -343,17 +343,11 @@ the shell is unavailable. Oni must never press its own approval buttons. Network
 launched through another app may run outside the sandbox, with your privileges. These checks guard against
 mistakes and simple tricks. An indirect email send can evade them. See [ADR 0013](adr/0013-email-approvals.md).
 
-### Instagram mentions
+### Chat on request
 
-Set `ONI_INSTAGRAM_ACCOUNT` to the expected account without @. Leave Direct open in Brave. Stage starts on
-demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup. Use
-`list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
-
-Automations has an on-by-default switch and recent replies. A first scan records the visible inbox. About
-every 30 seconds, code opens changed chats and checks for new mentions from others. The tool-less Haiku writer
-gets only up to 12 messages from that chat. No post comments. Limits are five attempts per chat and 30 overall
-per Hong Kong day. A claim is recorded before generating. Unknown sends are never retried. Hidden conversations,
-identical previews and bursts beyond visible history can be missed. Keep the inbox open and the Mac unlocked.
+Stage starts on demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup.
+Use `list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
+For Instagram, leave Direct visible in Brave. If the conversation cannot be identified, Stage stops.
 
 ---
 

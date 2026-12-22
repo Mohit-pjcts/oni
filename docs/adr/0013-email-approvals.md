@@ -12,6 +12,3 @@ Both engines and the launcher check explicit email sends and attempts to approve
 cannot reach Oni's ports or edit its records, code or trust rules. A program launched through another app can run
 outside the sandbox. A disguised email send could escape the check. This guards against mistakes and simple tricks.
 An injected instruction could still disclose data or cause damage.
-
-Automatic Instagram replies use a separate one-turn writer with no tools, personal prompt or access to other
-chats. Only code picks the account and destination. Durable claims favor missing a reply over sending twice.

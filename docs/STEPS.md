@@ -1196,3 +1196,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   Restored the driver and added a non-replacing helper launch on startup. A read-only live inbox request now
   reports no accessible Direct window. No chat was sent. Pass the account on reads too and let one unreadable
   conversation yield to the others.
+
+## 66. Keep chat on request (2026-12-23)
+
+- Disabled the live watcher when the user canceled automatic replies. Removed polling, writer, settings,
+  API and switch. No automatic reply is started on restart. Kept manual Stage chat tools.
+- Covered Brave windows did not reliably expose Direct. A separate browser could read a thread in a
+  read-only experiment. That prototype was never installed. No chat send was tested on a real recipient.
+- Kept the schedule and recurring jobs side by side on wide screens, stacked on phones. The timeline
+  marks upcoming work and the run dialog describes standing email permissions. Checked both themes at
+  1440 and 390 pixels with demo data. 86 unit and 31 browser tests passed. Three lint warnings remain.
