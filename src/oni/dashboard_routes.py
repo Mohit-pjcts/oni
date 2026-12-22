@@ -1,9 +1,8 @@
 """Endpoints that exist for the dashboard's tabs: the Conversation trace, Journal, Calendar, scheduled tasks, Cost and file uploads.
 
-Kept out of ``server.py`` so that file stays the API's index. Everything here is loopback-only
-(:func:`oni.local_only.require_local_client`): the trace exposes full tool I/O, the Journal and Calendar read personal
-Vault notes, uploads write to disk. The Vault is the only store behind the
-Journal and Calendar, so editing a note in Obsidian changes the dashboard with no sync step.
+Everything here is loopback-only (:func:`oni.local_only.require_local_client`): the trace exposes full tool I/O, the Journal
+and Calendar read personal Vault notes, uploads write to disk. The Vault is the only store behind the Journal and Calendar,
+so editing a note in Obsidian changes the dashboard with no sync step.
 """
 
 from __future__ import annotations
@@ -91,7 +90,7 @@ def _safe_name(name: str) -> str:
     return cleaned[-80:] or "file"
 
 
-def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tokens: TokenLog) -> APIRouter:
+def build_dashboard_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tokens: TokenLog) -> APIRouter:
     router = APIRouter(dependencies=[Depends(require_local_client)])
 
     # ---- Conversation: one thread's full trace ------------------------------------------------
@@ -206,4 +205,4 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tok
     return router
 
 
-__all__ = ["ATTACHMENT_MARKER", "attachment_note", "build_router"]
+__all__ = ["ATTACHMENT_MARKER", "attachment_note", "build_dashboard_router"]

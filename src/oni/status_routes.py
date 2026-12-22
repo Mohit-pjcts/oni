@@ -1,0 +1,78 @@
+"""HTTP API for how Oni is doing: health, who answers, and the live graphs of the Vault and the agents."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter
+from sse_starlette.sse import EventSourceResponse
+
+from oni.activity import live_view
+from oni.engine.base import Engine
+from oni.local_only import LOCAL
+from oni.outage import OutageMonitor
+from oni.threads import ThreadStore
+from oni.turns import TurnManager
+from oni.usage import UsageTracker
+from oni.vault_graph import VaultGraph
+
+
+def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonitor, turns: TurnManager, threads: ThreadStore,
+                        vault_graph: VaultGraph, agent_graph: dict) -> APIRouter:
+    api = APIRouter()
+
+    # ---- health / usage -------------------------------------------------------------
+    @api.get("/health")
+    async def health():
+        snap = usage.snapshot
+        down = outage.state()
+        return {
+            "status": "degraded" if down else "ok",
+            "outage": down,
+            "engine": engine.name,
+            "active_turns": turns.active(),
+            "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,
+                      "status": snap.status, "resets_at": snap.resets_at},
+            "answering": "codex" if usage.codex_answers() else "claude",
+            "claude_blocked": usage.claude_blocked(),  # login | rate_limit | None: why Claude would refuse a message now
+            "codex": {"available": usage.stand_in, "ready": usage.codex.ready, "back_at": usage.codex.back_at,
+                      "five_hour": usage.codex.five_hour, "weekly": usage.codex.weekly, "seen_at": usage.codex.seen_at or None},
+            "defer_background": usage.should_defer_job(),  # automations and the brief wait
+            "defer_housekeeping": usage.should_defer_background(),  # the memory pass and the Working Logs wait
+        }
+
+    # ---- live graphs (loopback-only: note names and what Oni is doing right now) ----------
+    @api.get("/vault/graph", dependencies=LOCAL)
+    async def vault_graph_endpoint():
+        return vault_graph.get()
+
+    @api.get("/agents/graph", dependencies=LOCAL)
+    async def agents_graph_endpoint():
+        return agent_graph
+
+    @api.get("/live", dependencies=LOCAL)
+    async def live():
+        """Every thread's activity as small display-only events, for the Vault and agent graphs."""
+        q = turns.watch()
+        space_of: dict[str, str | None] = {}
+
+        def space_for(thread_id: str) -> str | None:
+            if thread_id not in space_of:
+                t = threads.get(thread_id)
+                space_of[thread_id] = (t.project_id or "none") if t is not None and t.kind == "space" else None
+            return space_of[thread_id]
+
+        async def gen():
+            try:
+                while True:
+                    thread_id, event = await q.get()
+                    view = live_view(event.type, event.data)
+                    if view is not None:
+                        data = {**view, "thread_id": thread_id, "space": space_for(thread_id)}
+                        yield {"event": event.type, "data": json.dumps({"type": event.type, "data": data, "ts": event.ts})}
+            finally:
+                turns.unwatch(q)
+
+        return EventSourceResponse(gen())
+
+    return api
