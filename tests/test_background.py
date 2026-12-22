@@ -71,12 +71,14 @@ class Scripted:
         return False
 
 
-async def test_background_requests_do_not_fail_over():
+async def test_a_job_goes_on_with_codex_and_housekeeping_does_not():
     limit = [Event("error", {"kind": "rate_limit", "message": "limit", "resets_at": 5})]
     fallback = Scripted("codex", [Event("result", {"is_error": False, "text": "x"})])
     engine = FailoverEngine(Scripted("claude", limit), fallback, UsageTracker())
     events = [e async for e in engine.run_turn(TurnRequest("t", "q", background=True))]
-    assert events[-1].type == "error" and fallback.calls == 0
+    assert events[-1].type == "result" and fallback.calls == 1
+    events = [e async for e in engine.run_turn(TurnRequest("t", "q", background=True, failover=False))]
+    assert events[-1].type == "error" and fallback.calls == 1
 
 
 # ---- jobs: automations and the brief ---------------------------------------------------------------------------

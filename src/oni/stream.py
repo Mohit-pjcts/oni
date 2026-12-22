@@ -477,7 +477,7 @@ class SpaceStream:
         return found, str(out)
 
     def preamble(self, space: str, session: Thread, exclude: int | None = None) -> str:
-        """Context for a fresh session (~3k tokens at most)."""
+        """Context for an engine that has no session to resume (~3k tokens at most)."""
         found = self.spaces.get(space)
         parts: list[str] = []
         if found:
@@ -492,6 +492,8 @@ class SpaceStream:
         else:
             parts.append("This message is not filed under any Space.")
         recent = [m for m in self.threads.recent_exchanges(space, PREAMBLE_TURNS) if m.id != exclude]
+        if any(m.id != exclude for m in self.threads.messages(session.id)):
+            recent = []  # the engine gets this session's own transcript, which says more
         if recent:
             lines = [f"{'Mohit' if m.role == 'user' else 'Oni'}: {m.content[:PREAMBLE_TURN_CHARS]}" for m in recent]
             parts.append("The latest messages in this Space (earlier ones: `search_conversations`, the Vault):\n"
@@ -508,11 +510,10 @@ class SpaceStream:
         self._session_space[session.id] = item.space
         policy.OUTPUT_DIRS[:] = output_dirs(self.spaces)  # every Space's Oni/ folder counts like scratch
         found, cwd = self._context(item.space)
-        fresh = session.session_id is None
         turn_id = TraceStore.new_turn_id()
         request = TurnRequest(
             session.id, item.prompt, model=item.model, space=found.id if found else None, cwd=cwd,
-            preamble=self.preamble(item.space, session, exclude=item.message_id) if fresh else None,
+            preamble=self.preamble(item.space, session, exclude=item.message_id),  # for whichever engine has no session to resume
             channel=item.channel, user_recorded=True, user_message_id=item.message_id, turn_id=turn_id,
         )
         self.threads.start_message(item.message_id, turn_id)  # before the turn, so a crash can never repeat it

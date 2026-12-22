@@ -22,6 +22,7 @@ from oni.threads import ThreadStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
+from .fake_codex import Rig as Codex
 from .fakes import factory, result
 
 LOGIN_TEXT = "Failed to authenticate: OAuth session expired and could not be refreshed"  # the CLI's real words
@@ -464,10 +465,40 @@ async def test_codex_answering_does_not_end_claudes_outage(rig: Rig) -> None:
     assert events[-1].data["text"] == "from codex" and rig.monitor.state()["kind"] == "login"
 
 
-async def test_an_expired_login_is_not_handed_to_codex_and_not_hidden(rig: Rig) -> None:
+async def test_an_expired_login_goes_to_codex_and_mohit_is_told_who_answers(rig: Rig) -> None:
     engine, threads, usage = engine_rig(rig, login_failure)
-    events = await run(FailoverEngine(engine, None, usage), threads)
-    assert [e.data["kind"] for e in events if e.type == "error"] == ["login"]
+    codex = Codex(threads=threads, usage=usage)
+    rig.monitor.stand_in = usage.codex_answers
+    events = await run(FailoverEngine(engine, codex.engine, usage), threads)
+    assert not [e for e in events if e.type == "error"] and events[-1].data["text"] == "hello"
+    assert next(e.data for e in events if e.type == "engine_switch")["reason"] == "login expired"
+    assert rig.monitor.state()["kind"] == "login"  # handed over, not hidden
+    await rig.monitor.tick()
+    assert "Codex is answering meanwhile" in rig.phone.sent[0] and "claude auth login" in rig.phone.sent[0]
+
+
+async def test_the_message_promises_nothing_codex_cannot_do(rig: Rig) -> None:
+    usage = UsageTracker()
+    usage.outage, usage.stand_in, rig.monitor.stand_in = rig.monitor, True, usage.codex_answers
+    usage.codex.failed()
+    rig.monitor.failed("login", LOGIN_TEXT)
+    await rig.monitor.tick()
+    assert "Codex" not in rig.phone.sent[0] and "paused" in rig.phone.sent[0]
+
+
+async def test_a_waiting_mohit_brings_the_check_of_claudes_login_forward(rig: Rig) -> None:
+    engine, threads, usage = engine_rig(rig, fine)
+    for _ in range(3):  # the check has backed off
+        rig.monitor.failed("login", LOGIN_TEXT)
+        rig.now += 60 * MIN
+        await rig.monitor.tick()
+    failover = FailoverEngine(engine, Codex(threads=threads, usage=usage).engine, usage)
+    await run(failover, threads)
+    assert rig.monitor.state()["next_probe_at"] <= rig.now + MIN
+    rig.answer, rig.now = None, rig.now + MIN
+    await rig.monitor.tick()
+    events = await run(failover, threads)  # it works again, so the next message is Claude's
+    assert events[0].type == "turn_started" and events[0].data["engine"] == "claude"
 
 
 # ---- background jobs --------------------------------------------------------------------------------

@@ -200,7 +200,7 @@ def create_app(
     approvals = approvals or ApprovalBroker()
     usage = usage or UsageTracker()
     notifier = notifier or Notifier(settings)
-    outage = usage.outage = OutageMonitor(notifier, quick.probe)
+    outage = usage.outage = OutageMonitor(notifier, quick.probe, stand_in=usage.codex_answers)
     if engine is None:
         engine = ClaudeEngine(threads, approvals, usage, settings)
         if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
@@ -225,7 +225,7 @@ def create_app(
                          vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest,
                          notifier=notifier)
 
-    task_runner = TaskRunner(TaskStore(), stream, notifier, outage)
+    task_runner = TaskRunner(TaskStore(), stream, notifier, outage, stand_in=usage.codex_answers)
     retention = Retention(threads, trace, turns.active, settings.job_retention_days)
 
     @asynccontextmanager
@@ -336,7 +336,11 @@ def create_app(
             "active_turns": turns.active(),
             "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,
                       "status": snap.status, "resets_at": snap.resets_at},
-            "defer_background": usage.should_defer_background(),
+            "answering": "codex" if usage.codex_answers() else "claude",
+            "codex": {"available": usage.stand_in, "ready": usage.codex.ready, "five_hour": usage.codex.five_hour,
+                      "weekly": usage.codex.weekly, "seen_at": usage.codex.seen_at or None},
+            "defer_background": usage.should_defer_job(),  # automations and the brief wait
+            "defer_housekeeping": usage.should_defer_background(),  # the memory pass and the Working Logs wait
         }
 
     # ---- automations: standing permissions, so loopback-only (a human at the Mac, never a model or the tailnet)

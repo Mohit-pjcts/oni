@@ -3,8 +3,8 @@
 Why this exists: the Claude login once expired and 805 background turns failed without a word to Mohit. Everything here
 is plain code, because the thing that is broken is the model.
 
-Two kinds of outage: ``login`` (Claude refuses the subscription login; only Mohit can fix it) and ``engine`` (Claude
-cannot run: the CLI does not start, the connection drops, the service errors). A usage limit is neither, it has its own
+Two kinds of outage: ``login`` (Claude refuses the subscription login; only Mohit can fix it, and Codex answers
+meanwhile if it is there) and ``engine`` (Claude cannot run: the CLI does not start, the connection drops, the service errors). A usage limit is neither, it has its own
 handling (:mod:`oni.usage`, :mod:`oni.engine.failover`). Only the Claude engine reports here, so a Codex answer never
 looks like a recovery.
 
@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS outage_failures (id INTEGER PRIMARY KEY CHECK (id = 1
 INSERT OR IGNORE INTO outage_failures(id, count) VALUES (1, 0);
 """
 
+CODEX_ANSWERS = ("Oni can't use Claude: its login on the Mac has expired. Codex is answering meanwhile, and automations, scheduled tasks "
+                 "and the brief go on with it; only the memory pass and the Working Logs wait. To fix it, run `claude auth login` in "
+                 "Terminal on the Mac. I'll message you when Claude works again.")
 WHAT = {LOGIN: "Claude's login on the Mac has expired", ENGINE: "Claude could not run"}
 STARTED = {
     LOGIN: "Oni can't use Claude: its login on the Mac has expired. To fix it, run `claude auth login` in Terminal on the "
@@ -101,10 +104,12 @@ def _lasted(seconds: float) -> str:
 
 
 class OutageMonitor:
-    def __init__(self, notifier: Notifier, probe: Probe, path=None, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, notifier: Notifier, probe: Probe, path=None, clock: Callable[[], float] = time.time,
+                 stand_in: Callable[[], bool] = lambda: False) -> None:
+        """``stand_in`` says whether Codex is answering in Claude's place, so the message can tell Mohit."""
         self._db = connect(path or get_settings().db_path("outage.sqlite"))
         self._db.executescript(SCHEMA)
-        self.notifier, self.probe, self.clock = notifier, probe, clock
+        self.notifier, self.probe, self.clock, self.stand_in = notifier, probe, clock, stand_in
         self._ticking = asyncio.Lock()
 
     # ---- what the Claude engine reports ----------------------------------------------------------
@@ -188,11 +193,12 @@ class OutageMonitor:
                 " OR (cleared_at IS NOT NULL AND start_sent_at IS NOT NULL AND clear_sent_at IS NULL)"
                 " ORDER BY id LIMIT 1").fetchone()) is not None:
             if row["cleared_at"] is None:
-                column, text = "start_sent_at", STARTED[row["kind"]]
+                column = "start_sent_at"
+                text = CODEX_ANSWERS if row["kind"] == LOGIN and self.stand_in() else STARTED[row["kind"]]
             else:
                 column = "clear_sent_at"
                 text = (f"Oni can use Claude again (it was out for {_lasted(row['cleared_at'] - row['since'])}). "
-                        "Background jobs are no longer paused.")
+                        "Nothing is paused any more.")
 
             def sent(column: str = column, outage_id: int = row["id"]) -> None:
                 self._db.execute(f"UPDATE outages SET {column}=? WHERE id=?", (self.clock(), outage_id))

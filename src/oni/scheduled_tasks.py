@@ -212,8 +212,9 @@ def framed(task: ScheduledTask) -> str:
 
 class TaskRunner:
     def __init__(self, store: TaskStore, stream: Any, notifier: Notifier | None = None, outage: OutageMonitor | None = None,
-                 clock: Callable[[], float] = time.time) -> None:
-        self.store, self.stream, self.outage, self.clock = store, stream, outage, clock
+                 clock: Callable[[], float] = time.time, stand_in: Callable[[], bool] = lambda: False) -> None:
+        """``stand_in`` says whether Codex answers while Claude is out, so that nothing has to be held."""
+        self.store, self.stream, self.outage, self.clock, self.stand_in = store, stream, outage, clock, stand_in
         self.notifier = notifier or Notifier()
         self._following: set[asyncio.Task] = set()
 
@@ -232,14 +233,14 @@ class TaskRunner:
         await asyncio.gather(*self._following, return_exceptions=True)
 
     async def run_due(self, now: datetime | None = None) -> list[str]:
-        """Start every pending task whose time has come, hold it while Claude is down, mark ones too late as missed, and
+        """Start every pending task whose time has come, hold it while nobody can answer, mark ones too late as missed, and
         deliver what Mohit has not been told. Returns the ids started; each run is followed to its end separately."""
         t = now.timestamp() if now else self.clock()
         fired = []
         for task in self.store.pending():
             if task.run_at > t:
                 continue
-            down = self.outage.state() if self.outage else None
+            down = self.outage.state() if self.outage and not self.stand_in() else None
             late = t - task.run_at
             if late > GRACE_SECONDS:
                 why = task.held or "Oni was not running"

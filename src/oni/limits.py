@@ -3,8 +3,8 @@
 Oni runs on subscriptions, so the useful numbers are how much of each allowance is left, not API-price estimates:
 
 - **Claude**: the 5-hour and 7-day window fractions the CLI reports with each turn (:mod:`oni.usage`).
-- **Codex**: the same two windows for the ChatGPT plan. Codex writes them into every session log
-  (``~/.codex/sessions/**/rollout-*.jsonl``, ``token_count`` events), so the newest entry is read from there.
+- **Codex**: the same two windows for the ChatGPT plan. Codex tells Oni's engine with every turn, and it writes them into
+  every session log of its own (``~/.codex/sessions/**/rollout-*.jsonl``, ``token_count`` events). The newer one counts.
 - **ElevenLabs**: the Starter plan's monthly characters, from ``/v1/user/subscription``.
 - **RunPod**: this month's spend in Oni's ledger against ``RUNPOD_MONTHLY_CAP_USD``, plus the account balance.
 
@@ -24,7 +24,7 @@ import httpx
 
 from oni import voice
 from oni.spend import Ledger, current_month
-from oni.usage import UsageSnapshot
+from oni.usage import CodexUsage, UsageSnapshot
 
 CODEX_SESSIONS = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "sessions"
 RUNPOD_GRAPHQL = "https://api.runpod.io/graphql"
@@ -72,6 +72,14 @@ def codex(sessions: Path = CODEX_SESSIONS, files: int = 8) -> dict[str, Any]:
                     "credits": None if not credits.get("has_credits") else credits.get("balance"),
                     "seen_at": path.stat().st_mtime, "plan": limits.get("plan_type")}
     return {"error": "Codex hasn't recorded its limits yet: they appear after its first turn."}
+
+
+def codex_now(usage: CodexUsage, sessions: Path = CODEX_SESSIONS) -> dict[str, Any]:
+    """Whichever is newer: what Codex told Oni's own engine, or its session logs (Mohit's coding sessions)."""
+    logged = codex(sessions)
+    if usage.seen_at <= logged.get("seen_at", 0.0):
+        return logged
+    return {"five_hour": usage.five_hour, "weekly": usage.weekly, "credits": usage.credits, "seen_at": usage.seen_at, "plan": usage.plan}
 
 
 async def elevenlabs(transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
@@ -124,5 +132,5 @@ class Limits:
             eleven, pod = await asyncio.gather(self._guard(elevenlabs(self.transport)),
                                                self._guard(runpod(self.ledger, self.cap, self.transport)))
             self._remote = (time.time(), {"elevenlabs": eleven, "runpod": pod})
-        return {"claude": claude(self.usage.snapshot), "codex": codex(self.sessions), **self._remote[1],
+        return {"claude": claude(self.usage.snapshot), "codex": codex_now(self.usage.codex, self.sessions), **self._remote[1],
                 "read_at": self._remote[0]}

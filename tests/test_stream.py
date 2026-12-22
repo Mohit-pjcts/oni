@@ -158,7 +158,8 @@ async def test_session_resumes_then_rolls_over_with_a_preamble(vault: Path) -> N
     assert fresh.thread_id != session.id and fresh.preamble
     assert "- working on eigenvalues" in fresh.preamble  # Working Log Now
     assert "Mohit: MATH2014: c" in fresh.preamble and "MATH2014: d" not in fresh.preamble
-    assert engine.requests[1].preamble is None  # a resumed session gets no preamble
+    # Always there, for an engine that has to take over (Claude ignores it on resume), but the session's own transcript is not in it.
+    assert "about MATH2014" in engine.requests[1].preamble and "MATH2014: a" not in engine.requests[1].preamble
 
 
 async def test_queued_message_can_be_refiled_running_one_cannot(vault: Path) -> None:

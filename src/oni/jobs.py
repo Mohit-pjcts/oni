@@ -2,8 +2,9 @@
 
 It goes through the same :class:`~oni.turns.TurnManager` as a chat turn, so the run shows up in the
 dashboard (thread ``kind`` is ``automation``/``brief``, never shown as a chat), streams events, and
-can be stopped. Jobs use Haiku, never fail over to Codex, and yield when the subscription is busy
-(PLAN decision 16) or while Claude is down (:mod:`oni.outage`).
+can be stopped. Jobs use Haiku and yield when the subscription is busy (PLAN decision 16) or while Claude is down
+(:mod:`oni.outage`). While Claude is at its limit or signed out, a job Mohit asked for runs on Codex instead;
+housekeeping (``failover=False``) waits for Claude.
 """
 
 from __future__ import annotations
@@ -36,20 +37,21 @@ class JobResult:
 async def run_job(
     threads: ThreadStore, turns: TurnManager, usage: UsageTracker, *, kind: str, title: str, prompt: str,
     pre_approved: tuple[PreApproval, ...] = (), allowlist: tuple[str, ...] | None = None, force: bool = False,
-    on_start: Callable[[str], object] | None = None,
+    on_start: Callable[[str], object] | None = None, failover: bool = True,
 ) -> JobResult:
     """``on_start`` gets the Thread id before the turn begins, for a caller that must know after a crash what ran."""
-    if not force and usage.should_defer_background():
+    if not force and (usage.should_defer_job() if failover else usage.should_defer_background()):
         return JobResult("deferred")
     thread = threads.create(title, kind=kind)
     if on_start:
         on_start(thread.id)
     try:
-        run = turns.start(TurnRequest(thread.id, prompt, background=True, pre_approved=pre_approved, allowlist=allowlist))
+        run = turns.start(TurnRequest(thread.id, prompt, background=True, pre_approved=pre_approved, allowlist=allowlist,
+                                      failover=failover))
     except Busy:  # a brand-new thread cannot be busy; defensive
         return JobResult("error", error="thread busy", thread_id=thread.id)
     result = JobResult("error", thread_id=thread.id, error="the turn ended without a result")
-    acted = False
+    acted = blocked = False
     async for ev in run.stream():
         acted = acted or ev.type == "tool_use"
         if ev.type == "tool_use" and str(ev.data.get("name", "")).startswith(ONI_PREFIX):
@@ -61,10 +63,11 @@ async def run_job(
                 result.status, result.text, result.error = "done", ev.data.get("text", ""), None
         elif ev.type == "error":
             result.status, result.error = "error", ev.data.get("message")
+            blocked = ev.data.get("kind") in ("rate_limit", "login")
     if result.status == "done" and (held := run.acts().unanswered):  # the turn ended well, but without doing its job
         result.status, result.error = "error", not_approved(held)
-    if result.status == "error" and not acted and usage.outage is not None and usage.outage.state() is not None:
-        # Claude was down and nothing happened: not today's attempt, try again once it is back. A job that had already
+    if result.status == "error" and not acted and (blocked or (usage.outage is not None and usage.outage.state() is not None)):
+        # No engine could run and nothing happened: not today's attempt, try again once one can. A job that had already
         # called a tool may have acted, so running it again could do things twice.
         result.status = "deferred"
     return result

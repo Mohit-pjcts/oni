@@ -133,7 +133,8 @@ class WritebackSweep:
             self._set_cursor(thread_id, last)
             return report
         result = await run_job(self.threads, self.turns, self.usage, kind="sweep", title="Memory pass",
-                               prompt=PROMPT.format(excerpt=text, nothing=NOTHING), allowlist=SWEEP_TOOLS, force=force)
+                               prompt=PROMPT.format(excerpt=text, nothing=NOTHING), allowlist=SWEEP_TOOLS, force=force,
+                               failover=False)  # housekeeping can wait for Claude; Codex's allowance is for Mohit
         if result.deferred:
             down = self.usage.outage.state() if self.usage.outage else None
             if result.thread_id and down and down["kind"] == ENGINE:  # it ran, and its failure completed an outage

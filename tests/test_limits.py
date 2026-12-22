@@ -7,6 +7,7 @@ import httpx
 
 from oni import limits
 from oni.spend import Ledger
+from oni.usage import CodexUsage
 
 
 def _rollout(root: Path, name: str, events: list[dict]) -> Path:
@@ -33,6 +34,15 @@ def test_codex_without_sessions_explains_itself(tmp_path: Path) -> None:
     assert "error" in limits.codex(tmp_path / "missing")
     _rollout(tmp_path, "b", [{"type": "event_msg", "payload": {"type": "agent_message"}}])
     assert "first turn" in limits.codex(tmp_path)["error"]
+
+
+def test_what_codex_told_the_engine_counts_when_it_is_newer(tmp_path: Path) -> None:
+    _rollout(tmp_path, "a", [{"type": "event_msg", "payload": {"rate_limits": {"primary": {"used_percent": 10}}}}])
+    usage = CodexUsage()
+    assert limits.codex_now(usage, tmp_path)["five_hour"]["used"] == 0.1
+    usage.update({"primary": {"usedPercent": 30, "windowDurationMins": 300}, "secondary": {"usedPercent": 40, "windowDurationMins": 10080}, "planType": "plus"})
+    now = limits.codex_now(usage, tmp_path)
+    assert (now["five_hour"]["used"], now["weekly"]["used"], now["plan"]) == (0.3, 0.4, "plus") and set(now) == set(limits.codex(tmp_path))
 
 
 async def test_runpod_reports_ledger_against_cap_and_balance(tmp_path: Path, monkeypatch) -> None:

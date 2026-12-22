@@ -225,6 +225,15 @@ async def test_a_due_task_waits_out_an_outage_within_the_grace_period(tmp_path):
     assert store.get(task.id).status == "done" and store.get(task.id).held is None and r.notifier.sent == []
 
 
+async def test_a_due_task_is_not_held_while_codex_answers(tmp_path):
+    stream = FakeStream(outcome=Outcome("done"))
+    store, r = runner(tmp_path, stream, outage=outage_on(tmp_path, NOW.timestamp), stand_in=lambda: True)
+    task = store.add("x", NOW + timedelta(minutes=1), now=NOW.timestamp())
+    assert await r.run_due(NOW + timedelta(minutes=3)) == [task.id]
+    await settled()
+    assert store.get(task.id).status == "done" and store.get(task.id).held is None
+
+
 @pytest.mark.parametrize("cleared", [False, True])
 async def test_an_outage_longer_than_the_grace_period_makes_it_missed_with_that_reason(tmp_path, cleared):
     outage = outage_on(tmp_path, NOW.timestamp)

@@ -3,9 +3,10 @@
 The Claude CLI emits a ``RateLimitEvent`` whenever its window state changes. Its
 ``raw["unifiedWindows"]`` carries the fraction used of the rolling 5-hour and 7-day
 windows (the typed ``utilization`` field is ``None``; verified live in spikes/spike_sdk.py).
-Background jobs (automations, the proactive brief) consult
-:func:`should_defer_background` so they never starve live use (PLAN decision 16) and so they all
-pause while Claude cannot run at all (:mod:`oni.outage`).
+Background work consults :meth:`UsageTracker.should_defer_background` so it never starves live use (PLAN
+decision 16) and pauses while Claude cannot run at all (:mod:`oni.outage`). Jobs Mohit asked for (automations,
+the brief) use :meth:`UsageTracker.should_defer_job`: those go on with Codex while Claude is at its limit or
+signed out.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from oni.outage import OutageMonitor
 
 BACKGROUND_DEFER_ABOVE = 0.70
+NO_RESET_TIME_S = 15 * 60  # a limit that came without a reset time is tried again after this
 
 
 @dataclass
@@ -101,6 +103,7 @@ class UsageTracker:
         self.snapshot = UsageSnapshot()
         self.codex = CodexUsage()
         self.outage: OutageMonitor | None = None  # set by the server; the Claude engine reports into it
+        self.stand_in = False  # set by the failover engine: Codex is there to take over
 
     def update(self, info_raw: dict[str, Any]) -> UsageSnapshot:
         """Fold one rate-limit event's raw dict into the snapshot."""
@@ -116,14 +119,35 @@ class UsageTracker:
         )
         return self.snapshot
 
+    def claude_blocked(self) -> str | None:
+        """Why Claude is known to refuse a turn right now: ``login``, ``rate_limit``, or None. A crash is no such reason:
+        the next turn may well work."""
+        down = self.outage.state() if self.outage is not None else None
+        if down is not None and down["kind"] == "login":
+            return "login"
+        s, now = self.snapshot, time.time()
+        if s.limited and (s.resets_at > now if s.resets_at else now - s.seen_at < NO_RESET_TIME_S):
+            return "rate_limit"
+        return None
+
+    def codex_answers(self) -> bool:
+        """True while Codex is the one that answers Mohit."""
+        return self.stand_in and self.codex.ready and self.claude_blocked() is not None
+
     def should_defer_background(self) -> bool:
-        """True when background work should wait: Claude is down, or live use needs the headroom."""
+        """True when work only Claude does should wait: Claude is down, or live use needs the headroom."""
         if self.outage is not None and self.outage.state() is not None:
             return True
-        s = self.snapshot
-        if s.limited:
+        if self.claude_blocked():
             return True
-        return any(v is not None and v >= BACKGROUND_DEFER_ABOVE for v in (s.five_hour, s.seven_day))
+        s = self.snapshot
+        reset = s.resets_at is not None and s.resets_at <= time.time()  # that window is empty again, whatever was last seen
+        return any(v is not None and v >= BACKGROUND_DEFER_ABOVE for v in (None if reset else s.five_hour, s.seven_day))
+
+    def should_defer_job(self) -> bool:
+        """The same for a job Mohit asked for, which Codex can do while Claude cannot. Claude merely being busy (the 70%
+        rule) still means waiting: that passes by itself within hours."""
+        return self.should_defer_background() and not (self.codex_answers() and self.codex.spare)
 
 
 def is_rate_limit_error(message_error: str | None, api_error_status: int | None) -> bool:
