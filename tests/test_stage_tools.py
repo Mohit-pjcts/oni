@@ -218,3 +218,16 @@ def test_prompt_routes_drafts_to_compose_whatsapp_not_backstage():
     from pathlib import Path
     text = (Path(stage_tools.__file__).parent.parent / "prompts" / "main.md").read_text()
     assert "compose_whatsapp" in text and "Drafting a message" in text and "before any retry" in text
+
+
+async def test_manual_direct_pins_account_on_every_operation(tmp_path, monkeypatch):
+    stage = FakeStage({("POST", "/api/chat"): {"ok": True, "sent": True}})
+    monkeypatch.setenv("ONI_DIRECT_ACCOUNT", "@Fixture")
+    server = await server_with(tmp_path, monkeypatch, stage)
+    await call(server, "list_chats", app="instagram")
+    await call(server, "read_chat", app="instagram", chat="Room", id="123")
+    send = {"app": "instagram", "chat": "Room", "id": "123", "text": "hello", "client_run_id": "one"}
+    await call(server, "send_message", account="fixture", **send)
+    assert "wrong_account" in await call(server, "send_message", account="other", **send)
+    assert [path for _, path, _ in stage.calls] == ["/api/chats", "/api/chat/read", "/api/chat/send"]
+    assert all(body["account"] == "fixture" and body["ensureInbox"] for _, _, body in stage.calls)

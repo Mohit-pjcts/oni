@@ -347,7 +347,9 @@ mistakes and simple tricks. An indirect email send can evade them. See [ADR 0013
 
 Stage starts on demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup.
 Use `list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
-For Instagram, leave Direct visible in Brave. If the conversation cannot be identified, Stage stops.
+For Instagram, set `ONI_DIRECT_ACCOUNT` to the expected username and sign in once in Stage’s dedicated
+Direct profile. The browser opens only on request. Without that setting, Stage looks for a visible Direct
+tab in Brave. If the account or conversation cannot be identified, Stage stops.
 
 ---
 

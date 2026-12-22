@@ -1216,3 +1216,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   changes passed 291 tests. Restarted Oni while idle. Health and Stage responded, the served dashboard
   matched the build and the retired watcher endpoint returned 404. Kept a disconnected private review copy
   of the vault with the report and migration outside this repo.
+
+## 68. Use an isolated browser for manual Instagram requests (2026-12-23)
+
+- Covered Brave windows could lose accessibility. Pin configured list, read and send calls to the same
+  account in Stage's separate Direct profile. Keep this entirely on demand. No watcher, timer or writer.
+- Installed the checked changes in the separate Stage checkout without committing there. Preserve drafts,
+  check account and thread again before sending, and keep uncertain sends claimed. Stage type checking
+  and 292 tests passed. Ruff, mypy and 16 Stage tool tests passed.
+- Restarted Stage and Oni while idle. The live tools verified the account, listed conversations and read
+  one outgoing message in the matching thread. Only a simulated browser exercised delivery.

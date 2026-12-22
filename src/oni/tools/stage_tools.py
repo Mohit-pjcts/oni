@@ -333,6 +333,11 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     async def chat_call(path: str, body: dict[str, Any]) -> str:
         body = {k: v for k, v in body.items() if k not in ("id", "account") or v}
+        account = os.environ.get("ONI_DIRECT_ACCOUNT", "").strip().lstrip("@").casefold()
+        if body.get("app") == "instagram" and account:
+            if str(body.get("account", account)).strip().lstrip("@").casefold() != account:
+                return "Error: wrong_account. Check the configured Instagram account."
+            body.update(account=account, ensureInbox=True)
         sending = path == "/api/chat/send"
         try:
             result = await stage().post(path, body, timeout=30)
@@ -346,7 +351,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     @server.tool()
     async def list_chats(app: ChatApp) -> str:
-        """List visible conversations with IDs, previews and signed-in account. Instagram uses Brave."""
+        """List visible conversations with IDs, previews and signed-in account. Configured Instagram accounts use Stage’s dedicated browser."""
         return await chat_call("/api/chats", {"app": app})
 
     @server.tool()

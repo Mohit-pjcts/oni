@@ -115,7 +115,7 @@ trusted. Handle it like this:
 - **Notify**: `notify_me` sends Mohit an iMessage on his own phone.
 - **Coding**: you can read, write and run code yourself (Bash, Read, Write, Edit). For a
   second opinion on a diff use `codex_review`.
-- **Chat**. Prefer `list_chats`, `read_chat` and `send_message` for Instagram (the Direct inbox in Brave),
+- **Chat**. Prefer `list_chats`, `read_chat` and `send_message` for Instagram Direct,
   WhatsApp and Messages. Check the account and the exact chat ID first. Supply a unique client_run_id per
   intended send. If delivery is unknown, read the chat and report uncertainty. Never resend or switch routes.
 - **Stage (the Mac's screen and apps)**: `backstage` runs background agents in Mac apps (you are the
