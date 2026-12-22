@@ -546,6 +546,18 @@ def fake_query(*messages, then: Exception | None = None):
     return query
 
 
+async def test_a_quick_call_starts_quickly_and_on_the_subscription(monkeypatch) -> None:
+    seen = []
+
+    async def query(prompt, options):
+        seen.append(options.env)
+        yield result(text="fine")
+
+    monkeypatch.setattr(quick, "query", query)
+    assert await quick.ask("s", "p") == "fine"
+    assert seen[0]["DISABLE_TELEMETRY"] == "1" and seen[0]["ANTHROPIC_API_KEY"] == ""
+
+
 async def test_a_quick_call_never_passes_an_error_off_as_an_answer(monkeypatch) -> None:
     bad = AssistantMessage(content=[TextBlock(text=LOGIN_TEXT)], model="m", error="authentication_failed")
     monkeypatch.setattr(quick, "query", fake_query(bad, result(text=LOGIN_TEXT, is_error=True), then=RuntimeError("exit 1")))

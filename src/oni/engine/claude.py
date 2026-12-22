@@ -47,7 +47,7 @@ from claude_agent_sdk.types import McpHttpServerConfig
 
 from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
-from oni.config import Settings, engine_env, get_settings
+from oni.config import QUICK_START, Settings, engine_env, get_settings
 from oni.engine import sandbox
 from oni.engine.base import NEW, STOPPED, TurnRequest, follow, record_user, take_carryover
 from oni.engine.gate import Gate
@@ -70,7 +70,7 @@ PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 # The built-in tools Oni uses. The rest of Claude Code's set only costs tokens, and AskUserQuestion shows a card Mohit
 # never sees. The web tools are here for the researcher subagent; the hook below keeps the main agent off them.
 BUILTINS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "ToolSearch", "WebSearch", "WebFetch"]
-CLI_ENV = {
+CLI_ENV = QUICK_START | {
     "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",  # Claude Code's own skills: 2,400 tokens Oni has no use for
     "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",  # the only subagent is the researcher, which has nothing but the web
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",  # nothing may outlive its turn (see pre_tool_use)

@@ -399,6 +399,7 @@ async def test_an_interactive_turn_gets_the_built_ins_oni_uses_and_no_question_c
     assert not {"AskUserQuestion", "Skill", "CronCreate"} & set(options.tools)
     assert "X-Oni-Tools" not in options.mcp_servers["oni"]["headers"]
     assert options.env["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1" and options.env["ANTHROPIC_API_KEY"] == ""
+    assert options.env["DISABLE_TELEMETRY"] == "1"  # or every new process waits a second before it asks the model
 
 
 def test_pre_approval_handles_a_recipient_given_as_a_bare_string():
