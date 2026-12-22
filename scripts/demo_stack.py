@@ -893,6 +893,34 @@ def seed_jobs(settings: Any, now: float, rng: random.Random, scenario: str) -> N
         ledger.settle(job, usd)
 
 
+def demo_use(rng: random.Random, model: str = "claude-sonnet-demo", size: float = 1.0) -> dict[str, Any]:
+    """What one turn used, for the Cost tab: mostly cached input, like a real session."""
+    from oni.token_log import FIELDS, rough_weight
+
+    use: dict[str, Any] = {"fresh": rng.randint(3, 40), "cache_read": int(rng.uniform(20_000, 70_000) * size),
+                           "cache_write": int(rng.uniform(800, 9_000) * size), "output": int(rng.uniform(150, 1_400) * size)}
+    use["weight"] = rough_weight(use) * (0.1 if "haiku" in model else 1.0)
+    return {"models": {model: {f: use[f] for f in FIELDS}}}
+
+
+def seed_tokens(settings: Any, now: float) -> None:
+    """A week of what used the limits: the seeded conversations, and the work done without Mohit."""
+    from oni.token_log import TokenLog
+
+    rng, at_ = random.Random(41), [now]
+    store = TokenLog(settings.db_path("tokens.sqlite"), clock=lambda: at_[0])
+    kinds = {"dashboard": "chat", "cli": "terminal"}
+    for when, channel, space, _, script in HISTORY:
+        at_[0] = clock(now, when)
+        store.add(kinds.get(channel, channel), "claude", demo_use(rng, size=1 + len(script.steps) / 6), None, space)
+    for day in range(7):
+        at_[0] = clock(now, day)
+        store.add("brief", "claude", demo_use(rng, "claude-haiku-demo"))
+        for kind, runs in (("sweep", 9), ("working_log", 2), ("filing", 3), ("automation", 1)):
+            for _ in range(runs):
+                store.add(kind, "claude", demo_use(rng, "claude-haiku-demo", 0.4))
+
+
 def seed(settings: Any, threads: Any, trace: Any, now: float, scenario: str) -> None:
     """Fill every store for ``scenario``. A new store gets one more function here."""
     rng = random.Random(20)
@@ -919,6 +947,7 @@ def seed(settings: Any, threads: Any, trace: Any, now: float, scenario: str) -> 
     seed_media(settings.media_dir, files_root, now, rng)
     seed_stage(Path(os.environ["STAGE_RUNS_DIR"]), now)
     seed_jobs(settings, now, rng, scenario)
+    seed_tokens(settings, now)
     old = [(41.2, "dashboard", "Sourdough", "Why did the last loaf come out flat?", Script([], "The kitchen was at 17 degrees, so the dough was under-proofed. Give it three more hours."))]
     late = [(-3, "dashboard", "LING1207", "Check section three for missing sources", SIGNED_OUT)] if scenario == "error" else []
     quiet = [h for h in HISTORY if h[2] != "Sourdough"]  # so Sourdough is a stale Space and gets the archive offer
@@ -940,6 +969,7 @@ class DemoEngine:
         self.threads, self.approvals, self.usage, self.settings = threads, approvals, usage, settings
         self.speed, self.signed_out = max(speed, 0.01), signed_out
         self._ids = call_ids(random.Random(99))
+        self._random = random.Random(41)
         self._playing: dict[str, asyncio.Task] = {}
 
     def pick(self, request: Any) -> Script:
@@ -1024,7 +1054,7 @@ class DemoEngine:
         self.threads.append(request.thread_id, "assistant", reply, engine=self.name, channel=request.channel, turn_id=request.turn_id, reply_to=request.user_message_id)
         self.threads.set_session(request.thread_id, self.name, f"demo-{request.thread_id}")
         self.threads.set_context_tokens(request.thread_id, 34_000)
-        await emit(Event("result", {"text": reply, "session_id": "demo", "is_error": False, "cost_usd": 0.0, "turns": 1}))
+        await emit(Event("result", {"text": reply, "session_id": None, "is_error": False, "cost_usd": 0.0, "turns": 1, "tokens": demo_use(self._random)}))
 
     def untaint(self, thread_id: str) -> int:
         self.threads.clear_taint(thread_id)

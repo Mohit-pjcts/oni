@@ -7,6 +7,7 @@ import { Refresh, Shown } from "@/components/ui/State";
 import { fetchLimits, type Limits, type LimitWindow } from "@/lib/api";
 import { formatMonth } from "@/lib/calendar";
 import { usePanelData } from "@/lib/panel";
+import { WhatUsedIt } from "./WhatUsedIt";
 
 /** "in 2h 14m" / "in 3d 4h" for a unix-seconds reset time. */
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -90,6 +91,7 @@ export default function CostPanel() {
           <p className="muted source-line">Read {ago(read_at)}. This page reads them again every minute.</p>
         </div>
       )}</Shown>
+      <WhatUsedIt />
     </Page>
   );
 }
