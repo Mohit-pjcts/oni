@@ -2,6 +2,7 @@
 // path through the server with a fake session. (src/livejobs.ts speaks real sentences to the real engine.)
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { LiveTalk, firstOrder, isEmailSend, lastOrder, plainCommand, startsLive } from "../src/live.ts";
+import { refind, searchAddress, searchByAddress } from "../src/pilot.ts";
 import { startPanel } from "../src/server.ts";
 import type { Explainer } from "../src/explain.ts";
 import type { CliDriver } from "../src/driver.ts";
@@ -50,6 +51,27 @@ test("words are handed over once, not in the middle of an order, and a rewritten
   expect(t.fresh).toBe("Stocks");
   t.markSeen();
   expect(await t.next(never)).toBe(false); // finished, nothing new
+});
+
+test("sums are read the way speech recognition writes them", () => {
+  const t = new LiveTalk();
+  t.hear("Open calculator and workout 317×26");
+  expect(t.text).toBe("Open calculator and work out 317 times 26");
+  expect(lastOrder(t.text)).toBe("work out 317 times 26");
+});
+
+test("typing into a known site's search box becomes its search address; other boxes and sites are left alone", () => {
+  const bar = (value: string) => [{ index: 1, depth: 1, role: "AXTextField", label: "smart search field", value, actions: [] }] as any;
+  const steps = [{ do: "click", name: "Search" }, { do: "type", name: "Search Wikipedia", text: "Lion Rock" }, { do: "press_enter", name: "Search Wikipedia" }] as any;
+  expect(searchByAddress(steps, bar("https://en.wikipedia.org/wiki/Main_Page"))).toEqual([{ do: "open_url", text: "https://en.wikipedia.org/w/index.php?search=Lion%20Rock" }]);
+  expect(searchByAddress(steps, bar("https://example.com"))).toBe(steps);
+  expect(searchAddress(bar("mail.google.com/mail/u/0"), "x")).toBeUndefined(); // a search of the mail is not a web search
+});
+
+test("one of several links with the same name is found again by its place in the list, not by where it was", () => {
+  const link = (index: number, y: number) => ({ index, depth: 1, role: "AXLink", label: "(about)", token: `t${index}`, frame: { x: 0, y, w: 50, h: 10 }, actions: [] }) as any;
+  const then = [link(1, 100), link(2, 300)], now = [link(1, -100), link(2, 100)]; // scrolled: the second stands where the first was
+  expect(refind(now, then[0], then)?.index).toBe(1);
 });
 
 // ---------- the talk key ----------

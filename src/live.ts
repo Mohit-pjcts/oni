@@ -13,6 +13,12 @@ const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|o
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** what speech recognition writes for some spoken words ("work out 317 times 26" arrives as "workout 317×26") */
+const spoken = (s: string) => flat(s
+  .replace(/\bworkout(?=\s+(?:\d|the\b|what\b|how\b))/gi, "work out")
+  .replace(/(\d)\s*[×✕]\s*(?=\d|$)/g, "$1 times ").replace(/(\d)\s*÷\s*(?=\d|$)/g, "$1 divided by ")
+  .replace(/(\d)\s*[+＋]\s*(?=\d|$)/g, "$1 plus ").replace(/(\d)\s*[−–]\s*(?=\d|$)/g, "$1 minus "));
+
 export class LiveTalk {
   private words = "";
   private ended = false;
@@ -30,7 +36,7 @@ export class LiveTalk {
 
   /** the whole transcript so far, each time it grows or is corrected (speech recognition rewrites its last words) */
   hear(text: string, final = false) {
-    const t = flat(text);
+    const t = spoken(text);
     if (t !== this.words) {
       // rewritten earlier than what was acted on: everything from there on is new again
       let same = 0;
