@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from oni.approvals import ApprovalBroker
+from oni.approvals import Answer, ApprovalBroker
 from oni.spend import CapExceeded, Ledger
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker, is_rate_limit_error
@@ -106,11 +106,11 @@ async def test_approval_broker_resolve_and_timeout():
     await asyncio.sleep(0.05)
     (pending,) = broker.pending()
     assert broker.resolve(pending.id, True) is True
-    assert await task is True
+    assert await task is Answer.APPROVED
     assert broker.resolve(pending.id, True) is False  # already resolved
 
     # an unanswered approval auto-denies
-    assert await broker.request("t1", "Bash", {}, "why", emit) is False
+    assert await broker.request("t1", "Bash", {}, "why", emit) is Answer.TIMED_OUT
     types = [e.type for e in seen]
     assert types.count("approval_request") == 2 and types.count("approval_resolved") == 2
     assert [e.data["timed_out"] for e in seen if e.type == "approval_resolved"] == [False, True]
@@ -125,4 +125,9 @@ async def test_deny_all_stops_a_threads_approvals():
     task = asyncio.create_task(broker.request("t9", "Bash", {}, "why", emit))
     await asyncio.sleep(0.05)
     assert broker.deny_all("t9") == 1
-    assert await task is False
+    assert await task is Answer.STOPPED
+
+
+def test_only_an_explicit_approve_counts_as_yes():
+    assert [a for a in Answer if a] == [Answer.APPROVED]
+    assert "declined" not in Answer.STOPPED.value and "did not decline" in Answer.TIMED_OUT.value

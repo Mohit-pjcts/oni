@@ -179,7 +179,7 @@ class ClaudeEngine:
                     tool_input = await final_screen_input(tool_input)
                 except Exception as exc:  # noqa: BLE001 - fail closed: if the screen cannot be shown, the tap must not happen
                     return PermissionResultDeny(message=f"Cannot confirm: {exc}")
-            approved = await self.approvals.request(
+            answer = await self.approvals.request(
                 state.thread_id,
                 tool_name,
                 tool_input,
@@ -188,9 +188,9 @@ class ClaudeEngine:
                 voice_approvable=decision.voice_approvable,
                 taint_only=decision.taint_only,
             )
-            if approved:
+            if answer:
                 return PermissionResultAllow(updated_input=tool_input)
-            return PermissionResultDeny(message="Mohit declined this action.")
+            return PermissionResultDeny(message=answer.value)
 
         oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url}
         if space:

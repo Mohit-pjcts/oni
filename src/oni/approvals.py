@@ -12,11 +12,26 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any
 
 from oni.events import Event
 
 DEFAULT_TIMEOUT_S = 30 * 60
+
+
+class Answer(Enum):
+    """How an approval ended. True only for an explicit Approve, so ``if await broker.request(...)`` is safe. The value is
+    what the model is told when the action did not run: "declined" when nobody was there would be a lie."""
+
+    APPROVED = ""
+    DECLINED = "Mohit declined this action."
+    TIMED_OUT = ("Nobody answered the approval request in time, so this did not run. Mohit did not decline it: he was "
+                 "probably away. Do not try it again or go another way now; tell him what is waiting for his yes.")
+    STOPPED = "Mohit stopped this turn, so this did not run."
+
+    def __bool__(self) -> bool:
+        return self is Answer.APPROVED
 
 
 @dataclass
@@ -26,7 +41,7 @@ class PendingApproval:
     tool: str
     input: dict[str, Any]
     reason: str
-    future: asyncio.Future[bool] = field(repr=False)
+    future: asyncio.Future[Answer] = field(repr=False)
     taint_only: bool = False
 
 
@@ -49,8 +64,8 @@ class ApprovalBroker:
         emit: Callable[[Event], Awaitable[None]],
         voice_approvable: bool = False,
         taint_only: bool = False,
-    ) -> bool:
-        """Ask for approval and wait. Returns True only on an explicit Approve."""
+    ) -> Answer:
+        """Ask for approval and wait. The answer is true only on an explicit Approve."""
         loop = asyncio.get_running_loop()
         approval = PendingApproval(
             id=uuid.uuid4().hex[:10],
@@ -75,22 +90,21 @@ class ApprovalBroker:
                 },
             )
         )
-        timed_out = False
         try:
-            approved = await asyncio.wait_for(approval.future, timeout=self._timeout_s)
+            answer = await asyncio.wait_for(approval.future, timeout=self._timeout_s)
         except TimeoutError:
-            approved, timed_out = False, True
+            answer = Answer.TIMED_OUT
         finally:
             self._pending.pop(approval.id, None)
-        await emit(Event("approval_resolved", {"id": approval.id, "approved": approved, "timed_out": timed_out}))
-        return approved
+        await emit(Event("approval_resolved", {"id": approval.id, "approved": bool(answer), "timed_out": answer is Answer.TIMED_OUT}))
+        return answer
 
     def resolve(self, approval_id: str, approved: bool) -> bool:
         """Resolve a pending approval. Returns False if it is unknown or already resolved."""
         approval = self._pending.get(approval_id)
         if approval is None or approval.future.done():
             return False
-        approval.future.set_result(approved)
+        approval.future.set_result(Answer.APPROVED if approved else Answer.DECLINED)
         return True
 
     def release_taint(self, thread_id: str) -> int:
@@ -98,7 +112,7 @@ class ApprovalBroker:
         count = 0
         for approval in list(self._pending.values()):
             if approval.thread_id == thread_id and approval.taint_only and not approval.future.done():
-                approval.future.set_result(True)
+                approval.future.set_result(Answer.APPROVED)
                 count += 1
         return count
 
@@ -107,6 +121,6 @@ class ApprovalBroker:
         count = 0
         for approval in list(self._pending.values()):
             if approval.thread_id == thread_id and not approval.future.done():
-                approval.future.set_result(False)
+                approval.future.set_result(Answer.STOPPED)
                 count += 1
         return count

@@ -14,7 +14,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from oni.approvals import ApprovalBroker
+from oni.approvals import Answer, ApprovalBroker
 from oni.engine.base import TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.threads import ThreadStore
@@ -176,6 +176,19 @@ async def test_declined_approval_denies_the_tool():
 
     await asyncio.wait_for(consume(), 5)
     assert isinstance(outcome["r"].result(), PermissionResultDeny)
+
+
+async def test_the_model_is_told_nobody_answered_rather_than_declined():
+    outcome = {}
+
+    async def script(options, client):
+        outcome["r"] = await options.can_use_tool("mcp__oni__send_imessage", {"recipient": "+1", "message": "x"}, ctx())
+        yield result()
+
+    engine, threads, _ = make_engine(script, timeout_s=0.05)
+    events = await collect(engine, threads.create().id)
+    assert isinstance(outcome["r"], PermissionResultDeny) and outcome["r"].message == Answer.TIMED_OUT.value
+    assert next(e for e in events if e.type == "approval_resolved").data["timed_out"] is True
 
 
 async def test_quarantine_reader_does_not_taint_the_main_turn():
