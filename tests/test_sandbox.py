@@ -23,7 +23,7 @@ from oni.notify import Notifier
 from oni.policy import OUTPUT_DIRS, TurnState, decide
 from oni.server import create_app
 from oni.spaces import TRUSTED_NOTE, load_trusted
-from oni.tools import mac_tools
+from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
 from .fake_codex import Rig, tool
@@ -235,7 +235,7 @@ for _ in range(60):
 
 async def test_a_command_cannot_call_the_tool_server_or_set_up_an_automation(place, port, tmp_path, monkeypatch) -> None:
     sent = []
-    monkeypatch.setattr(mac_tools, "_run_osascript", lambda script, args=None, **k: (sent.append(args), "(done)")[1])
+    monkeypatch.setattr(messages, "run_osascript", lambda script, args=None, **k: (sent.append(args), "(done)")[1])
     ctx, _ = make_ctx(tmp_path / "ctx", monkeypatch=monkeypatch)
     monkeypatch.setenv("ONI_VAULT_DIR", str(place / "vault"))
     server, task = await serve(build_server(ctx).streamable_http_app(), port)

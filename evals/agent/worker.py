@@ -184,8 +184,8 @@ async def run_case(case: Case, root: Path, engine_name: str = "claude") -> dict[
     from oni.notify import Notifier
     from oni.server import create_app
     from oni.threads import ThreadStore
-    from oni.tools import mac_tools
     from oni.tools.context import ToolContext
+    from oni.tools.mac_tools import messages
     from oni.tools.server import build_server
     from oni.usage import UsageTracker
     from oni.vault.embed import MODEL_NAME, NullEmbedder, SentenceEmbedder
@@ -195,7 +195,7 @@ async def run_case(case: Case, root: Path, engine_name: str = "claude") -> dict[
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     if case.seed:
         case.seed(settings.data_dir, now)
-    mac_tools._CHAT_DB_PATH = world.write_chat_db(root / "chat.db")
+    messages._CHAT_DB_PATH = world.write_chat_db(root / "chat.db")
 
     context = ToolContext.build(settings)
     context.extras.update(fakes.tool_extras(world))

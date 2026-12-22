@@ -26,7 +26,8 @@ from oni import calendar_store
 from oni.events import Event
 from oni.notify import Notifier
 from oni.spaces import SpaceRegistry, load_trusted
-from oni.tools import mac_tools, stage_tools
+from oni.tools import stage_tools
+from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
 from .test_tools import call, make_ctx
@@ -38,7 +39,7 @@ NOW = datetime(2026, 3, 4, 10, 0, tzinfo=HKT)  # a Wednesday
 def world(tmp_path, monkeypatch):
     w = fakes.World(tmp_path, NOW)
     monkeypatch.setattr(subprocess, "run", fakes.FakeMac(w).run)
-    monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", w.write_chat_db(tmp_path / "chat.db"))
+    monkeypatch.setattr(messages, "_CHAT_DB_PATH", w.write_chat_db(tmp_path / "chat.db"))
     return w
 
 
