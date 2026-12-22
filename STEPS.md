@@ -1052,3 +1052,52 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   call came with garbled argument names, so Oni must check arguments before it asks for approval.
 - Real people's names, and a real job offer, are replaced by invented ones in the source, the tests and this log. The git
   history still holds them, because pushed history is never rewritten.
+
+## 52. Codex is a full second engine (2026-12-22)
+
+- Codex runs through `codex app-server` with only the tools Oni hands it. One shared gate (`engine/gate.py`) decides for
+  both engines, so a rule cannot hold for Claude and be missing for Codex. Oni itself provides the shell and file tools.
+- It takes over at a usage limit or an expired login, in the middle of a message or from its start, for conversations,
+  scheduled tasks, automations and the brief. A crash is not handed over. The memory pass and the Working Logs wait for
+  Claude. If Claude had already done something, Codex is told, and an exact repeat is refused in code.
+- Real Codex, invented data, low effort, once each: 7 of 7 eval cases and one handover after a text had been sent.
+- Worse: Codex needs 5 to 8 s to start, and replays the conversation every turn.
+
+## 53. The shell could press Oni's own Approve button (2026-12-22)
+
+- An adversarial review reproduced 11 faults. The worst: a shell command could call Oni's own approval address, so it could
+  approve its own message, on either engine. That hole was there long before this branch. Two others let Codex repeat a
+  text after a handover.
+- Matching the text of a command cannot hold. Every shell command now runs in a macOS sandbox (ADR 0012) that keeps it away
+  from Oni's ports, records and keys, from Trusted Sources, and from controlling other apps. Children inherit it, also when
+  they detach. `osascript`, `open` and `shortcuts` in a command always ask.
+- New lines in Trusted Sources count only after one yes from Mohit. Stop is binding at every moment.
+- A second review re-ran all 11 and found them closed, and reproduced nothing new. What the sandbox cannot stop is listed in
+  `docs/ONI-GUIDE.md`, section 7.
+- During this work a test against the old code really opened TextEdit and started a harmless launchd job (removed), and one
+  test overwrote Mohit's clipboard. Those tests now use commands that are harmless even without the sandbox.
+
+## 54. Faster, more accurate, and two ideas that did not pay (2026-12-22)
+
+- Wrong tool arguments fell from 18 of 144 calls to 0 of 158, by loading 13 tools with their schemas and dropping what Oni
+  never uses. A fresh session is 13% smaller; a background job's context fell from 27,880 to 5,968 tokens.
+- Words are shown as they are written, and a Space's Claude process stays alive for 10 minutes (3 at most, about 175 MB
+  each). First words of a follow-up: 2.9 s to 1.1 s. The first message of a conversation: 7.1 s to 6.3 s, which misses the
+  goal of half.
+- **Reverted:** better note ranking. It went from 33% to 71% on the half it was tuned on, but made 204 other questions
+  worse (71% to 62%); a second version was no better on new questions (77% to 76%).
+- **Left out:** sending simple requests to Haiku. It could touch about 6% of Oni's use, was not faster, and each switch
+  costs a new process.
+- The Cost tab shows what uses the limits. Its counts equal the eval's own over 24 real runs.
+- The usage stop was missed twice: a few small calls ran at 71% and 75% of the 5-hour window.
+
+## 55. The Atlas (2026-12-22)
+
+- One design system for all tabs, light and dark, on a 76 px bar with 19 px text, 26 px icons and targets of 48 px or more.
+  Reading mode, a command palette, drafts that survive, and a list of scheduled tasks. Pixi made way for a small WebGL
+  renderer. JavaScript on first open: 1,984 kB to about 610 kB (182 kB as sent, compressed).
+- Trying everything in a browser found three real bugs: "Answered by Codex" appeared only after a reload, an accepted offer
+  did not move its message, and the approval card still used v1's tool names.
+- All branches merged: 954 backend tests, 76 dashboard tests, 31 browser tests, and 24 of 24 agent eval cases on real
+  Claude. Three tests failed after 23:00, because they assumed that "in a few hours" is still today.
+- The work is merged outside the main checkout, because the live server reads its prompts from there on every message.
