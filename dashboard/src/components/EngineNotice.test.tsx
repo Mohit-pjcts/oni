@@ -34,7 +34,7 @@ it("says Codex answers an expired login, what alone waits, and the command that 
 it("says until when Codex answers a usage limit, and that automations wait only if they do", () => {
   const limit = { answering: "codex", claude_blocked: "rate_limit", defer_housekeeping: true } as const;
   expect(text(limit)).toBe("Codex is answering until 18:05. Claude's usage limit resets then. Only the memory pass and the Working Logs wait until then.");
-  expect(text({ ...limit, defer_background: true })).toContain("Automations, the brief, the memory pass and the Working Logs wait until then.");
+  expect(text({ ...limit, defer_background: true })).toContain("All background jobs wait until then.");
 });
 
 it("says when neither can answer, and when that changes", () => {

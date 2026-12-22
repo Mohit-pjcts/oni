@@ -899,7 +899,7 @@ def seed_jobs(settings: Any, now: float, rng: random.Random, scenario: str) -> N
     tasks = TaskStore()
     for days, prompt, repeat, space, status, last, note in (
             (-0.4, "Text me the slack water times", "daily", "Kelpie", "pending", "done", ""),
-            (-0.6, "Check for new replies from the port authority", "weekdays", "Internships", "pending", "failed", "the search failed: the inbox did not answer"),
+            (-0.6, "Check for new replies from the port authority", "weekdays", "Internships", "pending", "failed", "the inbox did not answer"),
             (-2.2, "Remind me to print the formula sheet", "", "STAT2310", "pending", None, ""),
             (3.1, "Remind me to call the letting agent, and list the questions", "", None, "done", "done", ""),
             (2.6, "Send me the packing list", "", "Lisbon Trip", "missed", "missed", "34 min late: Oni was not running"),

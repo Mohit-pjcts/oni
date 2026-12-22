@@ -36,7 +36,7 @@ export default function AutomationsPanel() {
   const on = panel.data?.all.filter((a) => a.enabled).length ?? 0;
 
   return (
-    <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} on.` : undefined)}
+    <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} automations on.` : undefined)}
           actions={<><Button kind="solid" onClick={() => setCreating(true)}><Plus aria-hidden />New automation</Button><Refresh panel={panel} /></>}>
       {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
       <ScheduledTasks />

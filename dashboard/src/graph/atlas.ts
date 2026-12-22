@@ -24,7 +24,7 @@ export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInpu
   const count = new Array<number>(groups).fill(0);
   for (const g of group) count[g]++;
   const known = (i: number) => !!seed && Number.isFinite(seed[2 * i]) && Number.isFinite(seed[2 * i + 1]);
-  const a = Math.min(2.2, Math.max(0.45, aspect)), big = n > 600;
+  const a = Math.min(3.2, Math.max(0.45, aspect)), big = n > 600;
 
   // 1. the territories, as big circles; a kept map holds on to the centres it had
   const centres: N[] = Array.from({ length: groups }, (_, i) => {

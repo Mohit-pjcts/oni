@@ -70,7 +70,7 @@ export default function CalendarPanel() {
 
           <aside className="calendar-side" aria-label="The chosen day, and what is due">
             <section>
-              <h3 data-testid="agenda-heading">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected)}</p>
+              <h3 data-testid="agenda-heading">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected).replace(/^./, (c) => c.toUpperCase())}</p>
               {day.length === 0 ? <p className="agenda-none">Nothing on this day.</p> : (
                 <ul className="agenda">{day.map((e) => (
                   <li key={`${e.id}@${selected}`} data-testid="agenda-item" data-kind={e.kind} data-tbc={e.tbc || undefined} style={course(e.course, codes)}>

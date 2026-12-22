@@ -199,6 +199,9 @@ export class MapView {
       const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
       let b = boxAt(y);
       if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
+      if (n.rank === 500 && taken.some((o) => clash(o, b))) {  // a harbour's name moves to the other side of its quay before it gives way
+        y = vy + wy * s + (n.below < 0 ? 4 : -n.h - 12); b = boxAt(y);
+      }
       if (taken.some((o) => clash(o, b))) {
         if (!lit) continue;
         y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak

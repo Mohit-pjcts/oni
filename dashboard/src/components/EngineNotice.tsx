@@ -13,7 +13,7 @@ const SIGN_IN = <>run <code>claude auth login</code> in Terminal on the Mac.</>;
 
 /** What Oni itself says it is holding back, in one sentence. Conversations are never on this list. */
 function waits(h: Health, until: string): string {
-  if (h.defer_background) return ` Automations, the brief, the memory pass and the Working Logs wait${until}.`;
+  if (h.defer_background) return ` All background jobs wait${until}.`;
   return h.defer_housekeeping ? ` Only the memory pass and the Working Logs wait${until}.` : "";
 }
 

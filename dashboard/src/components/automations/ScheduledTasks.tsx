@@ -21,7 +21,7 @@ function Row({ task, onCancel }: { task: ScheduledTask; onCancel?: () => void })
   const end = ENDED[task.status], last = task.last_status && !over ? ENDED[task.last_status] : undefined, when = over ? task.last_run ?? task.run_at : task.run_at;
   const about = [REPEAT[task.repeat], task.space && `in ${task.space}`].filter(Boolean).join(", ");
   return (
-    <li className="task" data-testid="scheduled-task" data-status={task.status}>
+    <li className="sched" data-testid="scheduled-task" data-status={task.status}>
       <time dateTime={new Date(when * 1000).toISOString()}>{dayTime(when)}</time>
       <div>
         <p><strong>{title}</strong>{cut && <button type="button" className="link" aria-expanded={full} onClick={() => setFull((f) => !f)}>{full ? "Hide instructions" : "Instructions"}</button>}</p>
@@ -32,7 +32,7 @@ function Row({ task, onCancel }: { task: ScheduledTask; onCancel?: () => void })
         {last?.tone && <p className="text-caution">Last time it {task.last_status === "missed" ? "was missed" : "failed"}{task.note && `: ${task.note}`}</p>}
       </div>
       {over ? <span className="badge" data-tone={end?.tone}>{end?.text ?? task.status}</span>
-        : <span className="task-end">{task.status === "running" && <span className="badge" data-tone="live">Running</span>}{onCancel && <button type="button" className="link" aria-label={`Cancel: ${title}`} onClick={onCancel}>Cancel</button>}</span>}
+        : <span className="sched-end">{task.status === "running" && <span className="badge" data-tone="live">Running</span>}{onCancel && <button type="button" className="link" aria-label={`Cancel: ${title}`} onClick={onCancel}>Cancel</button>}</span>}
     </li>
   );
 }
