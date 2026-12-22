@@ -286,23 +286,14 @@ def reminders_create(
     remind_at: str = "",
     timezone: str = "",
 ) -> str:
-    """Create a new reminder, optionally with a due date/alert time — use
-    this whenever the request is "remind me at/before <time>", not just a
-    plain checklist item.
+    """Create a reminder in Apple's Reminders app, with an alert when a time is given ("remind me at 6").
 
     Args:
         title: The reminder's title.
-        list_name: The Reminders list to add it to, or empty for the default list.
-        notes: Optional notes/body text.
-        remind_at: Optional ISO 8601 date/time (e.g. '2026-07-30T08:00:00')
-            to set as the reminder's due date AND alert time — Reminders.app
-            will notify at this time. Leave empty for a plain reminder with
-            no due date/alert (this tool's original behavior).
-        timezone: IANA timezone name (e.g. 'America/Los_Angeles') that
-            remind_at is expressed IN — REQUIRED if remind_at is given,
-            converted to this Mac's own system timezone before creating
-            (Reminders.app has no separate per-reminder timezone field,
-            same reasoning as this module's Apple Calendar tools).
+        list_name: The Reminders list, or empty for the default one.
+        notes: Optional body text.
+        remind_at: ISO 8601 date and time of the alert (e.g. '2026-07-30T08:00:00'), or empty for none.
+        timezone: IANA name of the zone remind_at is in (e.g. 'Asia/Hong_Kong'). REQUIRED with remind_at.
     """
     if not remind_at:
         return _run_osascript(_REMINDERS_CREATE, [list_name, title, notes])

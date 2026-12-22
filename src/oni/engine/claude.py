@@ -58,6 +58,16 @@ log = logging.getLogger(__name__)
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 _DONE = object()
 
+# The built-in tools Oni uses. The rest of Claude Code's set only costs tokens, and AskUserQuestion shows a card Mohit
+# never sees. The web tools are here for the researcher subagent; the hook below keeps the main agent off them.
+BUILTINS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "ToolSearch", "WebSearch", "WebFetch"]
+CLI_ENV = {
+    "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",  # Claude Code's own skills: 2,400 tokens Oni has no use for
+    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",  # the only subagent is the researcher, which has nothing but the web
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",  # nothing may outlive its turn (see pre_tool_use)
+}
+
+FILING = "mcp__oni__vault_writeback"
 DEFAULT_MODEL = "sonnet"
 BACKGROUND_MODEL = "haiku"
 MAX_TURNS = 40
@@ -192,16 +202,17 @@ class ClaudeEngine:
                 return PermissionResultAllow(updated_input=tool_input)
             return PermissionResultDeny(message=answer.value)
 
-        oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url}
-        if space:
-            oni_tools["headers"] = {"X-Oni-Space": space}
+        headers = {"X-Oni-Space": space} if space else {}
+        if state.allowlist is not None:  # without ToolSearch every schema is sent, so offer only what the job may call
+            headers["X-Oni-Tools"] = ",".join(state.allowlist) or "none"
+        oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url, "headers": headers}
         return ClaudeAgentOptions(
             model=model,
             system_prompt=_prompt("main.md"),
             permission_mode="default",
             # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
             # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
-            tools=[] if state.allowlist is not None else None,
+            tools=[] if state.allowlist is not None else BUILTINS,
             can_use_tool=can_use_tool,
             # Session-only Claude Code schedulers silently lose the task (a 1:00am call never ran); use schedule_task.
             disallowed_tools=["CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"],
@@ -229,7 +240,7 @@ class ClaudeEngine:
             resume=resume,
             max_turns=MAX_TURNS,
             cwd=str(scratch),
-            env=engine_env(),
+            env=engine_env() | CLI_ENV,
         )
 
     # ------------------------------------------------------------------ turns
