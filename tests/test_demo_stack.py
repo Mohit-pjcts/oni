@@ -135,6 +135,29 @@ async def test_what_you_type_picks_the_turn(demo, text, says):
         await until(lambda: any(says in m.content for m, _ in _stream(app) if m.role == "assistant"))
 
 
+async def test_a_reply_arrives_word_by_word_and_only_the_whole_text_is_kept(demo):
+    app = demo.build_demo("empty", speed=500, now=NOW)
+    async with app.router.lifespan_context(app):
+        live = app.state.stream.watch()
+        await app.state.stream.submit("what do my notes say")
+        events = []
+        while not events or events[-1]["type"] != "reply":
+            events.append(await asyncio.wait_for(live.get(), 5))
+    deltas = [e for e in events if e["type"] == "turn.delta"]
+    whole = next(e for e in events if e["type"] == "turn.text")
+    assert len(deltas) > 5 and "".join(e["data"]["text"] for e in deltas) == whole["data"]["text"]
+    assert deltas[0]["message_id"] == whole["message_id"] and deltas[0]["space"] == whole["space"]
+    kinds = {r["type"] for r in app.state.turns.trace._db.execute("SELECT type FROM trace_events").fetchall()}
+    assert "text" in kinds and "text_delta" not in kinds
+
+
+def test_a_big_vault_has_the_size_asked_for(demo):
+    demo.build_demo("normal", now=NOW, notes=600)
+    vault = Path(os.environ["ONI_VAULT_DIR"])
+    notes = list(vault.rglob("*.md"))
+    assert len(notes) == 600 and 35 <= len({p.parent for p in notes}) <= 45
+
+
 async def test_offline_serves_the_page_and_nothing_else(demo, tmp_path):
     (tmp_path / "index.html").write_text("page")
 

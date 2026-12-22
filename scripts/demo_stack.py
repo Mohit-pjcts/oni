@@ -609,6 +609,29 @@ def seed_vault(vault: Path, files_root: Path, now: float, rng: random.Random) ->
     put("Write-back Log.md", f"---\noni: true\n---\n\n# Write-back Log\n\n- {today}: updated [[Long Run Log]]\n- {today - timedelta(days=2)}: updated [[Application Tracker]]\n")
 
 
+BIG_FIRST = ("Tidal", "Copper", "Quiet", "Northern", "Paper", "Glass", "Slow", "Winter", "Salt", "Second", "Hollow", "Amber", "Folding", "Distant", "Loose", "Early")
+BIG_SECOND = ("harbour", "lens", "ledger", "engine", "garden", "signal", "archive", "bridge", "kiln", "survey", "current", "syllabus", "recipe", "chorus", "relay", "orchard")
+BIG_FOLDERS = ("Areas", "Projects", "Library", "Courses", "Archive")
+
+
+def grow_vault(vault: Path, total: int, rng: random.Random) -> None:
+    """Pad the Vault to ``total`` invented notes in about 40 folders, to see how the map copes with a real one. Folder
+    sizes are uneven and links mostly stay in the folder, the way people file things."""
+    have = sum(1 for _ in vault.rglob("*.md"))
+    folders = [f"{BIG_FOLDERS[i % 5]}/{BIG_FIRST[i % 16]} {BIG_SECOND[(i * 5 + i // 16) % 16]}" for i in range(22)]
+    weights = [1 / (i + 2) ** 0.6 for i in range(len(folders))]
+    names: dict[str, list[str]] = {f: [] for f in folders}
+    for i in range(max(0, total - have)):
+        folder = rng.choices(folders, weights)[0]
+        title = f"{rng.choice(BIG_FIRST)} {rng.choice(BIG_SECOND)} {i + 1}"
+        near = rng.sample(names[folder][-40:], min(len(names[folder]), rng.choice((1, 1, 2, 3))))
+        far = [rng.choice(rng.choice([n for n in names.values() if n]))] if i > 50 and rng.random() < 0.12 else []
+        path = vault / folder / f"{title}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# {title}\n\nAn invented note.\n\n" + " ".join(f"[[{t}]]" for t in near + far) + "\n", encoding="utf-8")
+        names[folder].append(title)
+
+
 def seed_calendar(vault: Path, now: float) -> None:
     """A term around ``now`` in the three note shapes the Calendar tab parses, plus a few added events."""
     from oni import calendar_store
@@ -993,10 +1016,10 @@ class DemoEngine:
             if not approved:
                 reply = script.declined
                 break
-        for piece in re.split(r"(?<=\n)\n", reply)[:1] if len(reply) > 600 else []:  # a long answer starts to show before it ends
-            await wait(0.8)
-            await emit(Event("text", {"text": piece.strip(), "agent": None}))
-        await wait(1.0)
+        await wait(0.8)
+        for bit in re.findall(r"\S+\s*|\s+", reply):  # word by word, at about the pace a model writes
+            await wait(0.03)
+            await emit(Event("text_delta", {"text": bit, "agent": None}))
         await emit(Event("text", {"text": reply, "agent": None}))
         self.threads.append(request.thread_id, "assistant", reply, engine=self.name, channel=request.channel, turn_id=request.turn_id, reply_to=request.user_message_id)
         self.threads.set_session(request.thread_id, self.name, f"demo-{request.thread_id}")
@@ -1059,7 +1082,7 @@ async def _quick(*_: Any, **__: Any) -> AsyncIterator[Any]:
 
 # ---- putting it together -----------------------------------------------------------------------------------------------
 
-def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None = None) -> Any:
+def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None = None, notes: int = 0) -> Any:
     """Seed the configured (temporary) folders and return Oni's real app wired to the fakes."""
     from oni import server
     from oni.approvals import ApprovalBroker
@@ -1073,6 +1096,8 @@ def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None =
     settings, now = get_settings(), now or time.time()
     threads, trace, usage, approvals = ThreadStore(), TraceStore(), UsageTracker(), ApprovalBroker(timeout_s=DAY)
     seed(settings, threads, trace, now, scenario)
+    if notes:
+        grow_vault(settings.vault_dir, notes, random.Random(2000))
     if scenario != "empty":
         five, seven = {"busy": (0.78, 0.61), "error": (0.02, 0.44)}.get(scenario, (0.34, 0.52))
         usage.update({"status": "allowed_warning" if scenario == "busy" else "allowed", "resetsAt": int(now + 2 * HOUR),
@@ -1118,12 +1143,12 @@ class Offline:
         await self.app(scope, receive, send)
 
 
-async def serve(scenario: str, port: int, speed: float, now: float | None) -> None:
+async def serve(scenario: str, port: int, speed: float, now: float | None, notes: int = 0) -> None:
     import uvicorn
 
     from oni.config import get_settings
 
-    app = build_demo(scenario, speed, now)
+    app = build_demo(scenario, speed, now, notes)
     dashboard = get_settings().dashboard_dir
     outer = Offline(app, dashboard) if scenario == "offline" else app
     api = uvicorn.Server(uvicorn.Config(outer, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=1))
@@ -1144,6 +1169,7 @@ def main() -> None:
     p.add_argument("--scenario", choices=SCENARIOS, default="normal")
     p.add_argument("--dashboard", type=Path, help="a built dashboard to serve (default: $ONI_DASHBOARD_DIR, then dashboard/dist)")
     p.add_argument("--now", type=datetime.fromisoformat, help="seed as if it were this Hong Kong time, e.g. 2026-11-17T15:20 (default: now)")
+    p.add_argument("--notes", type=int, default=0, help="pad the Vault to this many invented notes, e.g. 2000, to try the map at scale")
     a = p.parse_args()
     if a.port in (8765, 8770) or a.port + 1 in (8765, 8770):
         raise SystemExit("8765 and 8770 belong to the real Oni; pick another port")
@@ -1159,7 +1185,7 @@ def main() -> None:
         oni.tools.mac_tools.calendar_list_events = lambda *_, **__: "No events."  # "Check now" would ask the Calendar app
         seal_process()
         with contextlib.suppress(KeyboardInterrupt):
-            asyncio.run(serve(a.scenario, a.port, a.speed, a.now.replace(tzinfo=HKT).timestamp() if a.now else None))
+            asyncio.run(serve(a.scenario, a.port, a.speed, a.now.replace(tzinfo=HKT).timestamp() if a.now else None, a.notes))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

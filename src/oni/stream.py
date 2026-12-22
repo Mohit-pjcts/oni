@@ -232,7 +232,8 @@ class SpaceStream:
             space = thread.project_id or NO_SPACE
             self._session_space[thread_id] = space
         item = self._running.get(space)
-        self.publish(f"turn.{event.type}", space, event.data, item.message_id if item else None)
+        kind = "delta" if event.type == "text_delta" else event.type  # words as they are written: live only, "text" replaces them
+        self.publish(f"turn.{kind}", space, event.data, item.message_id if item else None)
 
     # ---- submitting ---------------------------------------------------------------------------
 
