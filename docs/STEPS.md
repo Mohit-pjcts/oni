@@ -1304,3 +1304,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - 996 tests, Ruff and mypy pass. Live-verified on a separate instance with a copy: a misplaced note moved and a missing summary
   written without help, and five Haiku turns right (a nickname, two questions with no answer, a new person, an old path). That
   run was before the last three changes: main notes only, the "Now" check, no summaries for lectures.
+
+## 75. The real Vault uses the new layout (2026-12-23)
+
+- Mohit approved the switch. Backed up the whole Vault first and compared every file. Merged the Mac's and Instinct's newest changes,
+  rebuilt from that state, redrafted and checked the 15 summaries whose notes had changed, and repeated every check: 564 original
+  notes present, 561 word for word (the inbox, the entry page and the permissions note differ on purpose), 572 valid headers.
+- The tools server and the server were stopped while idle, the Vault swapped in one commit and both started on the new code.
+  Pushed to its private repository. `merge.directoryRenames` is on in this clone, which the twice-daily sync uses.
+- Now, Profile and Guide are marked `oni: true`, as the notes they replace were, so Oni can keep them current.
+- Live-verified through the running backend: a question about open items answered from the new Now note, a note read by its old path,
+  and the keeper's first health note. Not yet seen live: a sync through the new layout, a write by Instinct, a scheduled summary.
