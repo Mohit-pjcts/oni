@@ -8,9 +8,9 @@ Python package `oni`, source in `src/oni/`.
 
 ## How to use this file (every session)
 
-1. Read `PLAN.md` (the approved plan: 22 numbered decisions, phases A0–A7 and B).
+1. Read `docs/PLAN.md` (the approved plan: 22 numbered decisions, phases A0–A7 and B).
    Its numbered decisions are final; don't re-litigate them.
-2. Work the active phase only. Log every step and decision in `STEPS.md` with the why.
+2. Work the active phase only. Log every step and decision in `docs/STEPS.md` with the why.
 3. Domain vocabulary lives in `CONTEXT.md`; ADRs in `docs/adr/`.
 
 ## Git (this repo only)
@@ -22,7 +22,7 @@ content. v1's repo keeps its own rule: Claude never commits there.
 Commit messages: imperative subject, a body that says why. End with the attribution
 trailer from the session reminder.
 
-## Load-bearing decisions (see PLAN.md for the full list)
+## Load-bearing decisions (see docs/PLAN.md for the full list)
 
 - **Engine:** `claude-agent-sdk` (Python) on the claude.ai subscription. The child
   environment must NOT contain `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` (a key
