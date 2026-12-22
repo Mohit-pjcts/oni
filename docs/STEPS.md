@@ -1146,3 +1146,15 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Mohit approved the text that the permission check had stopped (entry 57), and it replaced the old one. It leads with a picture,
   shows a demo that needs no account, and says plainly what was never tried. Its demo steps were followed in a fresh clone first.
 - The diagram was not rendered locally: GitHub draws it.
+
+## 60. Mohit's own Oni runs the new version (2026-12-23)
+
+- With Mohit's yes. First a rehearsal on a copy of the records, with no jobs, model or sending: nothing was lost. Then, with no
+  turn running: both servers stopped, `~/.oni` backed up to `~/oni-backup-2026-12-23` (compared, identical), code, packages and
+  dashboard updated, both started again. Oni was away for 38 seconds.
+- **Live-verified:** no table has fewer rows than in the backup, all eight pages open without an error, and one short message was
+  answered by the real model. It resumed a session from 15 December, so it wrote about 40,000 tokens to the cache once.
+- The servers now run in the background instead of in two terminal windows. Their logs are in `~/Library/Logs/Oni`. They do not
+  start by themselves after a restart of the Mac, as before.
+- Going back: stop both, restore the backup, check out `0e410ba`, `uv sync`, build the dashboard. Whatever Oni saved since is lost.
+- That message took the 5-hour window to 70%, so the rest of the conversation test waits for the reset at 04:00.
