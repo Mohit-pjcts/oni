@@ -80,6 +80,6 @@ warn_unused_ignores = true
 
 # Optional extras: absent in CI, perhaps installed locally. Skipped, so the result is the same either way.
 [[tool.mypy.overrides]]
-module = ["boto3.*", "langfuse.*", "openinference.*", "sentence_transformers.*"]
+module = ["jsonschema.*", "boto3.*", "langfuse.*", "openinference.*", "sentence_transformers.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

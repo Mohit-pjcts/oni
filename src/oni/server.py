@@ -204,7 +204,7 @@ def create_app(
     if engine is None:
         engine = ClaudeEngine(threads, approvals, usage, settings)
         if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
-            engine = FailoverEngine(engine, CodexEngine(threads, approvals, settings), usage)
+            engine = FailoverEngine(engine, CodexEngine(threads, approvals, usage, settings), usage)
     trace = TraceStore() if trace is None else trace
     turns = TurnManager(engine, trace)
     spaces = SpaceRegistry(settings.vault_dir)

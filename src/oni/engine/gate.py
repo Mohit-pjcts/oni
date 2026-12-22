@@ -60,7 +60,7 @@ class Gate:
                 tool_input = await final_screen_input(tool_input)
             except Exception as exc:  # noqa: BLE001 - fail closed: if the screen cannot be shown, the tap must not happen
                 return Ruling(False, f"Cannot confirm: {exc}")
-        approved = await self.approvals.request(
+        answer = await self.approvals.request(
             self.state.thread_id,
             tool,
             tool_input,
@@ -69,7 +69,7 @@ class Gate:
             voice_approvable=decision.voice_approvable,
             taint_only=decision.taint_only,
         )
-        return Ruling(True, input=tool_input) if approved else Ruling(False, DECLINED)
+        return Ruling(True, input=tool_input) if answer else Ruling(False, DECLINED)
 
     async def after(self, tool: str, tool_input: dict[str, Any] | None, response: Any, agent: str | None = None) -> None:
         """Taint the session if this result is raw untrusted content. Call before the model sees the result."""

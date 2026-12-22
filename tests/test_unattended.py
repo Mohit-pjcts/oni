@@ -14,7 +14,6 @@ from oni.approvals import ApprovalBroker
 from oni.automations import AutomationRunner, AutomationStore
 from oni.config import get_settings
 from oni.engine.claude import ClaudeEngine
-from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
 from oni.jobs import run_job
 from oni.outage import OutageMonitor
@@ -27,6 +26,8 @@ from oni.trace_store import TraceStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
+from .fake_codex import Rig as Codex
+from .fake_codex import Session
 from .fakes import factory, result
 from .test_outage import Phone, login_failure
 from .test_restart import Engine, until
@@ -147,24 +148,22 @@ async def test_an_automation_whose_send_nobody_approved_is_an_error() -> None:
 # ---- Codex standing in for Claude ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("events", [
-    [],
-    [{"type": "item.completed", "item": {"type": "agent_message", "text": "I'll look that up."}},
-     {"type": "error", "message": "codex timed out after 900s"}],
-])
-async def test_a_codex_run_that_died_is_a_failed_task(events) -> None:
-    async def codex(args, cwd, thread_id):
-        for e in events:
-            yield e
+@pytest.mark.parametrize("says", [[], ["I'll look that up."]])
+async def test_a_codex_run_that_died_is_a_failed_task(says) -> None:
+    async def dies(s: Session) -> None:
+        for text in says:
+            s.say(text)
+        s.die()
+        await asyncio.sleep(60)
 
     def engine(threads, usage):
         usage.update({"status": "rejected", "resetsAt": int(time.time()) + 3600})
         claude = ClaudeEngine(threads, ApprovalBroker(), usage, client_factory=factory(login_failure))
-        return FailoverEngine(claude, CodexEngine(threads, runner=codex), usage)
+        return FailoverEngine(claude, Codex(dies, threads=threads, usage=usage).engine, usage)
 
     rig = Rig(engine)
     got = await rig.ended(await rig.fire("look up the ferry"))
-    assert got.status == "failed" and "codex" in got.note and len(rig.phone.sent) == 1
+    assert got.status == "failed" and "Codex stopped" in got.note and len(rig.phone.sent) == 1
 
 
 # ---- outages --------------------------------------------------------------------------------------------------

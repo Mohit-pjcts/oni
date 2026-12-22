@@ -1,4 +1,4 @@
-"""The engine seam. Claude implements it now; a Codex engine slots in later (Phase B).
+"""The engine seam: what Claude (:mod:`oni.engine.claude`) and Codex (:mod:`oni.engine.codex`) both implement.
 
 An engine takes a prompt for a Thread and yields :class:`~oni.events.Event` objects. It
 must not know about HTTP, the dashboard or the CLI; those only consume events.
@@ -7,11 +7,29 @@ must not know about HTTP, the dashboard or the CLI; those only consume events.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from dataclasses import dataclass, field
+from typing import Any, Protocol, runtime_checkable
 
 from oni.events import Event
 from oni.policy import PreApproval
+
+
+@dataclass
+class DoneCall:
+    """One tool call an engine made before it had to stop."""
+
+    name: str
+    input: Any
+    outcome: str = "unknown"  # worked | failed | refused (the gate held it back, it never ran) | unknown (may have run)
+    said: str = ""  # the start of the result
+
+
+@dataclass
+class Handover:
+    """What the first engine did for a message before it could not go on, so the second one does none of it again."""
+
+    calls: list[DoneCall] = field(default_factory=list)
+    text: str = ""  # what it had already written to Mohit
 
 
 @dataclass
@@ -32,6 +50,7 @@ class TurnRequest:
     channel: str | None = None  # where the message came from: dashboard, talk, cli, phone, job
     turn_id: str | None = None  # set by the TurnManager so the transcript and trace share one id
     user_message_id: int | None = None  # set once the user message is recorded (replies point at it)
+    handover: Handover | None = None  # what another engine already did for this message (set on failover)
 
 
 def record_user(threads, thread_id: str, request: TurnRequest) -> None:
