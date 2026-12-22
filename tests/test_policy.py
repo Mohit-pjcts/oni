@@ -128,3 +128,28 @@ def test_stage_email_address_without_a_named_mail_app():
         for goal in ("Look up a@example.com", "Find reply@example.org", "Send a DM to @first.last"):
             task = {"tasks": [{"app": "Brave", "goal": goal}]}
             assert decide("mcp__oni__backstage", task, state).kind == "allow", goal
+
+
+READ_MAIL = "In Outlook, search the mailbox of me@example.org for the invoice and open the newest email. "
+
+
+def _stage(goal, app="Microsoft Outlook"):
+    return decide("mcp__oni__backstage", {"tasks": [{"app": app, "goal": goal}]}, TurnState("t")).kind
+
+
+def test_a_goal_that_forbids_sending_mail_is_not_a_send():
+    for ending in ("Do not reply, forward, delete or click any payment links. Report the amount.", "Don't reply.", "Never send any email.",
+                   "Do not send a reply; report the due date.", "Do not reply to the email or anyone.", "Do not press Send.",
+                   "do not reply or forward"):
+        assert _stage(READ_MAIL + ending) == "allow", ending
+
+
+def test_a_send_hidden_behind_a_prohibition_still_asks():
+    for ending in ("Do not reply, send a new email to Sam.", "Do not reply, forward it to Sam.", "Do not reply. Forward it to Sam.",
+                   "Do not send until the file is attached.", "Do not delete it, reply with yes.", "Do not reply but forward it.",
+                   "Do not send it before noon.", "Do not forget to send the reply.", "Do not hesitate to reply.", "Don't just reply.",
+                   "Do not reply or delete, send it on.", "Do not only reply.", "Do not archive and reply.", "Don't wait, send it.",
+                   "Do not reply to the first one; reply to the second.", "Do not send yet.", "Do not stop, forward everything."):
+        assert _stage(READ_MAIL + ending) == "ask", ending
+    assert _stage("Do not delete anything. Send the draft.", "Mail") == "ask"
+    assert decide("Bash", {"command": "osascript -e 'tell application \"Mail\" to send x -- do not reply'"}, TurnState("t")).kind == "ask"

@@ -72,6 +72,15 @@ _CHAT_INTRO = re.compile(
 )
 _EMAIL_APP = re.compile(r"\b(?:gmail|mail\.google\.com|outlook|mail\.app|apple mail|smtp|sendmail|e-?mail (?:app|client))\b|application [\"']Mail[\"']", re.IGNORECASE)
 _EMAIL_DIRECT = re.compile(r"\b(?:send|forward|deliver)\s+(?:(?:an?|the|this|that|my|our|new|another)\s+){0,3}(?:e-?mail|mail)\b|\breply\s+to\s+(?:(?:an?|the|this|that|my)\s+){0,2}(?:e-?mail|mail)\b", re.IGNORECASE)
+# "Do not reply, forward or delete" in a Stage goal forbids sending. Only a plain prohibition counts: a comma list has to end in "or",
+# and a clause that goes on with a condition or a second step ("until", "then", "but") is left as it is, so it still asks.
+_FORBIDDEN = (r"(?:(?:click|press|tap|hit)\s+(?:on\s+)?(?:the\s+)?[\"'“]?(?:send|reply|forward)\b[\"'”]?(?:\s+button)?"
+              r"|(?:reply|respond|forward|send|deliver|delete|archive|move|mark|change|edit|click|press|tap|open|pay|download)\b)")
+_PROHIBITION = re.compile(
+    rf"\b(?:do\s+not|don['’]t|never)\s+{_FORBIDDEN}(?:(?:,\s*{_FORBIDDEN})*,?\s+(?:or|nor)\s+{_FORBIDDEN})?"
+    r"(?:\s+(?:an?|any|the|this)\s+(?:reply|response|e-?mails?|messages?)\b)?"
+    r"(?![^.;!?\n]*\b(?:until|till|unless|before|without|except|only|but|yet|then|instead|just|and|also|after|when|if|once|rather|because)\b)",
+    re.IGNORECASE)
 _SEND_MAIL_PROGRAMS = {"mail", "mailx", "sendmail", "msmtp", "mutt", "s-nail", "swaks"}
 
 ALWAYS_ASK_ONI = ("send_email", "iphone_confirm")
@@ -319,7 +328,7 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState, 
                     or re.search(r"\bsmtp(?:lib|s?://)|\bsendmail\s*\(", command, re.IGNORECASE)
                     or (programs(command) & {"osascript", "shortcuts", "open", "curl", "wget"} and _email_goal("", command))):
         return Decision("ask", "This shell command sends email")
-    if any(_email_goal(app, goal) for app, goal in goals):
+    if any(_email_goal(app, _PROHIBITION.sub(" ", goal)) for app, goal in goals):
         return Decision("ask", "This Stage task sends email")
 
     if is_oni and bare in SEND_ARGS:

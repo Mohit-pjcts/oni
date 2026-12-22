@@ -147,7 +147,8 @@ def _clip(text: str, limit: int = MAX_ANSWER_CHARS) -> str:
 
 NO_PROGRESS_HINT = ("it kept acting without progress: make the step smaller or more explicit, "
                     "or check the window with backstage_look; don't resend it unchanged. It may have acted before it "
-                    "stopped, so look at the window first: a stalled typing step once had already sent the message.")
+                    "stopped, so look at the window first: a stalled typing step once had already sent the message. "
+                    "If the message is there, tell Mohit it is in the chat but that the stalled run did not confirm delivery.")
 FAILURE_HINTS = {
     "no_app": "no app by that name; use an installed app name (see the suggestions) or another app.",
     "window_lost": "the app's window disappeared or was minimised (or the screen locked); check stage_status, then retry once.",
