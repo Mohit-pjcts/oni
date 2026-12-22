@@ -9,10 +9,14 @@ paid provider and shows nothing personal. The same ``--now`` always gives the sa
     .venv/bin/python scripts/demo_stack.py --dashboard some/dist --port 8891 --speed 4
 
 Scenarios: ``normal``; ``empty`` (first run); ``busy``; ``approval`` (a send, a taint-only gate and a background job wait
-for a click); ``error`` (Claude signed out, providers unreadable); ``offline`` (the page loads, the API answers 503).
+for a click); ``error`` (Claude signed out, no Codex, providers unreadable); ``offline`` (the page loads, the API answers
+503). And three where Claude is out and the real failover engine decides: ``codex`` (login expired, Codex answers), ``limit``
+(usage limit reached, Codex answers) and ``neither`` (Codex is at its own limit too).
 
 In any scenario, what you type picks the turn: "text ..." asks for approval, "look up ..." reads the web and taints,
 "code" or "table" shows rich Markdown, "fail" ends in an error, "long" runs for minutes, anything else searches the Vault.
+"use up the limit" and "sign Claude out" make Claude stop half way, so Codex takes over; "bring Claude back" ends that.
+A message of eight words or more about a "choir" gets the offer to make a Space.
 
 ``seal_process`` is the safety net: once called, this process cannot start a program, connect beyond loopback, or open
 Mohit's real ~/.oni, Vault or Media. So a button that would send a message or call a provider fails instead.
@@ -49,7 +53,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-SCENARIOS = ("normal", "empty", "busy", "approval", "error", "offline")
+SCENARIOS = ("normal", "empty", "busy", "approval", "error", "offline", "codex", "limit", "neither")
 HKT = ZoneInfo("Asia/Hong_Kong")
 BLANK = ("ONI_NOTIFY_HANDLE", "ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "RUNPOD_API_KEY", "HF_TOKEN", "GMAIL_MCP_SERVER_PATH",
          "GOOGLE_CALENDAR_MCP_SERVER_PATH", "GOOGLE_CALENDAR_MCP_CREDENTIALS", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
@@ -117,7 +121,7 @@ def at(ts: float, rng: random.Random) -> Iterator[None]:
 
 @dataclass
 class Step:
-    kind: str  # think | say | call | taint | ask | hold | fail
+    kind: str  # think | say | call | taint | ask | hold | fail | switch | back
     data: dict[str, Any] = field(default_factory=dict)
     secs: float = 1.0
 
@@ -165,6 +169,11 @@ def fail(message: str, kind: str = "engine") -> Step:
     return Step("fail", {"message": message, "kind": kind})
 
 
+def switch(reason: str) -> Step:
+    """Codex takes the message over (history only: live, the failover engine says so itself)."""
+    return Step("switch", {"from": "claude", "to": "codex", "reason": reason, "resets_at": None}, 0.2)
+
+
 def search(query: str, *hits: str, secs: float = 0.7) -> Step:
     return call("search_vault", {"query": query}, "\n".join(f"- {h}" for h in hits) or "No notes match.", secs)
 
@@ -186,6 +195,7 @@ def research(question: str, query: str, pages: list[tuple[str, str]], summary: s
 class Script:
     steps: list[Step]
     reply: str = ""
+    engine: str = "claude"  # who answered it, when played as history
     declined: str = "All right, I haven't sent it. The draft is above if you want to change it."
     state: str = "done"  # how the message ended when played as history; "failed" follows from a ``fail`` step
 
@@ -446,7 +456,19 @@ QUIET = Script([
 JOB = Script([
     call("schedule_list", {"days": 2}, "Tue 10:00 Studio crit (DSGN1150)", 0.5), call("list_board_tasks", {}, "ONI-6 [in-progress] (high) 'Essay two: first full draft'", 0.4),
 ], "Studio crit at 10:00, bring the second hinge [Calendar].\nEssay two is one draft behind plan [Board: ONI-6].")
+OUT_OF_ROOM = Script([
+    search("open questions", "Projects/Kelpie/Pressure Test Log.md: …a slow weep at gland two…"),
+    fail("You've hit your session limit.", "rate_limit"),
+])
 SIGNED_OUT = Script([fail("Not signed in to Claude: OAuth token has expired. Run `claude auth login` on the Mac.", "login")])
+
+SIGNED_OUT_HALFWAY = Script([search("open questions", "Projects/Kelpie/Pressure Test Log.md: …a slow weep at gland two…"), *SIGNED_OUT.steps])
+BACK = Script([Step("back")], "Claude works again. Your next message goes to it.")
+BY_CODEX = Script([
+    switch("login expired"),
+    read("Courses/LING1207/Essay Two Plan.md", "# Essay Two Plan\nArgue that prediction, not memory, explains the garden path data."),
+], "Section three makes three claims and none has a source yet. The one about reading times matters most: your note on garden path sentences names a study you can use.\n\n"
+   "Source: `Courses/LING1207/Essay Two Plan.md`.", engine="codex")
 
 # Live turns the opening scene starts by name (``demo:<name>`` as the engine prompt).
 SCENES = {
@@ -694,6 +716,8 @@ def events_of(script: Script, ids: Iterator[str]) -> Iterator[tuple[float, str, 
             yield step.secs, "taint", d
         elif step.kind == "fail":
             yield step.secs, "error", d
+        elif step.kind == "switch":
+            yield step.secs, "engine_switch", d
         elif step.kind == "spawn":
             yield 0.3, "tool_use", {"id": d["id"], "name": "Agent", "input": d["input"], "agent": None}
         elif step.kind == "spawned":
@@ -743,7 +767,7 @@ def seed_stream(threads: Any, trace: Any, now: float, rng: random.Random, histor
         with at(ts, rng):
             threads.finish_message(mid, "failed" if failed else script.state)
             if reply and not failed:
-                threads.append(session.id, "assistant", reply, engine="claude", channel=channel, turn_id=turn, reply_to=mid)
+                threads.append(session.id, "assistant", reply, engine=script.engine, channel=channel, turn_id=turn, reply_to=mid)
             threads.set_session(session.id, "claude", f"demo-{session.id}")
             threads.set_context_tokens(session.id, 31_000 + rng.randint(500, 9_000))
         if cut:
@@ -920,7 +944,8 @@ def seed(settings: Any, threads: Any, trace: Any, now: float, scenario: str) -> 
     seed_stage(Path(os.environ["STAGE_RUNS_DIR"]), now)
     seed_jobs(settings, now, rng, scenario)
     old = [(41.2, "dashboard", "Sourdough", "Why did the last loaf come out flat?", Script([], "The kitchen was at 17 degrees, so the dough was under-proofed. Give it three more hours."))]
-    late = [(-3, "dashboard", "LING1207", "Check section three for missing sources", SIGNED_OUT)] if scenario == "error" else []
+    unsourced = {"error": SIGNED_OUT, "codex": BY_CODEX, "neither": BY_CODEX}.get(scenario)
+    late = [(-3, "dashboard", "LING1207", "Check section three for missing sources", unsourced)] if unsourced else []
     quiet = [h for h in HISTORY if h[2] != "Sourdough"]  # so Sourdough is a stale Space and gets the archive offer
     seed_stream(threads, trace, now, rng, old + quiet + late)
     router = SpaceRouter(SpaceRegistry(settings.vault_dir), threads, settings.db_path("router.sqlite"))
@@ -932,17 +957,18 @@ def seed(settings: Any, threads: Any, trace: Any, now: float, scenario: str) -> 
 # ---- the fakes ---------------------------------------------------------------------------------------------------------
 
 class DemoEngine:
-    """Plays scripts where Claude would run: same events, same transcript writes, real approvals and Stop."""
+    """Plays scripts where Claude or Codex would run: same events, same transcript writes, real approvals and Stop."""
 
-    name = "claude"
-
-    def __init__(self, threads: Any, approvals: Any, usage: Any, settings: Any, speed: float = 1.0, signed_out: bool = False) -> None:
+    def __init__(self, threads: Any, approvals: Any, usage: Any, settings: Any, speed: float = 1.0, signed_out: bool = False, name: str = "claude") -> None:
+        self.name = name
         self.threads, self.approvals, self.usage, self.settings = threads, approvals, usage, settings
         self.speed, self.signed_out = max(speed, 0.01), signed_out
         self._ids = call_ids(random.Random(99))
         self._playing: dict[str, asyncio.Task] = {}
 
     def pick(self, request: Any) -> Script:
+        if self.name == "codex" and not self.usage.codex.ready:
+            return Script([fail("Codex is at its usage limit.", "rate_limit")])
         if self.signed_out:
             return SIGNED_OUT
         prompt = request.prompt.lower()
@@ -951,7 +977,8 @@ class DemoEngine:
             return drift() if name == "drift" else SCENES[name]
         if request.background:
             return JOB
-        for words, script in ((("fail", "error"), FAILS), (("text ", "send", "email", "message "), APPROVAL), (("look up", "search the web", "news", "weather"), WEB),
+        breaks = {"use up the limit": OUT_OF_ROOM, "sign claude out": SIGNED_OUT_HALFWAY} if self.name == "claude" else {"bring claude back": BACK}
+        for words, script in (*(((phrase,), script) for phrase, script in breaks.items()), (("fail", "error"), FAILS), (("text ", "send", "email", "message "), APPROVAL), (("look up", "search the web", "news", "weather"), WEB),
                               (("code", "table", "simulate"), RICH), (("long", "whole report"), LONG)):
             if any(w in prompt for w in words):
                 return script
@@ -989,18 +1016,30 @@ class DemoEngine:
         async def wait(seconds: float) -> None:
             await asyncio.sleep(seconds / self.speed)
 
+        async def doing(what: str, tool: str | None = None) -> None:
+            if self.name == "claude":  # Codex says nothing before a step is there
+                await emit(Event("doing", {"what": what, "tool": tool}))
+
         reply = script.reply
         for step in script.steps:
             d = step.data
+            if step.kind == "back":
+                self._claude_is(working=True)
+                continue
+            if step.kind != "taint" and not d.get("parent"):  # a helper's own steps are not announced
+                await doing("thinking")
+                await wait(0.3)
+                if step.kind in ("call", "spawn", "ask", "hold"):
+                    await doing("tool", full(d.get("name", "Agent")))
             if step.kind not in ("ask", "hold"):
                 for gap, kind, data in events_of(Script([step]), self._ids):
                     await wait(gap)
+                    if kind == "error":
+                        data = {**data, "resets_at": self._blocked(data["kind"], data["message"])}
                     if kind == "taint":
                         self.threads.add_taint(request.thread_id, data["reason"])
                     await emit(Event(kind, data))
                 if step.kind == "fail":
-                    if self.usage.outage:
-                        self.usage.outage.failed(d["kind"], d["message"])
                     return
                 if step.kind == "call" and d["ok"] and (touch := vault_touch(full(d["name"]), d["input"], d["output"], self.settings.vault_dir)):
                     await emit(Event("vault_touch", {**touch, "agent": d["parent"]}))
@@ -1016,6 +1055,7 @@ class DemoEngine:
             if not approved:
                 reply = script.declined
                 break
+        await doing("thinking")
         await wait(0.8)
         for bit in re.findall(r"\S+\s*|\s+", reply):  # word by word, at about the pace a model writes
             await wait(0.03)
@@ -1026,6 +1066,25 @@ class DemoEngine:
         self.threads.set_context_tokens(request.thread_id, 34_000)
         await emit(Event("result", {"text": reply, "session_id": "demo", "is_error": False, "cost_usd": 0.0, "turns": 1}))
 
+    def _blocked(self, kind: str, message: str) -> int | None:
+        """Record a failure where the engine it stands for would. Returns when its limit resets."""
+        if self.name == "codex":
+            return self.usage.codex.resets_at()
+        if kind == "rate_limit":
+            self._claude_is(working=False)
+            return self.usage.snapshot.resets_at
+        if self.usage.outage:
+            self.usage.outage.failed(kind, message)
+        return None
+
+    def _claude_is(self, working: bool) -> None:
+        self.usage.update(claude_usage(0.34 if working else 1.0, 0.52, "allowed" if working else "rejected"))
+        if working and self.usage.outage:
+            self.usage.outage.succeeded()
+
+    async def warm(self, request: Any) -> bool:
+        return self.name == "claude" and request.thread_id not in self._playing
+
     def untaint(self, thread_id: str) -> int:
         self.threads.clear_taint(thread_id)
         return self.approvals.release_taint(thread_id)
@@ -1034,6 +1093,11 @@ class DemoEngine:
         self.approvals.deny_all(thread_id)
         task = self._playing.get(thread_id)
         return bool(task and task.cancel())
+
+
+def claude_usage(five: float, seven: float, status: str = "allowed", now: float | None = None) -> dict[str, Any]:
+    """A rate-limit record as Claude sends it."""
+    return {"status": status, "resetsAt": int((now or time.time()) + 2 * HOUR), "unifiedWindows": {"five_hour": {"utilization": five}, "seven_day": {"utilization": seven}}}
 
 
 def demo_limits(scenario: str) -> type:
@@ -1053,7 +1117,7 @@ def demo_limits(scenario: str) -> type:
                 return {**out, "codex": {"error": "Codex hasn't recorded its limits yet: they appear after its first turn."},
                         "elevenlabs": {"error": "ElevenLabs refused the balance check (503)." if refused else "ELEVENLABS_API_KEY is not set in Oni's .env."},
                         "runpod": {**pod, "account_error": "RunPod refused the balance check (503)." if refused else "RUNPOD_API_KEY is not set in Oni's .env."}}
-            return {**out, "codex": {"five_hour": {"used": 0.12, "window_minutes": 300, "resets_at": now + 2.4 * HOUR}, "weekly": {"used": 0.74, "window_minutes": 10080, "resets_at": now + 3.1 * DAY},
+            return {**out, "codex": {"five_hour": {"used": 1.0 if scenario == "neither" else 0.12, "window_minutes": 300, "resets_at": now + 2.4 * HOUR}, "weekly": {"used": 0.74, "window_minutes": 10080, "resets_at": now + 3.1 * DAY},
                                      "credits": None, "seen_at": now - 5 * HOUR, "plan": "plus"},
                     "elevenlabs": {"used": 18_420, "limit": 40_000, "left": 21_580, "tier": "starter", "resets_at": now + 11 * DAY, "floor": 3000},
                     "runpod": {**pod, "balance": 13.27, "spend_per_hour": 0.0}}
@@ -1074,10 +1138,14 @@ class DemoNotifier:
         return "Notified Mohit."
 
 
-async def _quick(*_: Any, **__: Any) -> AsyncIterator[Any]:
-    """Stands in for the SDK's ``query`` under ``oni.quick``: the router, Working Log and probes get an empty answer."""
-    return
-    yield
+async def _quick(*_: Any, prompt: str = "", **__: Any) -> AsyncIterator[Any]:
+    """Stands in for the SDK's ``query`` under ``oni.quick``: the router, Working Log and probes get an empty answer. Only a
+    message about a choir gets one, the offer to make a Space."""
+    if "choir" in prompt.lower():
+        from claude_agent_sdk import ResultMessage
+
+        offer = {"new_space": {"name": "Harbour Choir", "description": "Rehearsals, scores and concerts of the harbour choir."}}
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id="demo", result=json.dumps(offer))
 
 
 # ---- putting it together -----------------------------------------------------------------------------------------------
@@ -1087,6 +1155,7 @@ def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None =
     from oni import server
     from oni.approvals import ApprovalBroker
     from oni.config import get_settings
+    from oni.engine.failover import FailoverEngine
     from oni.threads import ThreadStore
     from oni.trace_store import TraceStore
     from oni.usage import UsageTracker
@@ -1099,13 +1168,17 @@ def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None =
     if notes:
         grow_vault(settings.vault_dir, notes, random.Random(2000))
     if scenario != "empty":
-        five, seven = {"busy": (0.78, 0.61), "error": (0.02, 0.44)}.get(scenario, (0.34, 0.52))
-        usage.update({"status": "allowed_warning" if scenario == "busy" else "allowed", "resetsAt": int(now + 2 * HOUR),
-                      "unifiedWindows": {"five_hour": {"utilization": five}, "seven_day": {"utilization": seven}}})
-    engine = DemoEngine(threads, approvals, usage, settings, speed, signed_out=scenario == "error")
+        five, seven = {"busy": (0.78, 0.61), "error": (0.02, 0.44), "limit": (1.0, 0.71)}.get(scenario, (0.34, 0.52))
+        status = {"busy": "allowed_warning", "limit": "rejected"}.get(scenario, "allowed")
+        usage.update(claude_usage(five, seven, status, max(now, time.time()) if scenario == "limit" else now))
+    engine: Any = DemoEngine(threads, approvals, usage, settings, speed, signed_out=scenario == "error")
+    if scenario != "error":  # Oni's own failover, between two scripted engines
+        engine = FailoverEngine(engine, DemoEngine(threads, approvals, usage, settings, speed, name="codex"), usage)
+    if scenario == "neither":
+        usage.codex.update({"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": int(time.time() + 1.5 * HOUR)}})
     with mock.patch("oni.dashboard_routes.Limits", demo_limits(scenario)):
         app = server.create_app(engine=engine, threads=threads, approvals=approvals, usage=usage, settings=settings, schedule_jobs=False, trace=trace, notifier=DemoNotifier())
-    if scenario == "error":
+    if scenario in ("error", "codex", "neither"):
         usage.outage.failed("login", SIGNED_OUT.steps[0].data["message"])
     app.state.demo = scenario
     return app
