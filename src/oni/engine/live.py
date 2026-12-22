@@ -52,7 +52,7 @@ class LiveProcess:
 
     def __init__(self, factory: Callable[..., Any], options: ClaudeAgentOptions) -> None:
         self.fixed = fixed_part(options)
-        self.session_id: str | None = None  # the session it holds, known after its first answer
+        self.session_id = options.resume  # the session it holds; a new one is known after its first answer
         self.turns = 0
         self.client: Any = None
         self.spoiled = False  # it said something nobody asked for, or a turn went wrong: never use it again
@@ -129,8 +129,8 @@ class LiveProcess:
 
     def fits(self, options: ClaudeAgentOptions) -> bool:
         """Can this process take the turn these options describe, as if it had been started for it?"""
-        return (not self.spoiled and not self._active and self._ready.is_set() and options.resume is not None
-                and options.resume == self.session_id and self.fixed == fixed_part(options))
+        return (not self.spoiled and not self._active and options.resume is not None and options.resume == self.session_id
+                and self.fixed == fixed_part(options))
 
     def rest(self, expired: Callable[[], Any] | None) -> None:
         """Call ``expired`` when nobody has asked anything for a while (``None``: it is needed again)."""
@@ -167,6 +167,9 @@ class LiveProcesses:
         if ending := [task for task, owner in self._closing.items() if owner == thread_id]:
             await asyncio.wait(ending)
         return None
+
+    def __contains__(self, thread_id: str) -> bool:
+        return thread_id in self._idle
 
     def keep(self, thread_id: str, process: LiveProcess) -> None:
         self._idle[thread_id] = process

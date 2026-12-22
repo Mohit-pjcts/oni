@@ -174,6 +174,11 @@ def build_stream_router(stream: SpaceStream, router: SpaceRouter, spaces: SpaceR
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
+    @api.post("/stream/warm")
+    async def warm(space: str = NO_SPACE):
+        """He is about to write in this Space (the box got the focus, say). Safe to call often; costs no model call."""
+        return {"warm": await stream.warm(space)}
+
     @api.get("/stream")
     async def page(before: int | None = None, limit: int = Query(50, ge=1, le=200), space: str | None = None,
                    q: str | None = None, since: float | None = None, after: int | None = None):

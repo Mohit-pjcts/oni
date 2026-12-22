@@ -501,6 +501,14 @@ class SpaceStream:
                          + "\n\n".join(lines))
         return "\n\n".join(parts)
 
+    async def warm(self, space: str) -> bool:
+        """Mohit is about to write in this Space: let the engine get its session ready. Changes nothing anyone can see."""
+        session = self.threads.open_session(space)
+        if session is None or space in self._running or not hasattr(self.turns.engine, "warm"):
+            return False
+        found, cwd = self._context(space)
+        return await self.turns.engine.warm(TurnRequest(session.id, "", space=found.id if found else None, cwd=cwd))
+
     async def _run(self, item: Item) -> Outcome:
         session = self.threads.session_for(item.space)
         msg = self.threads.message(item.message_id)

@@ -312,6 +312,82 @@ async def test_stop_ends_the_process_and_the_next_message_resumes_in_a_new_one()
     await engine.close()
 
 
+# ------------------------------------------------------------ warming up
+
+
+async def test_a_warmed_process_takes_the_next_message_of_its_session(tmp_path):
+    engine, threads = make()
+    s = threads.session_for("Kites")
+    where = {"space": "Kites", "cwd": str(tmp_path / "k")}
+    assert await engine.warm(TurnRequest(s.id, "", **where)) is False  # no conversation yet, so nothing to resume
+    await say(engine, s.id, "one", **where)
+    assert await engine.warm(TurnRequest(s.id, "", **where)) is False  # it already has one waiting
+    await engine.close()
+    assert await engine.warm(TurnRequest(s.id, "", **where)) is True
+    await asyncio.sleep(0)
+    assert started() == 2 and FakeClient.last.prompt is None and FakeClient.last.options.resume == "sdk-0"
+    refused = await FakeClient.last.options.can_use_tool("mcp__oni__search_vault", {"query": "x"}, Agentless())
+    assert isinstance(refused, PermissionResultDeny)
+    assert (await say(engine, s.id, "two", **where))[-1].data["text"] == "re: two" and started() == 2
+    assert [m.content for m in threads.messages(s.id)] == ["one", "re: one", "two", "re: two"]
+    await engine.close()
+
+
+async def test_a_warmed_process_carries_the_sessions_taint_and_is_not_used_when_it_does_not_fit(tmp_path):
+    states = []
+
+    async def script(options, client):
+        states.append(engine._states[s.id].tainted)
+        yield result(session_of(client))
+
+    engine, threads = make(script)
+    s = threads.session_for("Kites")
+    await say(engine, s.id, "one")
+    await engine.close()
+    await engine.warm(TurnRequest(s.id, ""))
+    threads.add_taint(s.id, "a page from a stranger")  # after the process started
+    await say(engine, s.id, "two")
+    assert states == [False, True] and started() == 2
+    await engine.close()
+    await engine.warm(TurnRequest(s.id, ""))
+    await asyncio.sleep(0)
+    warmed = FakeClient.last
+    await say(engine, s.id, "three", cwd=str(tmp_path / "elsewhere"))
+    assert warmed.closed and warmed.prompt is None and started() == 4
+    await engine.close()
+
+
+async def test_a_warmed_process_that_never_started_costs_nothing_but_the_wait():
+    engine, threads = make()
+    s = threads.session_for("Kites")
+    await say(engine, s.id, "one")
+    await engine.close()
+    good, engine._client_factory = engine._client_factory, lambda options: (_ for _ in ()).throw(RuntimeError("no such program"))
+    assert await engine.warm(TurnRequest(s.id, ""))
+    engine._client_factory = good
+    events = await say(engine, s.id, "two")
+    assert "error" not in kinds(events) and events[-1].data["text"] == "re: two"
+    await engine.close()
+
+
+async def test_nothing_is_warmed_while_a_turn_runs_or_when_codex_has_the_session():
+    async def script(options, client):
+        if client.prompt == "long":
+            assert await engine.warm(TurnRequest(s.id, "")) is False
+        yield result(session_of(client))
+
+    engine, threads = make(script)
+    s = threads.session_for("Kites")
+    await say(engine, s.id, "one")
+    assert "error" not in kinds(await say(engine, s.id, "long")) and started() == 1
+    await engine.close()
+    threads.set_session(s.id, "codex", "codex-1")
+    assert await engine.warm(TurnRequest(s.id, "")) is False
+    engine.usage.snapshot.status = "rejected"
+    fallback = make()[0]
+    assert await FailoverEngine(engine, fallback, engine.usage).warm(TurnRequest(s.id, "")) is False
+
+
 # ------------------------------------------------------------ dying, limits, shutdown
 
 

@@ -67,6 +67,11 @@ class FailoverEngine:
         b = await self.fallback.stop(thread_id)
         return a or b
 
+    async def warm(self, request: TurnRequest) -> bool:
+        """Get the engine that will answer ready, when it has something to get ready."""
+        engine = self.fallback if self._primary_blocked() else self.primary
+        return await engine.warm(request) if hasattr(engine, "warm") else False
+
     async def close(self) -> None:
         for engine in (self.primary, self.fallback):
             if close := getattr(engine, "close", None):

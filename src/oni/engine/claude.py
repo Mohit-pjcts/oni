@@ -307,8 +307,7 @@ class ClaudeEngine:
         self._states[thread.id] = state
         self._requests[thread.id] = request
         self._stopping.discard(thread.id)
-        model = request.model or (BACKGROUND_MODEL if request.background else
-                                  os.environ.get("ONI_MODEL", DEFAULT_MODEL))
+        model = self._model(request)
         options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space,
                                      watched=not request.background)
         await emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
@@ -334,6 +333,30 @@ class ClaudeEngine:
                 self._states.pop(thread.id, None)
                 self._requests.pop(thread.id, None)
                 self._stopping.discard(thread.id)
+
+    @staticmethod
+    def _model(request: TurnRequest) -> str:
+        return request.model or (BACKGROUND_MODEL if request.background else os.environ.get("ONI_MODEL", DEFAULT_MODEL))
+
+    async def warm(self, request: TurnRequest) -> bool:
+        """Start the process this session's next message will need, so that message need not wait for it. No model call: the
+        process waits like one that has answered, under the same limits, and only a turn can make it do anything."""
+        thread = self.threads.get(request.thread_id)
+        if thread is None or thread.kind != "space" or thread.engine != self.name or not thread.session_id or thread.id in self._live:
+            return False
+        lock = self._sessions.setdefault(thread.id, asyncio.Lock())
+        if lock.locked():  # a turn is running, and will leave its own process behind
+            return False
+
+        async def nowhere(event: Event) -> None:
+            return None
+
+        async with lock:
+            await self._live.take(thread.id, None)  # one of this session may still be ending
+            options = self.build_options(TurnState(thread.id), nowhere, thread.session_id, self._model(request),
+                                         cwd=request.cwd, space=request.space)
+            self._live.keep(thread.id, LiveProcess(self._client_factory, options))
+        return True
 
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""
