@@ -91,13 +91,24 @@ _Avoid_: background job, queued turn
 ## Oni v2 additions
 
 **Engine**:
-The model runtime that answers a turn: Claude (Agent SDK, on the subscription) now,
-Codex (ChatGPT subscription) as a failover engine in Phase B.
+The model runtime that answers a turn: Claude (Agent SDK, on the subscription), or Codex
+(app server, on the ChatGPT subscription) while Claude cannot.
 _Avoid_: model, brain (in code)
+
+**Gate**:
+The one check every tool call passes, whichever engine asks: allow, refuse, or wait for Mohit's
+click. It also taints the session after a call that returned somebody else's text.
+_Avoid_: permission check, filter
+
+**Failover**:
+Codex answering while Claude is at its usage limit or signed out. Not used when Claude crashes.
+
+**Handover**:
+What Claude had already done for a message when Codex took it over: each call with its outcome.
 
 **oni-tools**:
 The standalone MCP server (127.0.0.1, streamable HTTP) holding all of Oni's tools. The
-Claude engine, the `oni` terminal launcher and a future Codex engine all mount it.
+Claude engine and the `oni` terminal launcher mount it; for Codex, Oni calls it itself.
 _Avoid_: plugin, skills (those are instruction files, not tools)
 
 **Tainted turn**:

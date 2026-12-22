@@ -324,7 +324,7 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     if tool_name == "Bash":
         command = str(tool_input.get("command", ""))
         if _OWN_SWITCHES.search(command):
-            return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot do them for him")
+            return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot make them")
         if names_trusted_note(command):
             return Decision("ask", "This command references Trusted Sources")
 

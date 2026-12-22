@@ -33,7 +33,7 @@ Each Space has its own queue, Working Log and output folder. The Media view can 
 The Stream and its controls are available on the Mac over loopback. Shortcuts use the phone endpoint.
 
 Why a standalone tool server: the same tools serve the dashboard, the plain-terminal
-`oni` launcher and, later, a Codex engine for failover when Claude limits are hit.
+`oni` launcher and Codex, which takes over when Claude is at its usage limit or signed out.
 
 ## Quick start
 
@@ -56,7 +56,7 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 | Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
 | Vault: hybrid search (bge-small + BM25, cross-encoder rerank for question-like queries; all local), cited paths, write-back, authorship rules | live-verified, ~40 ms per search. The right note is within the 10 results returned 98% of the time on 47 questions mined from real v1 usage, 98% on 47 and 100% on 26 self-written ones (`python -m evals.vault_recall`). Weaker: the right note is FIRST only 38% of the time on real keyword-style queries (79% on self-written questions). Flags LOW CONFIDENCE when nothing clearly answers. Needs `.[semantic]` |
 | Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
-| Codex failover engine (read-mostly fallback) | live-verified with a *simulated* Claude limit (`scripts/live_failover.py`); a real limit not yet hit |
+| Codex as a full second engine: same tools, prompt, approvals and taint gate; takes over at a usage limit or an expired login, for conversations, scheduled tasks, automations and the brief | live-verified on the ChatGPT plan: 7 cases of the agent eval once each at low effort (`python -m evals.agent --engine codex`: a declined send, an injected email, a web lookup, file and shell work, a restricted job, a cited Vault answer, a calendar event), and a handover after a *simulated* login expiry (`scripts/live_failover.py`). NOT verified: a real Claude limit or expiry, Talk, the phone, PDFs and pictures through Codex |
 | Board (kanban) and Calendar: Oni edits them through tools, Mohit edits by hand, both see each other's changes | tool and endpoint tests; Oni's `schedule_*` calendar tools not yet run live through the model |
 | Memory = the Vault only (no facts store, no review queue): Oni writes durable things back as it hears them, and a quiet-time Haiku memory pass reads only Mohit's and Oni's messages and saves what was missed | live-verified: "remember I prefer oat milk" in the dashboard chat, recalled from a brand-new thread with the note cited; the memory pass ran, found it already saved, wrote nothing |
 | Automations (pre-approved sends to exact recipients) and the opt-in daily brief | live-verified permissions with a fake send tool (`scripts/live_background.py`); brief not run against real Gmail/Calendar |

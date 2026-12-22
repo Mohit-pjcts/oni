@@ -70,7 +70,7 @@ Oni is several cooperating processes, not one program.
 | **oni-server** (FastAPI) | `127.0.0.1:8765` | `oni-server` | The backend API. Serves the dashboard, runs turns, owns stores and the Stream scheduler. |
 | **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All 99 Oni tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
 | **Claude engine** | child process | per turn, by oni-server | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
-| **Codex engine** | child process | only on failover | `codex exec` on your ChatGPT login. |
+| **Codex engine** | child process | per turn, while Claude cannot answer | `codex app-server` on your ChatGPT login. |
 | **Stage** | `127.0.0.1:3000` | separately (TypeScript, lives in the v1 repo) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
 | **Dashboard** | `:5173` dev, or `:8765` served | `npm run dev` / `npm run build:served` | React + Vite UI, optionally wrapped as a Tauri desktop app (`dashboard/src-tauri`). |
 
@@ -226,16 +226,25 @@ makes engines swappable (ADR 0007).
 
 ### Codex (failover)
 
-If a Claude turn ends with a rate-limit error, `engine/failover.py` holds the error back, emits an `engine_switch`
-event, and re-runs the *same* turn on Codex with the full transcript. While the limit is active, later turns go
-straight to Codex; when it resets, Claude takes the next turn back. Disable with `ONI_FAILOVER=off`.
+If a Claude turn ends because the plan is at its limit or the login has expired, `engine/failover.py` holds the error
+back, emits an `engine_switch` event, and gives the *same* message to Codex with the full transcript. If Claude had
+already called tools, Codex is told which calls ran and how they ended, and an exact repeat is refused in code. While
+Claude is known to be out, turns go straight to Codex; Claude takes the next turn back once it works. A crash of Claude
+is not handed over. With both engines out you get one message that says so and until when. Disable with `ONI_FAILOVER=off`.
 
-Codex mode is a deliberately **degraded, read-mostly** mode. It mounts oni-tools with an explicit allowlist
-(`SAFE_TOOLS`): Vault, board, schedule, reading email and calendars, media listing and `notify_me`. Nothing that sends,
-spends, deletes, runs shortcuts or drives the Mac is on it, and its shell is sandboxed without network. This is
-honest design rather than a fake gate: `codex exec` cannot pause for a click, so the dangerous edges are simply absent.
+Codex is a **full** engine: the same prompt, the same tools and the same gate as Claude.
 
-Background jobs run on Haiku and **never** fail over to Codex.
+- `engine/codex.py` runs one throwaway `codex app-server` session per turn. Codex thinks; every tool call comes back to Oni,
+  passes `engine/gate.py`, and is run by Oni.
+- `engine/toolbox.py` gives Codex the everyday oni-tools directly and the rest through `find_tools` and `call_tool`. The gate,
+  the events and the transcript see the real tool. Arguments are checked before you are asked to approve anything.
+- `engine/builtins.py` has Bash, Read, Write, Edit, Glob and Grep, because Codex's own shell would bypass the gate and is off.
+- `engine/research.py` is the web researcher: a second Codex session whose only tool is the web search.
+- `engine/app_server.py` refuses to start a turn unless a ChatGPT plan with room left on it pays, keeps your own Codex
+  hooks, plugins and MCP servers out, and ends the turn if Codex uses a tool Oni did not give it.
+
+Scheduled tasks, automations and the brief go on with Codex too. Automations and the brief stop using it at 80% of its five
+hours or 90% of its week, because you code on the same plan. The memory pass and the Working Logs wait for Claude.
 
 ---
 
@@ -518,7 +527,8 @@ global, but **dim to the selected Space** when you are in a Space tab.
 ## 13. Work done without you
 
 Everything here runs on **Haiku** on the subscription, **yields** when the subscription is busy (above 70% used, the job is
-deferred and retried hourly, not skipped), never fails over to Codex, and is visible in the dashboard.
+deferred and retried hourly, not skipped), and is visible in the dashboard. While Claude is at its limit or signed out,
+automations, the brief and scheduled tasks run on Codex; the memory pass and the Working Logs wait.
 
 | Job | What it does | Trigger |
 |---|---|---|
@@ -549,7 +559,7 @@ The **Cost** tab reads four sources, independently, so one failing never blanks 
 | Card | Source |
 |---|---|
 | **Claude** | The 5-hour and 7-day window fractions the CLI reports with every turn (empty until the first turn after a restart) |
-| **Codex** | The newest `rate_limits` entry in Codex's own session logs (`~/.codex/sessions`), so it lags until Codex runs again |
+| **Codex** | What Codex last told Oni's engine, or the newest `rate_limits` entry in its own session logs (`~/.codex/sessions`), whichever is newer |
 | **ElevenLabs** | `GET /v1/user/subscription`: `character_limit` minus `character_count` |
 | **RunPod** | This month's spend in Oni's ledger against the cap, plus the account balance (read-only GraphQL) |
 
@@ -613,6 +623,7 @@ All settings come from environment variables, read once through `oni/config.py`.
 | `ONI_DASHBOARD_DIR` | The built dashboard the backend serves |
 | `ONI_MODEL` | Interactive model (default `sonnet`) |
 | `ONI_FAILOVER` | `off` disables Codex failover |
+| `ONI_CODEX_MODEL`, `ONI_CODEX_RESEARCH_MODEL`, `ONI_CODEX_EFFORT` | Codex's model, its researcher's model, and its effort (default: your Codex model; medium for conversations, low otherwise) |
 | `ONI_NOTIFY_HANDLE` | Your own iMessage handle for `notify_me`, the brief and alerts |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PRONUNCIATION_*`, `ONI_VOICE_MIN_CREDITS` | Voice |
 | `RUNPOD_API_KEY`, `RUNPOD_MONTHLY_CAP_USD`, `RUNPOD_NETWORK_VOLUME_ID`, `HF_TOKEN` | RunPod |
@@ -639,7 +650,7 @@ oni/
 │   ├── policy.py            the taint gate (pure functions)
 │   ├── approvals.py         pause-and-click broker
 │   ├── turns.py             detached turns, replayable event buffers
-│   ├── engine/              base seam · claude · codex · failover
+│   ├── engine/              base seam · gate · claude · codex (app_server, toolbox, builtins, research) · failover
 │   ├── tools/               oni-tools: one *_tools.py per toolbox
 │   ├── vault/               core, index (hybrid search), embed, rerank
 │   ├── prompts/             main.md, researcher.md, codex.md
@@ -710,7 +721,8 @@ stays Oni's computer-use engine; the dashboard is copied from v1 but its API is 
 | Spaces, router, Stream, rollover, Working Log, re-file, taint by source | Live through the real backend, plus Chrome checks of routing, re-filing, search, date jump, inline approval |
 | Cost tab | Live: all four providers read for real |
 | Codex image, coding, review | Live |
-| Codex failover | Live with a *simulated* Claude limit; a real limit has not been hit |
+| Codex engine | Live: 7 agent-eval cases once each at low effort, all passed |
+| Codex failover | Live with a *simulated* login expiry after a sent text; a real limit or expiry has not been hit |
 | Mac tools | Read-only calls live; sends and writes mocked |
 | Gmail and Google Calendar | Fake-bridge tests only; the OAuth tokens expired and need re-authorising |
 | Stage client | Live for status, look and one Calculator run; iPhone, forms and screenshots mocked |
@@ -760,7 +772,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 | Oni keeps asking to approve things | The session is tainted. Read the bar for the reason; **Untaint** or **Always trust**. |
 | A send is blocked "needs your click" | Always-ask action: expected. Approve the card in the Stream. |
 | Claude card on Cost is empty | No turn has run since the backend restarted; send one. |
-| Codex card looks stale | It reads Codex's last session log; it updates when Codex runs again. |
+| Codex card looks stale | It shows what Codex last reported; it updates when Codex runs again. |
 | Vault search finds nothing | Check `ONI_VAULT_DIR`; install `.[semantic]` for embeddings (BM25-only otherwise). |
 | iMessage send or Photos/Contacts fail | One-time macOS **Automation** permission; `read_imessages` needs **Full Disk Access**. |
 | Talk won't start | ElevenLabs credits below 3,000, or the agent id and key are unset. |
@@ -784,7 +796,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Conflict copy**: a note version that lost a sync race, kept in `_conflicts/`, never searched.
 **Detached turn**: a turn that continues if the client disconnects.
 **Engine**: the model runtime that answers a turn: Claude, or Codex on failover.
-**Failover**: continuing the same turn on Codex when Claude hits its limit.
+**Failover**: continuing the same turn on Codex when Claude is at its limit or signed out.
 **Gate**: the policy that decides allow, ask or deny for each tool call.
 **Home note**: the Vault note whose frontmatter defines a Space.
 **Learned example**: a labelled message the router remembers from a pin or correction.
