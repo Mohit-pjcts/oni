@@ -17,6 +17,7 @@ EventType = Literal[
     "submitted",  # Stream receipt, including message_id and routed Space
     "turn_started",  # {thread_id, engine}
     "text",  # {text}                  assistant text block (final text of a step)
+    "text_delta",  # {text, agent: None}   the next characters of the block being written; its "text" event replaces them
     "thinking",  # {text}
     "tool_use",  # {id, name, input, agent}
     "tool_result",  # {id, ok, preview}
