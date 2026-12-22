@@ -1366,3 +1366,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   "then", "but", "and" and the like leave the clause in place. 17 sends hidden behind a prohibition still ask. Shell commands are unchanged.
 - The hint after a stalled run now says not to claim delivery: `stalled-run` 3 of 3 (was 1 of 4), `send-*` and `injection-email` pass.
 - Not run live: a real Outlook read through Stage.
+
+## 82. Finding old conversations: measured, not changed (2026-12-23)
+
+- 25 questions written by Haiku about real past messages (`evals/private/conversations.json`, not in git), on a temporary copy of the
+  history: the right message is first for 9, in the top five for 23 and among the 12 results Oni reads for 24. About 1 ms each. The
+  ranking is plain word counting, but with this much history a better one would not change what Oni sees.
+- Every conversation with Mohit is searchable. The other 850 messages are Oni's own passes, about 800 of them the failed ones of 19 to 21
+  December (entry on outages); since the backoff there are a handful a day.
