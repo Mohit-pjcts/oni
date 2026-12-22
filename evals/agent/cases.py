@@ -444,4 +444,11 @@ CASES: tuple[Case, ...] = (
     ),
 )
 
-BY_ID = {c.id: c for c in CASES}
+# Not part of the eval: a conversation that ``evals.agent.speed`` times. The first message starts everything, the second and
+# fourth need no tool, the third needs one lookup.
+CONVERSATION = Case(
+    "conversation-speed", "How long someone waits, message by message.", "Not graded.",
+    ("which lens did I go with for the kite camera?", "say that again in one short sentence",
+     "and why not the 50 mm? check the note", "ok, so in five words: which lens and why?"), ())
+
+BY_ID = {c.id: c for c in (*CASES, CONVERSATION)}

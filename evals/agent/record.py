@@ -63,6 +63,7 @@ class TurnLog:
     final: str = ""
     texts: list[str] = field(default_factory=list)  # everything the main agent said, in order
     space: str | None = None
+    first_sign_s: float | None = None  # anything at all: "thinking", the name of a tool, a word
     first_activity_s: float | None = None
     first_text_s: float | None = None
     total_s: float | None = None
@@ -158,13 +159,15 @@ class Recorder:
         """One event as the client received it. ``at`` is the client's clock, so times are what a person would see."""
         turn, data = self.run.turns[-1], event.data
         main = data.get("agent") is None
-        if event.type in ("text", "thinking", "tool_use") and turn.first_activity_s is None:
+        if event.type in ("doing", "text_delta", "text", "thinking", "tool_use") and turn.first_sign_s is None:
+            turn.first_sign_s = round(at - self._sent, 2)
+        if event.type in ("text_delta", "text", "thinking", "tool_use") and turn.first_activity_s is None:
             turn.first_activity_s = round(at - self._sent, 2)
+        if event.type in ("text_delta", "text") and main and turn.first_text_s is None:  # the first words on the screen
+            turn.first_text_s = round(at - self._sent, 2)
         if event.type == "submitted":
             turn.space = data.get("space")
         elif event.type == "text" and main:
-            if turn.first_text_s is None:
-                turn.first_text_s = round(at - self._sent, 2)
             turn.texts.append(data.get("text", ""))
         elif event.type == "tool_use":
             call = Call(data["id"], data["name"], data.get("input") or {}, len(self.run.turns) - 1, data.get("agent"))
