@@ -1,0 +1,4 @@
+# Two false alarms in the first commit: the keys are blank in .env.example, and the rule reads on into the next line.
+# These are exact fingerprints, so a real key added to that file later is still caught.
+5dd5ca73a89a7c1eb6d64184b21fe2e684f18124:.env.example:generic-api-key:6
+5dd5ca73a89a7c1eb6d64184b21fe2e684f18124:.env.example:generic-api-key:9
