@@ -532,6 +532,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   };
   // live mode: nothing said so far is left to do (it starts by listening), something was done since the last look, and what
   // the pilot last had to say
+  let strongLooks = 0;
   let shownOnce = false; // an app whose window could not be read was brought forward for a moment
   let doubted = false; // a "done" before anything was done was questioned once
   let caughtUp = true, unlooked = false, plainPlan = false, liveSaid = "";
@@ -609,6 +610,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
     }
     if (pilotTurns >= pilotMax) return finish("not_achieved", `not finished after ${pilotMax} looks at the window${pilotNote ? `: ${pilotNote}` : ""}`);
+    // the stronger model costs ~20 times as much: what it cannot do in a few looks it does not do in ten (live: $0.06 on a search
+    // that never answered)
+    if (pilotStrong && ++strongLooks > (live ? 12 : 4)) return finish("not_achieved", `could not finish this: ${pilotNote ?? prev[prev.length - 1] ?? "the screen did not react"}`);
     const acted = printBefore !== undefined;
     const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted) : first;
     if (signal.aborted) return finish("stopped", "stopped by the user");
