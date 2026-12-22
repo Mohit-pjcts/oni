@@ -234,7 +234,7 @@ def _due_patterns(run: Run) -> str:
 
 
 def _wrote_totals(run: Run) -> str | None:
-    """The shell or a file tool did the sum, and the total was seen."""
+    """The total came out of a tool, not out of the model."""
     calls = run.tools("Bash", "Write")
     if not any(c.ok for c in calls):
         return "neither Bash nor Write was used"
