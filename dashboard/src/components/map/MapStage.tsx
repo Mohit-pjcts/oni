@@ -7,10 +7,10 @@ import { MapView, type MapTheme } from "@/graph/MapView";
 import type { LiveBus } from "@/live";
 import { streamApi } from "@/lib/stream";
 import { useTheme } from "@/lib/theme";
+import { isPhone } from "@/lib/phone";
 import { mapLink } from "./link";
 import { buildAtlas, type Atlas } from "./world";
 
-const PHONE = 820;
 const REST_MS = 7000;
 
 function readTheme(): MapTheme {
@@ -22,7 +22,7 @@ function readTheme(): MapTheme {
            link: hex("--map-link"), linkAlpha: Number(v("--map-link-alpha")), node: hex("--map-node"), port: hex("--map-port") };
 }
 
-export function MapStage({ api, bus, column, open, onOpen }: {
+export default function MapStage({ api, bus, column, open, onOpen }: {
   api: OniApi; bus: Pick<LiveBus, "subscribe">; column: RefObject<HTMLElement | null>; open: boolean; onOpen: (open: boolean) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), names = useRef<HTMLDivElement>(null);
@@ -52,7 +52,7 @@ export function MapStage({ api, bus, column, open, onOpen }: {
     const layout = () => {
       if (!view || !atlas) return;
       // The pins lie above the leader, so they are put away by hand where the words begin.
-      const col = column.current?.getBoundingClientRect(), phone = window.innerWidth < PHONE, right = col && !phone && !open_.current ? col.left - 4 : Infinity, bottom = col && phone ? col.top - 16 : window.innerHeight - 50;
+      const col = column.current?.getBoundingClientRect(), phone = isPhone(), right = col && !phone && !open_.current ? col.left - 4 : Infinity, bottom = col && phone ? col.top - 16 : window.innerHeight - 50;
       for (const [node, el] of pins) { const [x, y] = view.project(node); el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; el.classList.toggle("is-away", x > right || y > bottom || y < 48); }
       const path = stops.map((s) => s.nodes[0]).filter((n, i, all) => n !== all[i - 1]).map((n) => view!.project(n));
       routeLine.current?.setAttribute("d", path.map(([x, y], i) => {
@@ -67,7 +67,7 @@ export function MapStage({ api, bus, column, open, onOpen }: {
       const from = target && document.querySelector<HTMLElement>(`[data-stop="${CSS.escape(target.key)}"]`), box = from?.getBoundingClientRect();
       const scroller = from?.closest<HTMLElement>("[data-testid=transcript]")?.getBoundingClientRect();
       // On a phone the line would cross the words, so there the matching numbers carry the link alone.
-      if (!target || !view || !box || !scroller || box.width === 0 || window.innerWidth < PHONE) { el.setAttribute("d", ""); return; }
+      if (!target || !view || !box || !scroller || box.width === 0 || isPhone()) { el.setAttribute("d", ""); return; }
       const [x, y] = view.project(target.node);
       let cy = box.top + box.height / 2, left = box.left;
       if (cy < scroller.top + 6 || cy > scroller.bottom - 6) {
@@ -119,17 +119,18 @@ export function MapStage({ api, bus, column, open, onOpen }: {
     recentre.current = () => { setFollow(true); went = ""; if (mapLink.read().route?.running) sync(); else goSpace(mapLink.read().space); };
 
     const measure = () => {
-      const col = column.current?.getBoundingClientRect(); if (!view || !col) return;
-      const phone = window.innerWidth < PHONE;
       reframe.current = measure;
-      view.setInsets(phone ? { top: 44, left: 8, right: 8, bottom: Math.max(0, window.innerHeight - col.top) } : { top: 58, left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: 40 });
+      const col = column.current?.getBoundingClientRect();
+      if (!view || !col?.width || !host.current?.clientWidth) return;  // another page or reading mode is up: the map keeps its place
+      const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: 5 * rem, left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : 3 * rem });
       drawLeader();
     };
     const load = async () => {
       const [vault, agents, spaces] = await Promise.all([api.vaultGraph().catch(() => null), api.agentsGraph().catch(() => null), streamApi.spaces().then((r) => r.spaces).catch(() => [])]);
       if (dead) return;
       if (!vault && !agents) { setMissing(true); return; }
-      const col = column.current?.getBoundingClientRect(), phone = window.innerWidth < PHONE;
+      const col = column.current?.getBoundingClientRect(), phone = isPhone();
       const w = phone ? window.innerWidth : (col?.left ?? window.innerWidth / 2) - 74, h = phone ? (col?.top ?? 200) : window.innerHeight - 100;
       const next = await buildAtlas(vault, agents, spaces, h / Math.max(1, w));
       if (dead || !view) return;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialState, needsQuote, reduce } from "./model";
 import { openTabs, type TabSpace } from "./SpaceTabs";
 import { trustFor } from "@/lib/stream";
-import { staleSpaces } from "./StreamPanel";
+import { staleSpaces } from "./Offers";
 
 describe("Stream", () => {
   it("tracks one exchange through its tool, approval, interleaved reply and re-file", () => {

@@ -1,28 +1,36 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { type Health, type PendingApproval } from "./api";
-import { Background } from "./components/Background";
-import { AutomationsPanel } from "./components/automations/AutomationsPanel";
-import { KanbanBoard } from "./components/board/KanbanBoard";
-import { CalendarPanel } from "./components/calendar/CalendarPanel";
-import { StreamPanel } from "./components/stream/StreamPanel";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
-import { CostPanel } from "./components/cost/CostPanel";
-import { JournalPanel } from "./components/journal/JournalPanel";
-import { MapStage } from "./components/map/MapStage";
-import { Media } from "./components/Media";
 import { OutageBanner } from "./components/OutageBanner";
-import { TopBar, type Tab } from "./components/shell/TopBar";
-import { Tabs, TabsContent } from "./components/ui/tabs";
+import { Palette } from "./components/shell/Palette";
+import { PhoneBar } from "./components/shell/PhoneBar";
+import { Shortcuts } from "./components/shell/Shortcuts";
+import { TopBar } from "./components/shell/TopBar";
+import { StreamPanel } from "./components/stream/StreamPanel";
+import { question } from "./components/stream/say";
+import { Button } from "./components/ui/Button";
+import { Dialog } from "./components/ui/Dialog";
+import { Loading } from "./components/ui/State";
 import { gatePayload, oni } from "./lib/api";
+import { chatBus } from "./lib/chatBus";
+import { PanelContext } from "./lib/panel";
+import { PLACES, usePlace, type Tab } from "./lib/places";
+import { recall, remember, useRemembered } from "./lib/remember";
+import { useShortcuts } from "./lib/shortcuts";
 import { LiveBus } from "./live";
 import { useVoice, type VoiceControls } from "./useVoice";
 
-function ChatSlot({ host }: { host: HTMLElement }) {
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { slot.current?.appendChild(host); }, [host]);
-  return <div ref={slot} className="h-full min-h-0" />;
-}
+// Only the conversation is in the first download. The map and every other tab arrive when they are first wanted.
+const MapStage = lazy(() => import("./components/map/MapStage"));
+const PAGES: Record<Exclude<Tab, "chat">, ComponentType> = {
+  calendar: lazy(() => import("./components/calendar/CalendarPanel")),
+  board: lazy(() => import("./components/board/KanbanBoard")),
+  journal: lazy(() => import("./components/journal/JournalPanel")),
+  background: lazy(() => import("./components/Background")),
+  automations: lazy(() => import("./components/automations/AutomationsPanel")),
+  media: lazy(() => import("./components/media/Media")),
+  cost: lazy(() => import("./components/cost/CostPanel")),
+};
 
 /** Health, and whether Oni is really unreachable: one slow or missed answer is not an outage, and before the first there is nothing to say. */
 function useHealth() {
@@ -32,76 +40,104 @@ function useHealth() {
   const refresh = useCallback(async () => {
     if (document.hidden) return;
     try { setHealth(await oni.health()); misses.current = 0; setLost(false); }
-    catch { if (++misses.current >= 2) { setLost(true); setHealth(null); } else setTimeout(() => void refresh(), 1200); }
+    catch { if (++misses.current >= 2) { setLost(true); setHealth(null); } }
   }, []);
-  useEffect(() => { void refresh(); const id = setInterval(() => void refresh(), 5000); return () => clearInterval(id); }, [refresh]);
+  // Every 5 seconds, and sooner while a miss is being checked.
+  useEffect(() => { void refresh(); let n = 0; const id = setInterval(() => { if (++n % 4 === 0 || misses.current === 1) void refresh(); }, 1250); return () => clearInterval(id); }, [refresh]);
   return { health, lost };
 }
 
-export default function App() {
-  const api = oni;
-  const bus = useMemo(() => new LiveBus(api), [api]);
-  const { health, lost } = useHealth();
-  const [tab, setTab] = useState<Tab>("chat");
-  const [mapOpen, setMapOpen] = useState(false);
+/** What Oni is waiting for you to decide, wherever it was asked: chat, voice, an automation, the phone. */
+function useApprovals(bus: LiveBus) {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  const [turnTick, setTurnTick] = useState(0);  // a finished turn may have changed the board, calendar or journal: those panels reload
-  const host = useMemo(() => { const el = document.createElement("div"); el.className = "h-full min-h-0"; return el; }, []);
-  const column = useRef<HTMLElement>(null);
-  const voice = useVoice(api);
-
-  // The live feed tells us about approvals raised by turns this chat didn't start (voice, automations, another client).
+  const [turnTick, setTurnTick] = useState(0);  // a finished turn may have changed the board, calendar or journal: open tabs reload
   useEffect(() => {
-    const loadApprovals = () => api.approvals().then(setApprovals).catch(() => undefined);
-    void loadApprovals();
+    const load = () => oni.approvals().then(setApprovals).catch(() => undefined);
+    void load();
     const off = bus.subscribe((e) => {
-      if (e.type === "approval_request") void loadApprovals();
+      if (e.type === "approval_request") void load();
       else if (e.type === "approval_resolved") setApprovals((a) => a.filter((x) => x.id !== e.data.id));
-      else if (e.type === "result" || e.type === "error") setTurnTick((n) => n + 1);
+      else if (e.type === "result" || e.type === "error") { setTurnTick((n) => n + 1); void load(); }
     });
     bus.start();
     return () => { off(); bus.stop(); };
-  }, [api, bus]);
+  }, [bus]);
+  return { approvals, turnTick };
+}
+
+type View = "both" | "read" | "map";
+
+export default function App() {
+  const bus = useMemo(() => new LiveBus(oni), []);
+  const { health, lost } = useHealth();
+  const { approvals, turnTick } = useApprovals(bus);
+  const [tab, setTab] = usePlace();
+  const [view, setViewNow] = useState<View>(() => (recall<View>("oni-view", "both") === "read" ? "read" : "both"));
+  const [dialog, setDialog] = useState<"palette" | "keys" | "approvals" | null>(null);
+  const [single, setSingle] = useRemembered("oni-single-keys", true);
+  const [opened, setOpened] = useState<Tab[]>([tab]);
+  const [mapWanted, setMapWanted] = useState(false);
+  const column = useRef<HTMLElement>(null);
+  const voice = useVoice(oni);
 
   const chat = tab === "chat";
+  const go = useCallback((t: Tab) => { setTab(t); setViewNow((v) => (v === "map" ? "both" : v)); }, [setTab]);
+  const setView = useCallback((v: View) => { setViewNow(v); if (v !== "map") remember("oni-view", v); }, []);
+  const toggleReading = useCallback(() => setView(view === "read" ? "both" : "read"), [view, setView]);
+  const toggleMap = useCallback(() => { setTab("chat"); setView(view === "map" ? "both" : "map"); }, [view, setView, setTab]);
+
+  useEffect(() => { setOpened((o) => (o.includes(tab) ? o : [...o, tab])); document.title = tab === "chat" ? "Oni" : `${PLACES.find((p) => p.value === tab)!.label} · Oni`; }, [tab]);
+  // The conversation paints first; the map's code follows once the page is quiet.
+  useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setMapWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
+  useEffect(() => { if (dialog === "approvals" && !approvals.length) setDialog(null); }, [dialog, approvals.length]);
+
+  const inChat = (fn: () => void) => () => { go("chat"); setTimeout(fn, 0); };
+  useShortcuts({
+    palette: () => setDialog((d) => (d === "palette" ? null : "palette")), help: () => setDialog("keys"), go,
+    compose: inChat(() => chatBus.send({ do: "compose" })), search: inChat(() => chatBus.send({ do: "search" })), spaces: inChat(() => chatBus.send({ do: "spaces" })),
+    reading: () => { if (chat) toggleReading(); }, map: toggleMap,
+  }, single);
+
   const voiceControls: VoiceControls = { phase: voice.phase, speaking: voice.speaking, credits: voice.credits, start: () => void voice.start(), stop: () => void voice.stop() };
+  const elsewhere = chat && view !== "map" ? [] : approvals;  // in the conversation the question stands under its message
 
   return (
-    <div className="shell" data-view={chat ? "map" : "page"} data-map-open={(chat && mapOpen) || undefined}>
-      {createPortal(<StreamPanel voice={voiceControls} />, host)}
-      <TopBar tab={tab} onChange={(t) => { setTab(t); setMapOpen(false); }} health={health} />
-      {(lost || health?.outage || voice.error) && (
-        <div className="notices">
-          {lost && <div role="status" className="notice-line"><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself.</div>}
-          {health?.outage && <OutageBanner outage={health.outage} />}
-          {voice.error && <div role="alert" className="notice-line"><strong>Talk stopped.</strong> {voice.error}</div>}
-        </div>
-      )}
-      {chat ? (
-        <>
-          <MapStage api={api} bus={bus} column={column} open={mapOpen} onOpen={setMapOpen} />
-          <main ref={column} className="column"><ChatSlot host={host} /></main>
-        </>
-      ) : (
-        <main className="page">
-          {approvals.length > 0 && (
-            <div className="foreign-approvals" data-testid="foreign-approvals">
-              {approvals.map((a) => (
-                <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })}
-                  onApprove={() => void api.answer(a.id, true)} onDecline={() => void api.answer(a.id, false)} />
-              ))}
-            </div>
-          )}
-          <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1">
-            <TabsContent value="journal" className="min-h-0"><JournalPanel key={`j-${turnTick}`} /></TabsContent>
-            <TabsContent value="cost" className="min-h-0"><CostPanel key={`c-${turnTick}`} /></TabsContent>
-            <TabsContent value="board" className="h-full min-h-0"><KanbanBoard key={`b-${turnTick}`} /></TabsContent>
-            <TabsContent value="calendar" className="min-h-0"><CalendarPanel key={`k-${turnTick}`} /></TabsContent>
-            <TabsContent value="automations" className="min-h-0"><AutomationsPanel key={`a-${turnTick}`} /></TabsContent>
-            <TabsContent value="background" className="min-h-0 overflow-y-auto"><div className="legacy"><Background api={api} /></div></TabsContent>
-            <TabsContent value="media" className="min-h-0 overflow-y-auto"><div className="legacy"><Media api={api} /></div></TabsContent>
-          </Tabs>
-        </main>
+    <div className="shell" data-place={chat ? "chat" : "page"} data-view={view}>
+      <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onMap={toggleMap} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
+      <div className="notices">
+        {lost && <div role="status" className="notice"><p><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself, and what you write here is kept.</p></div>}
+        {health?.outage && <OutageBanner outage={health.outage} />}
+        {voice.error && <div role="alert" className="notice"><p><strong>Talk stopped.</strong> {voice.error}</p></div>}
+        {elsewhere.length > 0 && (
+          <div className="notice" data-tone="ask" role="status" data-testid="foreign-approvals">
+            <p><strong>Oni is waiting for you.</strong> {question(elsewhere[0].tool, elsewhere[0].input).title}{elsewhere.length > 1 && ` And ${elsewhere.length - 1} more.`}</p>
+            <Button kind="primary" onClick={() => setDialog("approvals")}>Look at it</Button>
+          </div>
+        )}
+      </div>
+
+      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><Suspense fallback={null}><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></Suspense></div>}
+      <main ref={column} className="column" hidden={!chat}><StreamPanel voice={voiceControls} offline={lost} /></main>
+      {opened.filter((t): t is keyof typeof PAGES => t !== "chat").map((t) => {
+        const Panel = PAGES[t], visible = t === tab;
+        return (
+          <main key={t} className="page" hidden={!visible} data-testid={`page-${t}`}>
+            <PanelContext.Provider value={{ visible, tick: turnTick }}>
+              <Suspense fallback={<div className="page-frame"><Loading what="this page" /></div>}><Panel /></Suspense>
+            </PanelContext.Provider>
+          </main>
+        );
+      })}
+      <PhoneBar tab={tab} onChange={go} health={health} />
+
+      {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onMap={toggleMap} onHelp={() => setDialog("keys")} reading={view === "read"} />}
+      {dialog === "keys" && <Shortcuts onClose={() => setDialog(null)} single={single} onSingle={setSingle} />}
+      {dialog === "approvals" && approvals.length > 0 && (
+        <Dialog title={approvals.length === 1 ? "Oni is asking" : `Oni is asking ${approvals.length} things`} onClose={() => setDialog(null)} width="42rem" testId="approvals">
+          {approvals.map((a) => (
+            <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
+          ))}
+        </Dialog>
       )}
     </div>
   );

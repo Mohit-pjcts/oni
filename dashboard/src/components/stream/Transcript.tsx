@@ -1,17 +1,21 @@
 // The conversation as it reads on the map: your message as a heading, what Oni did as numbered steps in plain words, then the
 // answer. The numbers are the same ones the map shows, so every line has a place. Full input and output open on click.
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeftRight, CircleAlert, CirclePause } from "lucide-react";
 import type { OnstageEntry } from "@/lib/api";
 import { gatePayload } from "@/lib/api";
 import { shortTool, streamApi, type ConversationTurn, type StreamApproval, type StreamMessage } from "@/lib/stream";
 import { InterruptGate } from "@/components/chat/InterruptGate";
 import { Markdown } from "@/components/chat/Markdown";
-import { OnstageEntryCard } from "@/components/history/OnstageEntryCard";
-import { StageRunLoader } from "@/components/history/StageRunLoader";
+import { plainError } from "@/components/ui/State";
 import { mapLink, placeOf } from "@/components/map/link";
-import type { LiveStep, LiveTurn, StepStatus } from "./model";
+import { STOPPED, switched, type LiveStep, type LiveTurn, type Outgoing, type StepStatus } from "./model";
 import { clip, say, taskTitle, untrusted, unwrap } from "./say";
 import { SpaceChip } from "./SpaceChip";
+
+// Only a step that worked on a screen needs these, and only once it is opened.
+const StageRunLoader = lazy(() => import("@/components/history/StageRunLoader").then((m) => ({ default: m.StageRunLoader })));
+const OnstageEntryCard = lazy(() => import("@/components/history/OnstageEntryCard").then((m) => ({ default: m.OnstageEntryCard })));
 
 const VAULT_HINT = "/Documents/OniVault/";
 const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "Read", "NotebookEdit"]);
@@ -40,14 +44,22 @@ function stepsFromTrace(turn: ConversationTurn): Step[] {
                  status: e.status === "pending" ? "pending" : e.status === "ok" ? "ok" : "error", preview: e.output ?? e.error ?? null,
                  stageRunId: e.stage_run_id ?? null, onstage: e.onstage_entry ?? null });
     } else if (e.kind === "assistant") {
-      if (e.status === "error") out.push({ kind: "note", tone: "error", text: e.error ?? "error" });
+      if (e.status === "error") out.push(/^(stopped\.?|turn cancelled)$/i.test(e.error ?? "") ? { kind: "note", tone: "info", text: STOPPED } : { kind: "note", tone: "error", text: e.error ?? "error" });
       else if (e.text) out.push({ kind: "text", text: e.text, agent: e.agent && e.agent !== "oni" ? e.agent : null });
     } else if (e.kind === "context") {
-      const warn = e.label.startsWith("Turn tainted");
+      const warn = e.label.startsWith("Turn tainted"), swap = e.label === "Engine switched" && (e.content ?? "").match(/^\S+ to (\S+?): ?(.*)$/s);
+      if (swap) { out.push({ kind: "note", tone: "info", text: switched(swap[1], swap[2]) }); continue; }
+      if (e.label.startsWith("Approval requested")) continue;  // the step it held says what came of it
+      if (e.label === "Approval answered") { out.push({ kind: "note", tone: "info", text: ({ approved: "You said yes.", declined: "You said no." } as Record<string, string>)[e.content ?? ""] ?? "Nobody answered in time, so it wasn't done." }); continue; }
       out.push({ kind: "note", tone: warn ? "warn" : "info", text: warn ? `tainted: ${e.content}` : `${e.label}${e.content ? `: ${e.content.split("\n")[0]}` : ""}` });
     }
   }
   return out;
+}
+
+/** What a turn has done so far, for joining one that is still running. Not cached: it is not finished. */
+export async function traceSteps(turnId: string): Promise<LiveStep[] | null> {
+  try { return stepsFromTrace(await streamApi.turn(turnId)) as LiveStep[]; } catch { return null; }
 }
 
 const STAGE = /\brun-[\w-]+/;
@@ -87,10 +99,12 @@ function Detail({ step }: { step: ToolStep }) {
       {edit && <Diff input={input} />}
       <pre className="step-output">{output || (step.status === "pending" ? "Still running" : "Nothing was recorded")}</pre>
       {path && (
-        <div className="step-links"><a href={fileLink(path)}>Open the file</a><button type="button" onClick={() => void navigator.clipboard?.writeText(path)}>Copy its path</button></div>
+        <div className="step-links"><a className="link" href={fileLink(path)}>Open the file</a><button type="button" className="link" onClick={() => void navigator.clipboard?.writeText(path)}>Copy its path</button></div>
       )}
-      {step.stageRunId && <StageRunLoader runId={step.stageRunId} />}
-      {step.onstage && <OnstageEntryCard entry={step.onstage} />}
+      {(step.stageRunId || step.onstage) && <Suspense fallback={null}>
+        {step.stageRunId && <StageRunLoader runId={step.stageRunId} />}
+        {step.onstage && <OnstageEntryCard entry={step.onstage} />}
+      </Suspense>}
     </div>
   );
 }
@@ -111,12 +125,25 @@ export const ToolLine = memo(function ToolLine({ step, n, stop }: { step: ToolSt
 
 function Fold({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <div className="fold"><button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? `Hide ${label}` : `Show ${label}`}</button>{open && children}</div>;
+  return <div className="fold"><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? `Hide ${label}` : `Show ${label}`}</button>{open && children}</div>;
 }
+
+/** How a turn ended when it did not end well. It stays with the message, today and after a reload. */
+function Ended({ icon, title, children }: { icon: "bad" | "pause"; title: string; children?: ReactNode }) {
+  const Icon = icon === "bad" ? CircleAlert : CirclePause;
+  return <p className="ended" data-tone={icon} data-testid="ended"><Icon aria-hidden /><span><strong>{title}</strong> {children}</span></p>;
+}
+const ENDINGS: Record<string, { icon: "bad" | "pause"; title: string; text?: string }> = {
+  failed: { icon: "bad", title: "This didn't finish.", text: "What went wrong wasn't recorded. Ask again to retry." },
+  interrupted: { icon: "bad", title: "This was cut off.", text: "Oni restarted while it was working, so check what was done before asking again." },
+  stopped: { icon: "pause", title: STOPPED },
+};
 
 function Note({ step }: { step: Extract<Step, { kind: "note" }> }) {
   if (step.tone === "warn") return <p className="turn-note is-caution">Oni read {untrusted(step.text)}, so it is being careful from here.</p>;
-  if (step.tone === "error") return <p className="turn-note is-error" role="alert"><strong>This didn't finish.</strong> {step.text.replace(/`/g, "")}</p>;
+  if (step.tone === "error") return <Ended icon="bad" title="This didn't finish.">{step.text.replace(/`/g, "")}</Ended>;
+  if (step.text === STOPPED) return <Ended icon="pause" title={STOPPED} />;
+  if (/took this (turn )?over|is back/.test(step.text)) return <p className="turn-note is-switch"><ArrowLeftRight aria-hidden /><span>{step.text}</span></p>;
   return <p className="turn-note">{step.text}</p>;
 }
 
@@ -158,7 +185,7 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
   const hidden = all || tools.length <= SHOWN + 1 ? new Set<string>() : new Set((running ? tools.slice(0, -SHOWN - 1) : tools.slice(SHOWN)).map((s) => s.id));
   const thoughts = steps.flatMap((s) => (s.kind === "thinking" ? [s.text] : []));
   const last = steps[steps.length - 1];
-  const more = hidden.size > 0 && <li key="more" className="step-more"><button type="button" onClick={() => setAll(true)}>{hidden.size} {running ? "earlier" : "more"} {hidden.size === 1 ? "step" : "steps"}</button></li>;
+  const more = hidden.size > 0 && <li key="more" className="step-more"><button type="button" className="link" onClick={() => setAll(true)}>{hidden.size} {running ? "earlier" : "more"} {hidden.size === 1 ? "step" : "steps"}</button></li>;
 
   // Runs of steps become one numbered list; what Oni says between them stays between them.
   const blocks: ReactNode[] = [];
@@ -169,10 +196,14 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
     if (s.kind === "thinking") return;
     if (!running && more && hidden.size) { list.push(more); }
     flush();
-    blocks.push(s.kind === "text" ? <Markdown key={i} className="prose">{s.text}</Markdown> : <Note key={i} step={s} />);
+    blocks.push(s.kind === "text" ? <Markdown key={i} className={s.writing ? "prose is-writing" : "prose"}>{s.text}</Markdown> : <Note key={i} step={s} />);
   });
   if (!running && more && !blocks.length) list.push(more);
   flush();
+
+  const told = steps.some((s) => s.kind === "note" && (s.tone === "error" || s.text === STOPPED));
+  const ending = !running && status !== "queued" && !told ? ENDINGS[message.state ?? ""] : undefined;
+  const writing = last?.kind === "text" && !!last.writing;
 
   return (
     <div className="turn">
@@ -184,10 +215,11 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
                          onApprove={() => onAnswer(a.id, true)} onDecline={() => onAnswer(a.id, false)} />
         </div>
       ))}
+      {ending && <Ended icon={ending.icon} title={ending.title}>{ending.text}</Ended>}
       {running && approvals.length === 0 && (
         <p className="turn-status" role="status">
-          {last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
-          {onStop && <button type="button" onClick={onStop}>Stop</button>}
+          <i className="live-dot" aria-hidden />{writing ? "Writing" : last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
+          {onStop && <button type="button" className="link" onClick={onStop}>Stop</button>}
         </p>
       )}
       {!running && thoughts.length > 0 && <Fold label="Oni's reasoning"><p className="turn-thought">{thoughts.join("\n\n")}</p></Fold>}
@@ -210,10 +242,26 @@ export function UserLine({ message, onChip, locked, showChip }: {
         <time dateTime={new Date(message.created_at * 1000).toISOString()}>{clock(message.created_at)}</time>
         {showChip && <SpaceChip value={message.space} onChange={onChip} locked={locked} />}
         {task ? <span>scheduled task</span> : message.channel && CHANNEL[message.channel] && <span>{CHANNEL[message.channel]}</span>}
-        {cut && <button type="button" aria-expanded={full} onClick={() => setFull((f) => !f)}>{full ? "Hide instructions" : "Instructions"}</button>}
+        {cut && <button type="button" className="link" aria-expanded={full} onClick={() => setFull((f) => !f)}>{full ? "Hide instructions" : "Instructions"}</button>}
       </div>
       <p className="ask-text" data-long={title.length > 220 || undefined}>{title}</p>
       {full && <p className="ask-full">{message.content.replace(/^⏰\s*/, "")}</p>}
+    </div>
+  );
+}
+
+/** A message on its way, or one that never got there. It is shown the moment you press Enter. */
+export function SendingLine({ item, onRetry, onEdit, onDrop }: { item: Outgoing; onRetry: () => void; onEdit: () => void; onDrop: () => void }) {
+  return (
+    <div className="ask" data-testid="sending-line" data-unsent={item.error ? true : undefined}>
+      <div className="ask-meta"><time dateTime={new Date(item.at * 1000).toISOString()}>{clock(item.at)}</time>{!item.error && <span role="status">Sending</span>}</div>
+      <p className="ask-text" data-long={item.text.length > 220 || undefined}>{item.text}</p>
+      {item.error && (
+        <div className="unsent" role="alert">
+          <Ended icon="bad" title="Not sent.">{plainError(item.error)}</Ended>
+          <span><button type="button" className="link" onClick={onRetry}>Send again</button><button type="button" className="link" onClick={onEdit}>Edit</button><button type="button" className="link" onClick={onDrop}>Discard</button></span>
+        </div>
+      )}
     </div>
   );
 }
@@ -223,6 +271,7 @@ export function ReplyBlock({ message, quote }: { message: StreamMessage; quote: 
     <div className="answer" data-testid="reply">
       {quote && <p className="answer-quote">Answering “{clip(quote.channel === "scheduled" ? taskTitle(quote.content) : quote.content, 80)}”</p>}
       <Markdown className="prose">{message.content}</Markdown>
+      {message.engine === "codex" && <p className="turn-note">Answered by Codex</p>}
     </div>
   );
 }

@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { useId, useState, type InputHTMLAttributes } from "react";
+import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
+import { Field } from "@/components/ui/Field";
+import { plainError } from "@/components/ui/State";
 import type { CalendarEvent, CalendarEventInput, CalendarEventKind } from "@/lib/api";
 
 // The Add / Edit event form. Plain strings all the way (an empty optional
@@ -88,189 +89,47 @@ export function diffAgainst(
   return changes;
 }
 
-function Field({
-  label,
-  htmlFor,
-  children,
-  className,
-}: {
-  label: string;
-  htmlFor: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={`flex flex-col gap-1 ${className ?? ""}`}>
-      <label htmlFor={htmlFor} className="text-xs text-muted-foreground">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
-export function EventFormDialog({
-  open,
-  onOpenChange,
-  title,
-  initial,
-  courseCodes,
-  onSubmit,
-  note,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  initial: EventFormValue;
-  courseCodes: string[];
+export function EventFormDialog({ title, initial, courseCodes, onSubmit, onClose, note }: {
+  title: string; initial: EventFormValue; courseCodes: string[]; onClose: () => void;
   /** Resolve on success; a rejection's message is shown in the form. */
   onSubmit: (value: EventFormValue) => Promise<void>;
   /** A line under the title, e.g. where the event came from. */
   note?: string;
 }) {
-  const [value, setValue] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ids = { title: useId(), date: useId(), end: useId(), start: useId(), stop: useId() };
-  const ids2 = { kind: useId(), course: useId(), where: useId(), weight: useId(), codes: useId() };
-
-  useEffect(() => {
-    if (open) {
-      setValue(initial);
-      setError(null);
-    }
-    // Only re-seed when the dialog opens, not on every parent render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const set = <K extends keyof EventFormValue>(key: K, v: EventFormValue[K]) =>
-    setValue((s) => ({ ...s, [key]: v }));
-
-  async function submit() {
-    setSaving(true);
-    setError(null);
-    try {
-      await onSubmit(value);
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
+  const [value, setValue] = useState(initial), [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
+  const codes = useId();
+  const input = (key: keyof EventFormValue, more: InputHTMLAttributes<HTMLInputElement> = {}) => <input className="input" value={value[key]} onChange={(e) => setValue((v) => ({ ...v, [key]: e.target.value }))} {...more} />;
+  const submit = async () => {
+    setSaving(true); setError(null);
+    try { await onSubmit(value); onClose(); } catch (e) { setError(plainError((e as Error).message)); setSaving(false); }
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[460px]">
-        <DialogTitle className="mb-1">{title}</DialogTitle>
-        {note && <p className="mb-3 text-xs text-muted-foreground">{note}</p>}
-        <form
-          className="mt-2 grid grid-cols-2 gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (value.title.trim() && value.date && !saving) void submit();
-          }}
-        >
-          <Field label="Title" htmlFor={ids.title} className="col-span-2">
-            <Input
-              id={ids.title}
-              autoFocus
-              required
-              value={value.title}
-              onChange={(e) => set("title", e.target.value)}
-            />
+    <Dialog title={title} onClose={onClose} testId="event-form">
+      <form className="contents" onSubmit={(e) => { e.preventDefault(); if (value.title.trim() && value.date && !saving) void submit(); }}>
+        {note && <p className="muted">{note}</p>}
+        <Field label="Title">{input("title", { required: true, "data-autofocus": true } as InputHTMLAttributes<HTMLInputElement>)}</Field>
+        <div className="field-row">
+          <Field label="Date">{input("date", { type: "date", required: true })}</Field>
+          <Field label="Until, if it lasts days">{input("endDate", { type: "date", min: value.date })}</Field>
+        </div>
+        <div className="field-row">
+          <Field label="Starts (HKT)">{input("startTime", { type: "time" })}</Field>
+          <Field label="Ends">{input("endTime", { type: "time" })}</Field>
+        </div>
+        <div className="field-row">
+          <Field label="Kind">
+            <select className="input" value={value.kind} onChange={(e) => setValue((v) => ({ ...v, kind: e.target.value as CalendarEventKind }))}>{KIND_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
           </Field>
-          <Field label="Date" htmlFor={ids.date}>
-            <Input
-              id={ids.date}
-              type="date"
-              required
-              value={value.date}
-              onChange={(e) => set("date", e.target.value)}
-            />
-          </Field>
-          <Field label="Until (multi-day)" htmlFor={ids.end}>
-            <Input
-              id={ids.end}
-              type="date"
-              value={value.endDate}
-              onChange={(e) => set("endDate", e.target.value)}
-            />
-          </Field>
-          <Field label="Starts (HKT)" htmlFor={ids.start}>
-            <Input
-              id={ids.start}
-              type="time"
-              value={value.startTime}
-              onChange={(e) => set("startTime", e.target.value)}
-            />
-          </Field>
-          <Field label="Ends" htmlFor={ids.stop}>
-            <Input
-              id={ids.stop}
-              type="time"
-              value={value.endTime}
-              onChange={(e) => set("endTime", e.target.value)}
-            />
-          </Field>
-          <Field label="Kind" htmlFor={ids2.kind}>
-            <select
-              id={ids2.kind}
-              value={value.kind}
-              onChange={(e) => set("kind", e.target.value as CalendarEventKind)}
-              className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring"
-            >
-              {KIND_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Course" htmlFor={ids2.course}>
-            <Input
-              id={ids2.course}
-              list={ids2.codes}
-              placeholder="COMP2119"
-              value={value.course}
-              onChange={(e) => set("course", e.target.value)}
-            />
-            <datalist id={ids2.codes}>
-              {courseCodes.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Room (optional)" htmlFor={ids2.where}>
-            <Input
-              id={ids2.where}
-              value={value.location}
-              onChange={(e) => set("location", e.target.value)}
-            />
-          </Field>
-          <Field label="Weight (optional)" htmlFor={ids2.weight}>
-            <Input
-              id={ids2.weight}
-              placeholder="40%"
-              value={value.weight}
-              onChange={(e) => set("weight", e.target.value)}
-            />
-          </Field>
-          {error && (
-            <p role="alert" className="col-span-2 text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div className="col-span-2 mt-1 flex justify-end gap-2 border-t border-graphite/20 pt-3">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving || !value.title.trim() || !value.date}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
+          <Field label="Course">{input("course", { list: codes, placeholder: "COMP2119" })}</Field>
+          <datalist id={codes}>{courseCodes.map((c) => <option key={c} value={c} />)}</datalist>
+        </div>
+        <div className="field-row">
+          <Field label="Room (optional)">{input("location")}</Field>
+          <Field label="Weight (optional)">{input("weight", { placeholder: "40%" })}</Field>
+        </div>
+        {error && <p role="alert" className="text-alarm">{error}</p>}
+        <div className="actions"><Button type="submit" kind="solid" busy={saving} disabled={!value.title.trim() || !value.date}>Save event</Button><Button onClick={onClose}>Cancel</Button></div>
+      </form>
     </Dialog>
   );
 }

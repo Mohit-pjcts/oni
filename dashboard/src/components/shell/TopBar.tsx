@@ -1,59 +1,36 @@
-// The app's one bar: where you can go, in words, and how much of the Claude subscription is used. It lies on the map.
-import { useEffect, useRef, useState } from "react";
-import { Menu, Monitor, Moon, Sun, X } from "lucide-react";
+// The one bar across the top: where you can go, in words, and how much of Claude is used. When the window is too narrow for all
+// of it, the usage line shortens first, then the last four places fold behind "More". Nothing shrinks.
+import { BookOpen, ChevronDown, Command, Map as MapIcon } from "lucide-react";
 import type { Health } from "@/api";
-import { useTheme, type Theme } from "@/lib/theme";
+import { IconButton } from "@/components/ui/Button";
+import { Menu } from "@/components/ui/Menu";
+import { PLACES, PRIMARY, REST, type Tab } from "@/lib/places";
+import { ThemeButton } from "./ThemeButton";
+import { Usage } from "./Usage";
 
-export type Tab = "chat" | "journal" | "cost" | "board" | "calendar" | "automations" | "background" | "media";
-
-const PLACES: { value: Tab; label: string }[] = [
-  { value: "chat", label: "Chat" }, { value: "calendar", label: "Calendar" }, { value: "board", label: "Board" }, { value: "journal", label: "Journal" },
-  { value: "background", label: "Brief & alerts" }, { value: "automations", label: "Automations" }, { value: "media", label: "Media" }, { value: "cost", label: "Cost" },
-];
-const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
-const THEME = { system: { icon: Monitor, label: "Matches your Mac" }, light: { icon: Sun, label: "Light" }, dark: { icon: Moon, label: "Dark" } } as const;
-const pct = (n: number) => `${Math.round(n * 100)}%`;
-
-function Usage({ health }: { health: Health | null }) {
-  const u = health?.usage;
-  if (!u || u.five_hour == null) return null;
-  const hot = u.five_hour >= 0.7;
+export function TopBar({ tab, onChange, health, reading, onReading, onMap, onPalette, waiting, onWaiting }: {
+  tab: Tab; onChange: (t: Tab) => void; health: Health | null; reading: boolean; onReading: () => void; onMap: () => void; onPalette: () => void; waiting: number; onWaiting: () => void;
+}) {
+  const folded = REST.find((p) => p.value === tab);
   return (
-    <span className="usage-line" data-hot={hot || undefined} title={hot ? "Background jobs wait while the 5-hour window is above 70%" : "How much of your Claude subscription is used"}>
-      <b>{pct(u.five_hour)}</b> of 5 hours{u.seven_day != null && <>, <b>{pct(u.seven_day)}</b> of the week</>}
-    </span>
-  );
-}
-
-function ThemeButton() {
-  const { theme, setTheme } = useTheme();
-  const { icon: Icon, label } = THEME[theme];
-  return <button type="button" className="icon-button" onClick={() => setTheme(NEXT[theme])} aria-label={`Theme: ${label}. Change it`} title={`Theme: ${label}`}><Icon aria-hidden /></button>;
-}
-
-export function TopBar({ tab, onChange, health }: { tab: Tab; onChange: (t: Tab) => void; health: Health | null }) {
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.current?.contains(e.target as Node)) setOpen(false); };
-    window.addEventListener("mousedown", close); window.addEventListener("keydown", close);
-    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", close); };
-  }, [open]);
-  const links = (test: boolean) => PLACES.map((p) => (
-    <button key={p.value} type="button" aria-current={tab === p.value ? "page" : undefined} data-testid={test ? `nav-rail-${p.value}` : undefined} onClick={() => { setOpen(false); onChange(p.value); }}>{p.label}</button>
-  ));
-  return (
-    <header className="topbar" data-map={tab === "chat" || undefined}>
+    <header className="topbar">
       <span className="wordmark">Oni</span>
-      <nav aria-label="Views" className="topbar-places">{links(true)}</nav>
+      <nav aria-label="Places" className="topbar-places">
+        {PLACES.map((p, i) => (
+          <button key={p.value} type="button" className="place" data-rest={i >= PRIMARY.length || undefined} aria-current={tab === p.value ? "page" : undefined} data-testid={`nav-rail-${p.value}`} onClick={() => onChange(p.value)}>{p.label}</button>
+        ))}
+        <span className="topbar-more">
+          <Menu label="More places" items={REST.map((p) => ({ key: p.value, label: p.label, icon: <p.icon aria-hidden />, selected: tab === p.value, onSelect: () => onChange(p.value) }))}
+                trigger={(t) => <button type="button" className="place" aria-current={folded ? "page" : undefined} {...t}>{folded?.label ?? "More"}<ChevronDown aria-hidden /></button>} />
+        </span>
+      </nav>
       <div className="topbar-end">
-        <Usage health={health} />
+        {waiting > 0 && <button type="button" className="waiting" onClick={onWaiting} data-testid="waiting">{waiting === 1 ? "Oni is asking" : `Oni is asking ${waiting} things`}</button>}
+        <Usage health={health} onOpen={() => onChange("cost")} />
+        <IconButton label="Find a place or command" keys="⌘K" onClick={onPalette}><Command aria-hidden /></IconButton>
+        {tab === "chat" && <span className="topbar-map"><IconButton label="Open or close the map" onClick={onMap}><MapIcon aria-hidden /></IconButton></span>}
+        {tab === "chat" && <IconButton label={reading ? "Leave reading mode" : "Reading mode: only the conversation"} keys="R" aria-pressed={reading} onClick={onReading}><BookOpen aria-hidden /></IconButton>}
         <span className="topbar-theme"><ThemeButton /></span>
-        <div ref={menu} className="topbar-menu">
-          <button type="button" className="icon-button" aria-label={open ? "Close menu" : "Menu"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? <X aria-hidden /> : <Menu aria-hidden />}</button>
-          {open && <div className="topbar-sheet"><nav aria-label="Views">{links(false)}</nav><div className="topbar-sheet-end"><Usage health={health} /><ThemeButton /></div></div>}
-        </div>
       </div>
     </header>
   );

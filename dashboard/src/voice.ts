@@ -6,7 +6,7 @@ export const shouldWarn = (c: CreditCheck, alreadyWarned: boolean): boolean => c
 
 /** What the agent is told to say. It is a system note, not Mohit's words, so the agent is told to stay brief. */
 export const LOW_CREDITS_NOTE =
-  "(System note, not from Mohit: his ElevenLabs voice credits are almost used up. Tell him so in one short sentence, say goodbye, and stop talking.)";
+  "(System note, not from Mohit: their ElevenLabs voice credits are almost used up. Tell them so in one short sentence, say goodbye, and stop talking.)";
 
 export const WARN_GRACE_MS = 12_000; // time for the agent to speak the notice before the call is ended
 export const CHECK_EVERY_MS = 30_000;

@@ -134,7 +134,7 @@ export class MapGL {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     if (!scene || !ready) return;
-    const use = (p: Program) => {
+    const begin = (p: Program) => {
       gl.useProgram(p.it);
       gl.uniform3f(p.at("view"), view.x, view.y, view.s); gl.uniform2f(p.at("size"), this.width, this.height); gl.uniform1f(p.at("dpr"), this.dpr);
     };
@@ -142,16 +142,16 @@ export class MapGL {
     const { picture, line, mark } = this.programs;
     if (scene.picture) {
       const { x, y, width, height } = scene.picture;
-      use(picture); gl.uniform4f(picture.at("box"), x, y, width, height);
+      begin(picture); gl.uniform4f(picture.at("box"), x, y, width, height);
       gl.bindTexture(gl.TEXTURE_2D, ready.texture); gl.bindVertexArray(ready.picture.vao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    use(line);
+    begin(line);
     scene.lines.forEach((l, i) => {
       gl.uniform1f(line.at("width"), l.width); ink(line, l.color, l.alpha);
       gl.bindVertexArray(ready.lines[i].vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ready.lines[i].count);
     });
-    use(mark);
+    begin(mark);
     scene.marks.forEach((m, i) => {
       gl.uniform1i(mark.at("shape"), ["disc", "ring", "square"].indexOf(m.shape)); ink(mark, m.color, m.alpha);
       gl.bindVertexArray(ready.marks[i].vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ready.marks[i].count);

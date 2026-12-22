@@ -1,5 +1,3 @@
-import { Chip } from "@/components/ui/chip";
-import { InstrumentCard } from "@/components/ui/instrument-card";
 import type { OnstageEntry } from "@/lib/api";
 import { Disclosure } from "./Disclosure";
 import { JsonBlock } from "./JsonBlock";
@@ -20,36 +18,33 @@ export function OnstageEntryCard({ entry }: { entry: OnstageEntry }) {
   ].filter((fact): fact is string => Boolean(fact));
 
   return (
-    <InstrumentCard
-      className="p-3"
-      eyebrow={<span title={entry.t}>{formatTimestamp(entry.t)}</span>}
-      data-testid="onstage-entry"
-    >
+    <div className="mt-3 rounded-lg border border-rule p-3" data-testid="onstage-entry">
       <div className="flex flex-col gap-2">
+        <time dateTime={entry.t} className="text-sm text-ink-2">{formatTimestamp(entry.t)}</time>
         <p className="whitespace-pre-wrap break-words text-sm font-medium">{entry.question}</p>
-        {where && <p className="break-words font-mono text-xs text-muted-foreground">{where}</p>}
+        {where && <p className="break-words font-mono text-sm text-ink-2">{where}</p>}
         {steps.length > 0 && (
           <ol className="flex flex-col gap-1.5">
             {steps.map((step, index) => (
               <li key={index} className="flex gap-2 text-sm" data-testid="onstage-step">
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                <span className="shrink-0 font-mono text-sm text-ink-2">
                   {`${index + 1}.`}
                 </span>
                 <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{step.say}</span>
                 {typeof step.shapes === "number" && step.shapes > 0 && (
-                  <Chip className="shrink-0 self-start">{`${step.shapes} drawn`}</Chip>
+                  <span className="badge shrink-0 self-start">{`${step.shapes} drawn`}</span>
                 )}
               </li>
             ))}
           </ol>
         )}
         {facts.length > 0 && (
-          <p className="font-mono text-[0.7rem] text-muted-foreground">{facts.join(" · ")}</p>
+          <p className="font-mono text-sm text-ink-2">{facts.join(" · ")}</p>
         )}
         <Disclosure label="raw">
           <JsonBlock value={entry} copyLabel="raw onstage entry" />
         </Disclosure>
       </div>
-    </InstrumentCard>
+    </div>
   );
 }

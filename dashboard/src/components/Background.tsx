@@ -1,70 +1,84 @@
-import { useCallback, useEffect, useState } from "react";
-import type { AlertEntry, AlertSettings, BriefEntry, BriefSettings, OniApi } from "../api";
+// The daily brief and the calendar alerts: both off until you turn them on, both only ever text your own phone. Times are HKT.
+import { useState, type ReactNode } from "react";
+import type { AlertEntry, AlertSettings, BriefEntry, BriefSettings, OniApi } from "@/api";
+import { Button } from "@/components/ui/Button";
+import { Confirm } from "@/components/ui/Dialog";
+import { Field, Switch } from "@/components/ui/Field";
+import { Page } from "@/components/ui/Page";
+import { Refresh, Shown, plainError } from "@/components/ui/State";
+import { oni } from "@/lib/api";
+import { usePanelData } from "@/lib/panel";
+import { dayTime } from "@/lib/relativeTime";
 
-const hours = Array.from({ length: 24 }, (_, i) => i);
-const fmt = (h: number) => `${String(h).padStart(2, "0")}:00`;
+export const HOURS = Array.from({ length: 24 }, (_, i) => i);
+export const clockHour = (h: number) => `${String(h).padStart(2, "0")}:00`;
+const LEADS = [10, 15, 30, 60, 120];
 
-/** The daily brief and the material-change alerts (both opt-in, read-only). Times are HKT. Automations have their own tab. */
-export function Background({ api }: { api: OniApi }) {
-  const [brief, setBrief] = useState<{ settings: BriefSettings; history: BriefEntry[] } | null>(null);
-  const [alerts, setAlerts] = useState<{ settings: AlertSettings; history: AlertEntry[] } | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+interface Data { brief: { settings: BriefSettings; history: BriefEntry[] }; alerts: { settings: AlertSettings; history: AlertEntry[] } }
 
-  const load = useCallback(async () => {
-    try { setBrief(await api.brief()); setAlerts(await api.alerts()); } catch (e) { setNote((e as Error).message); }
-  }, [api]);
-  useEffect(() => { void load(); }, [load]);
+function Hour({ label, value, onChange }: { label: string; value: number; onChange: (h: number) => void }) {
+  return <Field label={label}><select className="input" value={value} onChange={(e) => onChange(Number(e.target.value))}>{HOURS.map((h) => <option key={h} value={h}>{clockHour(h)}</option>)}</select></Field>;
+}
 
-  const act = async (label: string, fn: () => Promise<unknown>, done?: (r: any) => string) => {
-    setBusy(label); setNote(null);
-    try { const r = await fn(); if (done) setNote(done(r)); await load(); } catch (e) { setNote((e as Error).message); } finally { setBusy(null); }
-  };
-
-  const s = brief?.settings;
+function Entry({ entry, empty, children }: { entry: BriefEntry | AlertEntry; empty: string; children?: ReactNode }) {
+  const failed = entry.note.startsWith("failed");
   return (
-    <div className="background">
-      {note && <div className="banner">{note}</div>}
-      <section>
-        <h2>Change alerts</h2>
-        <p className="muted">Off until you turn it on. Texts your own phone when an Apple Calendar event is added, changed or removed, and shortly before one starts. Plain code, no AI, no tokens. The first check only records a baseline. Quiet hours hold alerts until morning.</p>
-        {alerts && (
-          <div className="row">
-            <label><input type="checkbox" checked={alerts.settings.enabled} onChange={(e) => void act("alerts", () => api.patchAlerts({ enabled: e.target.checked }))} /> Enabled</label>
-            <label>Heads-up <select value={alerts.settings.lead_minutes} onChange={(e) => void act("alerts", () => api.patchAlerts({ lead_minutes: Number(e.target.value) }))}>{[10, 15, 30, 60, 120].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label>
-            <button disabled={busy !== null} onClick={() => void act("check", () => api.checkAlerts(), (r) => `Checked: ${r.status}${r.error ? ` (${r.error})` : ""}`)}>{busy === "check" ? "Checking…" : "Check now"}</button>
-            <button disabled={!alerts.history.length} onClick={() => void act("clear", () => api.clearAlerts())}>Clear history</button>
-          </div>
-        )}
-        <ul className="facts">
-          {alerts?.history.map((h) => (
-            <li key={h.id} className="card"><small>{new Date(h.created_at * 1000).toLocaleString()} · {h.delivered ? "sent" : "not sent"}{h.note ? ` (${h.note})` : ""}</small><p style={{ whiteSpace: "pre-wrap" }}>{h.text}</p></li>
-          ))}
-        </ul>
-      </section>
+    <li className="card">
+      <p className="entry-head"><strong>{dayTime(entry.created_at)}</strong><span className="badge" data-tone={failed ? "bad" : undefined}>{entry.delivered ? "Sent" : "Not sent"}</span>{entry.note && <span className="muted">{entry.note}</span>}{children}</p>
+      <p className="entry-text">{entry.text || (failed ? "(the brief failed)" : empty)}</p>
+    </li>
+  );
+}
 
-      <section>
-        <h2>Daily brief</h2>
-        <p className="muted">Off until you turn it on. Read-only: it reads your calendar, board, reminders and inbox, then texts a short cited summary to your own phone. Quiet hours are respected.</p>
-        {s && (
-          <div className="row">
-            <label><input type="checkbox" checked={s.enabled} onChange={(e) => void act("brief", () => api.patchBrief({ enabled: e.target.checked }))} /> Enabled</label>
-            <label>At <select value={s.hour} onChange={(e) => void act("brief", () => api.patchBrief({ hour: Number(e.target.value) }))}>{hours.map((h) => <option key={h} value={h}>{fmt(h)}</option>)}</select></label>
-            <label>Quiet <select value={s.quiet_start} onChange={(e) => void act("brief", () => api.patchBrief({ quiet_start: Number(e.target.value) }))}>{hours.map((h) => <option key={h} value={h}>{fmt(h)}</option>)}</select> to <select value={s.quiet_end} onChange={(e) => void act("brief", () => api.patchBrief({ quiet_end: Number(e.target.value) }))}>{hours.map((h) => <option key={h} value={h}>{fmt(h)}</option>)}</select></label>
-            <button className="primary" disabled={busy !== null} onClick={() => void act("run", () => api.runBrief(), (r) => r.status === "done" ? "Brief generated; see history." : `Brief ${r.status}: ${r.error ?? ""}`)}>{busy === "run" ? "Running…" : "Run now"}</button>
-          </div>
-        )}
-        <ul className="facts">
-          {brief?.history.map((h) => (
-            <li key={h.id} className="card">
-              <small>{new Date(h.created_at * 1000).toLocaleString()} · {h.delivered ? "sent" : "not sent"}{h.note ? ` (${h.note})` : ""}</small>
-              <p style={{ whiteSpace: "pre-wrap" }}>{h.text || (h.note.startsWith("failed") ? "(the brief failed)" : "(nothing to report)")}</p>
-              <div className="card-actions"><button onClick={() => void act("del", () => api.deleteBriefEntry(h.id))}>Delete</button></div>
-            </li>
-          ))}
-        </ul>
-      </section>
+export default function Background({ api = oni }: { api?: OniApi }) {
+  const panel = usePanelData<Data>(async () => { const [brief, alerts] = await Promise.all([api.brief(), api.alerts()]); return { brief, alerts }; });
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null), [busy, setBusy] = useState<string | null>(null), [clearing, setClearing] = useState(false);
 
-    </div>
+  const act = async (label: string, fn: () => Promise<string | void>) => {
+    setBusy(label); setNote(null);
+    try { const text = await fn(); if (text) setNote({ text }); } catch (e) { setNote({ text: plainError((e as Error).message), bad: true }); }
+    finally { setBusy(null); void panel.reload(); }
+  };
+  // The switch or the time changes under your finger; a refusal puts it back when the page is read again.
+  const setBrief = (patch: Partial<BriefSettings>) => { panel.set((d) => ({ ...d, brief: { ...d.brief, settings: { ...d.brief.settings, ...patch } } })); void act("save", async () => { await api.patchBrief(patch); }); };
+  const setAlerts = (patch: Partial<AlertSettings>) => { panel.set((d) => ({ ...d, alerts: { ...d.alerts, settings: { ...d.alerts.settings, ...patch } } })); void act("save", async () => { await api.patchAlerts(patch); }); };
+
+  return (
+    <Page title="Brief & alerts" line="Texts Oni sends to your own phone, and to nobody else." actions={<Refresh panel={panel} />}>
+      {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
+      <Shown panel={panel} what="The brief and the alerts" rows={2} height="16rem">{({ brief, alerts }) => (
+        <div className="two-up">
+          <section aria-labelledby="brief-title">
+            <h2 id="brief-title">Daily brief</h2>
+            <p className="muted">A short summary of your calendar, board, reminders and inbox, once a day. It only reads.</p>
+            <Switch label={brief.settings.enabled ? "On" : "Off"} aria-label="Daily brief" checked={brief.settings.enabled} onChange={(e) => setBrief({ enabled: e.target.checked })} />
+            <div className="field-row">
+              <Hour label="Sent at (HKT)" value={brief.settings.hour} onChange={(hour) => setBrief({ hour })} />
+              <Hour label="Quiet from" value={brief.settings.quiet_start} onChange={(quiet_start) => setBrief({ quiet_start })} />
+              <Hour label="Quiet until" value={brief.settings.quiet_end} onChange={(quiet_end) => setBrief({ quiet_end })} />
+            </div>
+            <div className="actions"><Button busy={busy === "run"} disabled={busy !== null} onClick={() => void act("run", async () => { const r = await api.runBrief(); if (r.status !== "done") throw new Error(`The brief didn't finish: ${r.error ?? r.status}`); return "The brief is ready. It is the first one below."; })}>{busy === "run" ? "Writing the brief" : "Write one now"}</Button></div>
+            <h3>Earlier briefs</h3>
+            {brief.history.length === 0 ? <p className="muted">None yet.</p> : (
+              <ul className="entries">{brief.history.map((h) => (
+                <Entry key={h.id} entry={h} empty="(nothing to report)"><button type="button" className="link" aria-label={`Delete the brief of ${dayTime(h.created_at)}`} onClick={() => void act("del", () => api.deleteBriefEntry(h.id))}>Delete</button></Entry>
+              ))}</ul>
+            )}
+          </section>
+          <section aria-labelledby="alerts-title">
+            <h2 id="alerts-title">Calendar alerts</h2>
+            <p className="muted">A text when an event in Apple Calendar is added, changed or removed, and shortly before one starts. No AI is used. The first check only takes note of what is there. In quiet hours alerts wait until morning.</p>
+            <Switch label={alerts.settings.enabled ? "On" : "Off"} aria-label="Calendar alerts" checked={alerts.settings.enabled} onChange={(e) => setAlerts({ enabled: e.target.checked })} />
+            <div className="field-row">
+              <Field label="Before an event starts"><select className="input" value={alerts.settings.lead_minutes} onChange={(e) => setAlerts({ lead_minutes: Number(e.target.value) })}>{[...new Set([...LEADS, alerts.settings.lead_minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}</select></Field>
+            </div>
+            <div className="actions"><Button busy={busy === "check"} disabled={busy !== null} onClick={() => void act("check", async () => { const r = await api.checkAlerts(); if (r.error) throw new Error(`The check failed: ${r.error}`); return r.lines ? `Checked. ${r.lines} ${r.lines === 1 ? "change" : "changes"} found.` : "Checked. Nothing has changed."; })}>{busy === "check" ? "Checking" : "Check now"}</Button></div>
+            <h3>Earlier alerts{alerts.history.length > 0 && <button type="button" className="link" onClick={() => setClearing(true)}>Clear</button>}</h3>
+            {alerts.history.length === 0 ? <p className="muted">None yet.</p> : <ul className="entries">{alerts.history.map((h) => <Entry key={h.id} entry={h} empty="(nothing to report)" />)}</ul>}
+          </section>
+        </div>
+      )}</Shown>
+      {clearing && <Confirm title="Clear the earlier alerts?" yes="Clear alerts" onClose={() => setClearing(false)} onYes={async () => { await api.clearAlerts(); void panel.reload(); }}>The list of past alerts is deleted. New ones still arrive.</Confirm>}
+    </Page>
   );
 }

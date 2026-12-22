@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ago, CostPanel, resetsIn, usd } from "./CostPanel";
+import CostPanel, { ago, resetsIn, usd } from "./CostPanel";
 
 const now = 1_800_000_000;
 

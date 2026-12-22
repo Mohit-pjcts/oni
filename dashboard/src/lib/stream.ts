@@ -14,6 +14,8 @@ export interface SpaceState { running: boolean; queued: number; tainted: string[
 export interface StreamMessage {
   id: number; thread_id: string; role: "user" | "assistant"; content: string; engine: string | null; created_at: number;
   channel: string | null; turn_id: string | null; reply_to: number | null; space: string;
+  /** How a message of yours ended, kept by Oni: the only thing that still says so after a reload. */
+  state?: "queued" | "running" | "done" | "failed" | "stopped" | "interrupted" | null;
 }
 export interface StreamApproval {
   id: string; tool: string; input: unknown; reason: string; space: string | null; taint_only: boolean; message_id: number | null;

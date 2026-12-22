@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui/Button";
 
 interface RenderBoundaryProps {
   // What was being drawn ("turn 4", "Stage run"), for the message.
@@ -33,13 +33,13 @@ export class RenderBoundary extends Component<RenderBoundaryProps, { error: Erro
     return (
       <div
         role="alert"
-        className="flex flex-col items-start gap-1.5 rounded-md border border-rust/50 p-3"
+        className="flex flex-col items-start gap-1.5 rounded-lg border border-alarm p-3"
       >
-        <p className="text-sm text-destructive">
-          {`Couldn't display ${this.props.what} — its data wasn't in the shape this panel expects.`}
+        <p className="text-sm text-alarm">
+          {`${this.props.what} can't be shown: it is not in the shape this page expects.`}
         </p>
-        <p className="break-words font-mono text-xs text-muted-foreground">{error.message}</p>
-        <Button variant="outline" size="xs" onClick={() => this.setState({ error: null })}>
+        <p className="break-words font-mono text-sm text-ink-2">{error.message}</p>
+        <Button onClick={() => this.setState({ error: null })}>
           Try again
         </Button>
       </div>

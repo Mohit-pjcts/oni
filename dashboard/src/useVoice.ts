@@ -1,4 +1,4 @@
-import { Conversation } from "@elevenlabs/client";
+import type { Conversation } from "@elevenlabs/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OniApi } from "./api";
 import { CHECK_EVERY_MS, LOW_CREDITS_NOTE, shouldWarn, WARN_GRACE_MS } from "./voice";
@@ -43,7 +43,8 @@ export function useVoice(api: OniApi) {
     warned.current = false;
     setError(null); setLines([]); setPhase("connecting");
     try {
-      const s = await api.voiceSession();
+      // The voice library is as large as the rest of the page: it is fetched when Talk is pressed, beside the session.
+      const [{ Conversation }, s] = await Promise.all([import("@elevenlabs/client"), api.voiceSession()]);
       setCredits(s.credits_left);
       conv.current = await Conversation.startSession({
         signedUrl: s.signed_url,

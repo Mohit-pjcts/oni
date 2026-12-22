@@ -1,18 +1,22 @@
-// The filters above the conversation: All, plus a tab for each Space that is busy or was used in the last hour (they open themselves),
-// pinned ones, and a `+` picker for every Space. A tab is a filtered view of the one Stream.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { SpaceSettings } from "./SpaceSettings";
-import { Archive, BookOpen, Pin, PinOff, Plus, TriangleAlert, X } from "lucide-react";
+// The filters above the conversation: All, plus a tab for each Space that is busy or was used in the last hour (they open themselves)
+// and pinned ones. A tab is a filtered view of the one Stream. Tabs that do not fit fold into the menu at the end of the row.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Archive, ChevronDown, FolderOpen, Pin, PinOff, Plus, TriangleAlert, X } from "lucide-react";
+import { IconButton } from "@/components/ui/Button";
+import { Menu, type MenuItem } from "@/components/ui/Menu";
+import { chatBus } from "@/lib/chatBus";
+import { recall, remember } from "@/lib/remember";
 import { NO_SPACE, type SpaceInfo, type SpaceState } from "@/lib/stream";
 import { spaceLabel } from "./SpaceChip";
+import { SpacesDialog } from "./SpacesDialog";
 
 const KEY = "oni-space-tabs";
 const HOUR = 3600;
 
 interface Saved { pinned: string[]; closed: Record<string, number> }
 function load(): Saved {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? ""); return { pinned: Array.isArray(v.pinned) ? v.pinned : [], closed: v.closed ?? {} }; }
-  catch { return { pinned: [], closed: {} }; }
+  const v = recall<Partial<Saved>>(KEY, {});
+  return { pinned: Array.isArray(v?.pinned) ? v.pinned : [], closed: v?.closed ?? {} };
 }
 
 export interface TabSpace { id: string; running: boolean; queued: number; tainted: string[]; last_at: number | null; status: string }
@@ -32,110 +36,101 @@ export function openTabs(all: TabSpace[], saved: Saved, now: number): string[] {
   return out;
 }
 
+/** How many of these widths fit in a row, leaving room for the fold button unless everything fits. */
+export function howManyFit(widths: number[], room: number, gap: number, fold: number): number {
+  let used = 0;
+  const total = widths.reduce((sum, w) => sum + w + gap, 0) - gap;
+  if (total <= room) return widths.length;
+  for (let i = 0; i < widths.length; i++) { used += widths[i] + gap; if (used > room - fold) return i; }
+  return widths.length;
+}
+
 export function SpaceTabs({ spaces, none, active, onSelect, onCreate, onArchive, onRefresh }: {
   spaces: SpaceInfo[]; none: SpaceState | null; active: string; onSelect: (tab: string) => void;
-  onRefresh: () => void; onCreate: (name: string, description: string) => Promise<void>; onArchive: (id: string) => void;
+  onRefresh: () => Promise<void> | void; onCreate: (name: string, description: string) => Promise<void>; onArchive: (id: string) => Promise<void> | void;
 }) {
   const [saved, setSaved] = useState<Saved>(load);
-  const [picker, setPicker] = useState(false);
-  const [details, setDetails] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [desc, setDesc] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const save = (s: Saved) => { setSaved(s); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* not persisted */ } };
+  const [dialog, setDialog] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const save = (s: Saved) => { setSaved(s); remember(KEY, s); };
+  useEffect(() => chatBus.on((c) => { if (c.do === "spaces") setDialog(true); }), []);
 
   const all: TabSpace[] = useMemo(() => [
     ...spaces.map((s) => ({ id: s.id, running: s.running, queued: s.queued, tainted: s.tainted, last_at: s.last_at, status: s.status })),
     ...(none ? [{ id: NO_SPACE, running: none.running, queued: none.queued, tainted: none.tainted, last_at: none.last_at, status: "active" }] : []),
   ], [spaces, none]);
   const byId = useMemo(() => new Map(all.map((s) => [s.id, s])), [all]);
-  const tabs = openTabs(all, saved, Date.now() / 1000);
-  if (active !== "all" && !tabs.includes(active) && byId.has(active)) tabs.push(active);
+  const open = openTabs(all, saved, Date.now() / 1000);
+  if (active !== "all" && byId.has(active) && !open.includes(active)) open.push(active);
 
-  useEffect(() => {
-    if (!picker) return;
-    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) { setPicker(false); setCreating(false); } };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [picker]);
+  // The row is measured, not guessed: a Space's name can be any length.
+  const [fit, setFit] = useState(99);
+  const measure = useCallback(() => {
+    const el = row.current;
+    if (!el) return;
+    const widths = [...el.querySelectorAll<HTMLElement>("[data-ghost]")].map((g) => g.offsetWidth);
+    setFit(howManyFit(widths, el.clientWidth, parseFloat(getComputedStyle(el).columnGap) || 0, 88));
+  }, []);
+  useLayoutEffect(measure);
+  useEffect(() => { if (!row.current || typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(measure); ro.observe(row.current); void document.fonts?.ready.then(measure); return () => ro.disconnect(); }, [measure]);
+  // "All" always shows, and so does the Space you are in.
+  const room = Math.max(0, fit - 1), at = open.indexOf(active);
+  const shown = at >= room && room > 0 ? [...open.slice(0, room - 1), active] : at >= 0 && room === 0 ? [active] : open.slice(0, room), folded = open.filter((id) => !shown.includes(id));
 
-  const close = (id: string) => {
-    const closed = { ...saved.closed, [id]: Date.now() / 1000 };
-    save({ pinned: saved.pinned.filter((p) => p !== id), closed });
-    if (active === id) onSelect("all");
+  const close = (id: string) => { save({ pinned: saved.pinned.filter((p) => p !== id), closed: { ...saved.closed, [id]: Date.now() / 1000 } }); if (active === id) onSelect("all"); };
+  const togglePin = (id: string) => save({ ...saved, pinned: saved.pinned.includes(id) ? saved.pinned.filter((p) => p !== id) : [...saved.pinned, id] });
+  const openSpace = (id: string) => { const closed = { ...saved.closed }; delete closed[id]; save({ ...saved, closed }); onSelect(id); };
+  const arrows = (e: React.KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const tabs = ["all", ...shown], next = tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length];
+    e.preventDefault(); onSelect(next);
+    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("[aria-selected=true]")?.focus());
   };
-  const togglePin = (id: string) => save(saved.pinned.includes(id) ? { ...saved, pinned: saved.pinned.filter((p) => p !== id) } : { ...saved, pinned: [...saved.pinned, id] });
-  const open = (id: string) => { const closed = { ...saved.closed }; delete closed[id]; save({ ...saved, closed }); onSelect(id); setPicker(false); };
+  const options = (id: string): MenuItem[] => [
+    { key: "pin", label: saved.pinned.includes(id) ? "Stop keeping this tab" : "Keep this tab open", icon: saved.pinned.includes(id) ? <PinOff aria-hidden /> : <Pin aria-hidden />, onSelect: () => togglePin(id) },
+    { key: "close", label: "Close this tab", icon: <X aria-hidden />, onSelect: () => close(id) },
+    ...(id === NO_SPACE ? [] : [{ key: "archive", label: "Archive this Space", icon: <Archive aria-hidden />, ruleAbove: true, onSelect: () => void onArchive(id) }]),
+  ];
+  const tab = (id: string) => { const s = byId.get(id)!; return { id, label: spaceLabel(id), running: s.running, queued: s.queued, tainted: s.tainted.length > 0 }; };
+  const everything = { id: "all", label: "All", running: all.some((s) => s.running), queued: 0, tainted: false };
 
-  const anyBusy = all.some((s) => s.running);
   return (
     <div className="space-tabs" data-testid="space-tabs">
-      <div className="space-tabs-row" role="tablist" aria-label="Spaces">
-        <Tab id="all" label="All" active={active === "all"} running={anyBusy} queued={0} tainted={false} onSelect={onSelect} />
-        {tabs.map((id) => {
-          const s = byId.get(id)!;
-          return (
-            <Tab key={id} id={id} label={spaceLabel(id)} active={active === id} running={s.running} queued={s.queued} tainted={s.tainted.length > 0}
-                 pinned={saved.pinned.includes(id)} onSelect={onSelect} onClose={() => close(id)} onPin={() => togglePin(id)} />
-          );
-        })}
-      </div>
-      <div ref={box} className="relative shrink-0" onKeyDown={(e) => { if (e.key === "Escape") { setPicker(false); setCreating(false); } }}>
-        <button type="button" className="icon-button" onClick={() => setPicker((p) => !p)} aria-label="Open a Space" aria-expanded={picker} title="Open a Space"><Plus aria-hidden /></button>
-        {picker && (
-          <div className="menu space-picker" data-testid="space-picker">
-            {!creating ? (
-              <>
-                {all.filter((s) => s.status !== "archived").map((s) => (
-                  <div key={s.id} className="space-picker-row">
-                    <button type="button" onClick={() => open(s.id)}><span>{spaceLabel(s.id)}</span></button>
-                    <button type="button" className="icon-button" title="What Oni has learned to file here" aria-label={`Learned examples for ${spaceLabel(s.id)}`} onClick={() => setDetails(details === s.id ? null : s.id)}><BookOpen aria-hidden /></button>
-                    {s.id !== NO_SPACE && <button type="button" className="icon-button" title={`Archive ${s.id}: notes and files stay`} aria-label={`Archive ${s.id}`} onClick={() => { onArchive(s.id); setPicker(false); }}><Archive aria-hidden /></button>}
-                  </div>
-                ))}
-                {all.some((s) => s.status === "archived") && <details>
-                  <summary>Archived Spaces</summary>
-                  {all.filter((s) => s.status === "archived").map((s) => <button type="button" key={s.id} onClick={() => setDetails(s.id)}>{s.id}</button>)}
-                </details>}
-                {details && <SpaceSettings key={details} id={details} archived={byId.get(details)?.status === "archived"} onChange={onRefresh} />}
-                <button type="button" className="space-picker-new" onClick={() => setCreating(true)}>New Space</button>
-              </>
-            ) : (
-              <form onSubmit={(e) => {
-                e.preventDefault();
-                if (!name.trim()) return;
-                setErr(null);
-                onCreate(name.trim(), desc.trim()).then(() => { setCreating(false); setPicker(false); setName(""); setDesc(""); }, (x) => setErr((x as Error).message));
-              }}>
-                <label>Name<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Japanese Study" /></label>
-                <label>What it's for<input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Helps Oni file messages here" /></label>
-                {err && <p role="alert">{err}</p>}
-                <div className="gate-actions"><button type="submit" className="button-primary">Create Space</button><button type="button" className="button-quiet" onClick={() => setCreating(false)}>Cancel</button></div>
-              </form>
-            )}
-          </div>
+      <div ref={row} className="space-tabs-row">
+        {/* The arrows only move between tabs that are themselves buttons. */}
+        <div role="tablist" tabIndex={-1} aria-label="Show messages from" className="contents" onKeyDown={arrows}>
+          {[everything, ...shown.map(tab)].map((t) => <Tab key={t.id} {...t} active={active === t.id} onSelect={onSelect} />)}
+        </div>
+        {active !== "all" && byId.has(active) && (
+          <Menu label={`${spaceLabel(active)} options`} items={options(active)} trigger={(t) => <button type="button" className="tab-options" aria-label={`${spaceLabel(active)} options`} title="Keep, close or archive" {...t}><ChevronDown aria-hidden /></button>} />
         )}
+        {folded.length > 0 && (
+          <Menu label="More Spaces" items={folded.map((id) => { const t = tab(id); return { key: id, label: `${t.label}${t.running ? ", working" : ""}${t.tainted ? ", being careful" : ""}`, icon: <FolderOpen aria-hidden />, onSelect: () => onSelect(id) }; })}
+                trigger={(t) => <button type="button" className="tab" data-testid="more-spaces" {...t}>{folded.some((id) => byId.get(id)?.running) && <i className="live-dot" />}<span>{folded.length} more</span></button>} />
+        )}
+        <div className="tab-ghosts" aria-hidden>{[everything, ...open.map(tab)].map((t) => <span key={t.id} data-ghost className="tab"><TabFace {...t} /></span>)}</div>
       </div>
+      <IconButton label="Spaces: open, create or archive" keys="S" onClick={() => setDialog(true)} data-testid="open-spaces"><Plus aria-hidden /></IconButton>
+      {dialog && <SpacesDialog all={all} onOpen={openSpace} onCreate={onCreate} onArchive={onArchive} onRefresh={onRefresh} onClose={() => setDialog(false)} />}
     </div>
   );
 }
 
-function Tab({ id, label, active, running, queued, tainted, pinned, onSelect, onClose, onPin }: {
-  id: string; label: string; active: boolean; running: boolean; queued: number; tainted: boolean; pinned?: boolean;
-  onSelect: (id: string) => void; onClose?: () => void; onPin?: () => void;
-}) {
+interface Face { id: string; label: string; running: boolean; queued: number; tainted: boolean }
+function TabFace({ label, running, queued, tainted }: Face) {
+  return <>
+    {running && <i className="live-dot" role="img" aria-label="working" />}
+    <span>{label}</span>
+    {queued > 0 && <small title={`${queued} waiting`}>+{queued}</small>}
+    {tainted && <TriangleAlert aria-label="being careful" className="text-caution" />}
+  </>;
+}
+
+function Tab({ active, onSelect, ...face }: Face & { active: boolean; onSelect: (id: string) => void }) {
   return (
-    <div className="space-tab" data-testid={`tab-${id}`} data-active={active || undefined}>
-      <button type="button" role="tab" aria-selected={active} onClick={() => onSelect(id)}>
-        {running && <i className="live-dot" role="img" aria-label="working" />}
-        <span>{label}</span>
-        {queued > 0 && <small title={`${queued} waiting`}>+{queued}</small>}
-        {tainted && <TriangleAlert aria-label="being careful" className="text-caution" />}
-      </button>
-      {active && onPin && <button type="button" className="space-tab-act" onClick={onPin} aria-label={pinned ? "Unpin" : "Pin"} title={pinned ? "Unpin" : "Keep this tab open"}>{pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}</button>}
-      {active && onClose && <button type="button" className="space-tab-act" onClick={onClose} aria-label={`Close ${label}`} title="Close this tab"><X aria-hidden /></button>}
-    </div>
+    <span data-testid={`tab-${face.id}`} className="contents">
+      <button type="button" role="tab" className="tab" aria-selected={active} tabIndex={active ? 0 : -1} aria-controls="transcript" onClick={() => onSelect(face.id)}><TabFace {...face} /></button>
+    </span>
   );
 }

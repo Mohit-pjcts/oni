@@ -12,12 +12,12 @@ export function OutageBanner({ outage }: { outage: Outage }) {
   const login = outage.kind === "login";
   return (
     <div role="status" title={outage.message} data-testid="outage"
-         className="notice-line">
-      <strong className="font-medium">{login ? "Claude's login has expired" : "Claude can't run right now"}</strong>
+         className="notice"><p>
+      <strong>{login ? "Claude's login has expired" : "Claude can't run right now"}</strong>
       {` (since ${clock(outage.since)}). Background jobs are paused. `}
       {login
         ? <>To fix it, run <code>claude auth login</code> in Terminal on the Mac.</>
         : `Oni checks again at ${clock(outage.next_probe_at)}. If it lasts, check the Mac's internet connection and restart Oni.`}
-    </div>
+    </p></div>
   );
 }

@@ -145,7 +145,7 @@ export class MapView {
   private makeNames(): void {
     for (const n of this.names) n.el?.remove();
     this.names = [];
-    const w = this.world!, xy = w.xy;
+    const w = this.world!, xy = w.xy, rem = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;  // names grow with the text size
     const add = (tag: "button" | "span", cls: string, text: string, width: number, height: number, rest: Omit<Name, "el" | "w" | "h" | "on" | "make">) => {
       const make = () => {
         const el = document.createElement(tag);
@@ -165,7 +165,7 @@ export class MapView {
         land.x0 = Math.min(land.x0, xy[2 * i]); land.x1 = Math.max(land.x1, xy[2 * i]); land.y0 = Math.min(land.y0, xy[2 * i + 1]); land.y1 = Math.max(land.y1, xy[2 * i + 1]);
       }
       // Above its northernmost note, clear of the dots.
-      const name = add("button", "map-territory", t.label, t.label.length * 9.4 + 10, 20, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -23, land });
+      const name = add("button", "map-territory", t.label, t.label.length * 11.6 * rem + 14, 22 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
       const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
       el.type = "button";
       if (t.space) { el.setAttribute("aria-label", `Show ${t.space} only`); el.addEventListener("click", () => this.onTerritory?.(t)); }
@@ -173,8 +173,8 @@ export class MapView {
     }
     w.nodes.forEach((n, i) => {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
-      if (n.kind === "port") add("span", "map-port", n.label, n.label.length * 6.3 + 6, 16, { at: () => [at()[0], at()[1] + (n.out ?? 0)], rank: 500, when: () => true, below: !n.out ? 7 : n.out < 0 ? -18 : 2 });
-      else if (n.kind === "note") add("span", "map-note", n.label, n.label.length * 6 + 8, 16, { at, rank: n.r, when: (z) => z > 1.55, below: 8 });
+      if (n.kind === "port") add("span", "map-port", n.label, n.label.length * 7.4 * rem + 8, 18 * rem, { at: () => [at()[0], at()[1] + (n.out ?? 0)], rank: 500, when: () => true, below: !n.out ? 7 : n.out < 0 ? -18 : 2 });
+      else if (n.kind === "note") add("span", "map-note", n.label, n.label.length * 7.2 * rem + 8, 18 * rem, { at, rank: n.r, when: (z) => z > 1.55, below: 8 });
     });
   }
 

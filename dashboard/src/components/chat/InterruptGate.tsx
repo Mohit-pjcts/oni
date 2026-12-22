@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { Chip as Pill } from "@/components/ui/chip";
+import { useEffect, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { question, whyAsked } from "@/components/stream/say";
 import type { InterruptPayload } from "@/lib/api";
 
@@ -54,7 +55,7 @@ function AddressList({ label, addresses }: { label: string; addresses: string[] 
 
 function EmailGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <AddressList label="To" addresses={list(payload.to)} />
       <AddressList label="Cc" addresses={list(payload.cc)} />
       {/* Bcc rendered ALWAYS, even empty — smuggling a recipient into bcc
@@ -72,7 +73,7 @@ function EmailGateBody({ payload }: { payload: InterruptPayload }) {
 function LabelModifyGateBody({ payload }: { payload: InterruptPayload }) {
   const message = (payload.message as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="From" value={str(message.from, str(message.raw, "(unknown)"))} />
       <Field label="Subject" value={str(message.subject)} />
       <AddressList label="Add labels" addresses={list(payload.add_label_ids)} />
@@ -96,7 +97,7 @@ function eventFields(event: Record<string, unknown>) {
 function EventFields({ event, testId }: { event: Record<string, unknown>; testId?: string }) {
   const f = eventFields(event);
   return (
-    <div className="space-y-2" data-testid={testId}>
+    <div className="gate-fields" data-testid={testId}>
       <Field label="Title" value={f.title} />
       <Field label="Start" value={f.start} />
       <Field label="End" value={f.end} />
@@ -134,13 +135,13 @@ function UpdateEventGateBody({ payload }: { payload: InterruptPayload }) {
   const current = (payload.current as Record<string, unknown>) ?? {};
   const changes = (payload.changes as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-4">
+    <div className="gate-fields">
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Current:</p>
+        <p className="gate-label">Current</p>
         <EventFields event={current} testId="interrupt-event-current" />
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Requested changes:</p>
+        <p className="gate-label">Requested changes</p>
         <VerbatimBlock testId="interrupt-event-changes">
           {JSON.stringify(changes, null, 2)}
         </VerbatimBlock>
@@ -159,7 +160,7 @@ function CreateFilterGateBody({ payload }: { payload: InterruptPayload }) {
   const action = (payload.resulting_action as Record<string, unknown>) ?? {};
   const forwardTo = typeof action.forward_to === "string" ? action.forward_to : null;
   return (
-    <div className="space-y-3">
+    <div className="gate-fields">
       <div>
         <span className="gate-label">Matches mail where</span>
         <VerbatimBlock testId="interrupt-filter-criteria">
@@ -173,9 +174,9 @@ function CreateFilterGateBody({ payload }: { payload: InterruptPayload }) {
       {forwardTo && (
         <div
           data-testid="interrupt-filter-forward"
-          className="rounded-md border border-destructive/60 bg-destructive/10 p-2 text-sm font-medium text-destructive"
+          className="gate-loud"
         >
-          ⚠ Forwards matching mail to: {forwardTo}
+          <TriangleAlert aria-hidden /> Forwards matching mail to: {forwardTo}
         </div>
       )}
     </div>
@@ -205,7 +206,7 @@ function appleEventFields(event: Record<string, unknown>) {
 function AppleEventFields({ event, testId }: { event: Record<string, unknown>; testId?: string }) {
   const f = appleEventFields(event);
   return (
-    <div className="space-y-2" data-testid={testId}>
+    <div className="gate-fields" data-testid={testId}>
       <Field label="Calendar" value={f.calendarName} />
       <Field label="Title" value={f.title} />
       <Field label="Start" value={f.start} />
@@ -230,13 +231,13 @@ function AppleCalendarUpdateEventGateBody({ payload }: { payload: InterruptPaylo
   const current = (payload.current as Record<string, unknown>) ?? {};
   const changes = (payload.changes as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-4">
+    <div className="gate-fields">
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Current:</p>
+        <p className="gate-label">Current</p>
         <AppleEventFields event={current} testId="interrupt-apple-event-current" />
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Requested changes:</p>
+        <p className="gate-label">Requested changes</p>
         <VerbatimBlock testId="interrupt-apple-event-changes">
           {JSON.stringify(changes, null, 2)}
         </VerbatimBlock>
@@ -276,7 +277,7 @@ function UpfrontSummaryGateBody({ payload }: { payload: InterruptPayload }) {
 // paraphrase. voice_approvable: False (mac_tools.py), same tier as email.
 function IMessageGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="To" value={typeof payload.who === "string" ? `${payload.who}, ${str(payload.recipient)}` : str(payload.recipient, "(unknown)")} />
       <div>
         <span className="gate-label">Message</span>
@@ -295,7 +296,7 @@ function WriteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
   const existed = payload.existed === true;
   const previous = typeof payload.previous_content === "string" ? payload.previous_content : null;
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Path" value={str(payload.path, "(unknown)")} />
       <Field
         label="Already exists"
@@ -317,7 +318,7 @@ function WriteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
 
 function DeleteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Path" value={str(payload.path, "(unknown)")} />
       <div>
         <span className="gate-label">Current content</span>
@@ -336,7 +337,7 @@ function DeleteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
 function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
   const shot = str(payload.screenshot);
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Job" value={str(payload.goal, "(unknown)")} />
       <Field label="Button" value={str(payload.button, "(unknown)")} />
       <div>
@@ -348,10 +349,10 @@ function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
           src={shot}
           alt="The iPhone's final screen"
           data-testid="interrupt-iphone-screen"
-          className="max-h-96 rounded-md border"
+          className="gate-screen"
         />
       )}
-      <p className="text-xs text-muted-foreground">
+      <p className="muted">
         Answer here on the Mac: unlocking the iPhone disconnects iPhone Mirroring.
       </p>
     </div>
@@ -369,22 +370,19 @@ function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
 function WorkflowPlanGateBody({ payload }: { payload: InterruptPayload }) {
   const steps = Array.isArray(payload.steps) ? (payload.steps as Record<string, unknown>[]) : [];
   return (
-    <div className="space-y-3" data-testid="interrupt-workflow-steps">
+    <div className="gate-fields" data-testid="interrupt-workflow-steps">
       <Field label="Goal" value={str(payload.goal, "(none)")} />
-      <div className="space-y-2">
+      <div className="gate-fields">
         {steps.map((step, i) => (
           <div
             key={i}
-            className="rounded-md border p-2"
+            className="gate-step"
             data-testid={`interrupt-workflow-step-${i}`}
           >
-            <div className="mb-1 flex items-center gap-2">
-              <Pill>{`Step ${i + 1}`}</Pill>
-              <span className="text-sm font-medium">{str(step.action, "(unknown action)")}</span>
-              {typeof step.specialist === "string" && step.specialist && (
-                <span className="text-xs text-muted-foreground">via {step.specialist}</span>
-              )}
-            </div>
+            <p>
+              <strong>{`${i + 1}. ${str(step.action, "(unknown action)")}`}</strong>
+              {typeof step.specialist === "string" && step.specialist && <span className="muted"> by {step.specialist}</span>}
+            </p>
             <VerbatimBlock testId={`interrupt-workflow-step-${i}-summary`}>
               {str(step.summary)}
             </VerbatimBlock>
@@ -422,7 +420,7 @@ function AnyGateBody({ payload }: { payload: InterruptPayload }) {
   const rows = Object.entries(payload).filter(([k]) => !HIDDEN.has(k));
   if (!rows.length) return null;
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       {rows.map(([k, v]) => {
         const text = typeof v === "string" ? v : JSON.stringify(v, null, 2);
         return text.length > 60 || text.includes("\n") ? <div key={k}><span className="gate-label">{words(k)}</span><VerbatimBlock>{text}</VerbatimBlock></div> : <Field key={k} label={words(k)} value={text} />;
@@ -438,14 +436,18 @@ export function InterruptGate({ payload, onApprove, onDecline, disabled, taintOn
   const Body: (props: { payload: InterruptPayload }) => ReactNode = upfront ? UpfrontSummaryGateBody : ACTION_BODIES[action] ?? AnyGateBody;
   const ask = question(action, payload);
   const why = typeof payload.reason === "string" || taintOnly ? whyAsked(String(payload.reason ?? ""), taintOnly) : null;
+  // One press, one answer: the buttons rest until the question goes away, and come back if the answer never arrived.
+  const [answered, setAnswered] = useState<"yes" | "no" | null>(null);
+  useEffect(() => { if (!answered) return; const id = setTimeout(() => setAnswered(null), 8000); return () => clearTimeout(id); }, [answered]);
+  const answer = (which: "yes" | "no") => { if (answered) return; setAnswered(which); (which === "yes" ? onApprove : onDecline)(); };
   return (
     <section className="gate" data-testid="interrupt-gate" aria-label={ask.title}>
       <h4>{ask.title}</h4>
       <div className="gate-body"><Body payload={{ ...payload, who: who ?? undefined }} /></div>
       {why && <p className="gate-why">{why}</p>}
-      <div className="gate-actions">
-        <button type="button" className="button-primary" onClick={onApprove} disabled={disabled}>{ask.yes}</button>
-        <button type="button" className="button-quiet" onClick={onDecline} disabled={disabled}>{ask.no}</button>
+      <div className="actions">
+        <Button kind="primary" onClick={() => answer("yes")} busy={answered === "yes"} disabled={disabled || !!answered}>{ask.yes}</Button>
+        <Button onClick={() => answer("no")} busy={answered === "no"} disabled={disabled || !!answered}>{ask.no}</Button>
       </div>
     </section>
   );

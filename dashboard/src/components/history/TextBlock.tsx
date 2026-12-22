@@ -44,22 +44,22 @@ export function TextBlock({
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <div className="flex items-center justify-between gap-2">
         {label ? (
-          <span className="panel-label text-[0.65rem] text-muted-foreground">{label}</span>
+          <span className="text-sm text-ink-2">{label}</span>
         ) : (
           <span />
         )}
         <CopyButton text={text} what={copyLabel ?? label?.toLowerCase() ?? "text"} />
       </div>
-      <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-graphite/30 bg-muted/40 p-2 font-mono text-xs">
-        {text === "" ? <span className="italic text-muted-foreground">{emptyLabel}</span> : shown}
-        {tooLong && !expanded ? <span className="text-muted-foreground">…</span> : null}
+      <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-rule bg-sea p-2 font-mono text-sm">
+        {text === "" ? <span className="italic text-ink-2">{emptyLabel}</span> : shown}
+        {tooLong && !expanded ? <span className="text-ink-2">…</span> : null}
       </pre>
       {tooLong && (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          className="self-start font-mono text-[0.7rem] text-accent-signal hover:underline"
+          className="self-start font-mono text-sm text-mark hover:underline"
         >
           {expanded ? "show less" : `show all (${formatCount(text.length)} chars)`}
         </button>
