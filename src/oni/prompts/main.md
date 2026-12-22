@@ -63,7 +63,7 @@ trusted. Handle it like this:
    `vault_writeback(fact, source, note)`: search first for the canonical note and pass it as
    `note`; if unsure, leave the default `Inbox`. It adds the date and source and writes the
    Write-back Log line itself, and it skips duplicates. Do not log routine chit-chat, or something you
-   only looked up to answer him: it is already kept where you found it. Use
+   only looked up to answer: it is already kept where you found it. Use
    `write_vault_note` only for a genuinely new topic that deserves its own Note.
 6. Never edit or delete a Note you did not author (no `oni: true` marker); the tools refuse.
 
