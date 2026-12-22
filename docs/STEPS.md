@@ -1381,9 +1381,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   tabs, so the page's own button was never offered. Now one Haiku call (1 to 2 s) reads the page as an outline and gives every step that
   screen allows, sees what was already tried, and says done only with words from the screen as proof. Code still carries out each step
   through the same safety checks. Sonnet is asked only after a repeat.
-- The test (`stage/src/jobs.ts`): 20 everyday jobs on practice pages and Mac apps, checked in code. Before: 9 of 20, typical 19.6 s,
-  $0.0011 a job. After: 19 of 20 in one run, typical 11.5 s, $0.006 a job; the miss was fixed and then passed 4 of 4. Two of the 20
-  (weather, mdn) fell back to Sonnet in that run, 52 s and $0.05 to $0.06 each; without them a job costs about $0.0006.
+- The test (`stage/src/jobs.ts`): 20 everyday jobs on practice pages and Mac apps, checked in code. Before: 9 of 20 really done, 3 said
+  done that were not, typical 19.6 s, $0.0011 a job. After (last full run): 19 of 20, none falsely done, typical 11.1 s, $0.0039 a job.
+  Almost all of that cost is one job: Weather's city search answers only sometimes while the app is in the background, and the
+  stronger model tried 8 times for $0.06. It now gets 4 looks. The other 19 cost about $0.0008 each. Still open: Weather.
 - Live mode: the overlay sends the words as they are recognised and Stage carries out each finished order while the talk key is still
   held. Plain orders need no model. Questions and reminders wait for the whole sentence and go to Oni, and an email is never sent
   without the click. Tested with a recorded voice through the real recogniser on a separate Stage: the app opened and the site loaded
