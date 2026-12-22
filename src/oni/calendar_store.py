@@ -43,7 +43,6 @@ visible, revertable file. Fully ungated, like the board and the vault
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 import tempfile
@@ -58,8 +57,6 @@ from typing import Any
 # monkeypatches the vault location then needs only one assignment.
 from oni.config import get_settings
 from oni.vault.index import in_reserved_dir
-
-logger = logging.getLogger(__name__)
 
 TIMETABLE_SUFFIX = "— Class Timetable.md"
 DEADLINES_SUFFIX = "— Deadlines.md"

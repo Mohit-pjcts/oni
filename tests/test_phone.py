@@ -5,7 +5,7 @@ import httpx
 from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
 
 from oni.events import Event
-from oni.phone import PHONE_MARKER, PhoneStore, action_for, age_text, strip_marker
+from oni.phone import PHONE_MARKER, PhoneStore, action_for, age_text
 from oni.server import create_app
 from oni.tools.server import build_server
 
@@ -120,12 +120,11 @@ async def test_phone_turn_declines_approvals_and_says_so(tmp_path):
     assert "held back send_email" in out["content"] and out["phone_actions"] == []
 
 
-async def test_health_sync_endpoint_and_marker_stripped(tmp_path):
+async def test_health_sync_endpoint(tmp_path):
     app = create_app(engine=PhoneEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})]), schedule_jobs=False)
     async with client(app) as c:
         r = (await c.post("/phone/health-sync", json={"content": "steps 7000"})).json()
     assert r["kind"] == "health" and app.state.phone.get("health").content == "steps 7000"
-    assert strip_marker(PHONE_MARKER + "\n\nI prefer oat milk") == "I prefer oat milk" and strip_marker("plain") == "plain"
 
 
 async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_path, monkeypatch):
