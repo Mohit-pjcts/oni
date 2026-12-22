@@ -1234,3 +1234,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   distinguish an explicit chat introduction from a separate instruction to write to an address.
 - Checked clean and tainted turns, including address lookups and dotted chat handles. All 40 focused
   tests, Ruff and mypy passed. Restarted the idle server and checked health. No browser actions or sends.
+
+## 70. Require the dedicated browser for manual Direct calls (2026-12-23)
+
+- Remove the optional Brave path from chat operations and require an expected account. Report a missing
+  setting or sign-in explicitly. Keep automatic replies off. Preserve partial drafts and reject a visibly
+  different emoji. An image-only rendering can hide emoji differences when the words match.
+- Merged concurrent Stage changes on the isolated copy, checked against the installed files and restarted
+  both services while idle. 294 Stage tests and 41 focused Oni tests passed. Simulated a closed window,
+  sign-out, multiline send, emoji rendering, confirmed replay and unknown delivery. Live account, list
+  and single outgoing message read verified through Oni. No real send.

@@ -230,4 +230,14 @@ async def test_manual_direct_pins_account_on_every_operation(tmp_path, monkeypat
     await call(server, "send_message", account="fixture", **send)
     assert "wrong_account" in await call(server, "send_message", account="other", **send)
     assert [path for _, path, _ in stage.calls] == ["/api/chats", "/api/chat/read", "/api/chat/send"]
-    assert all(body["account"] == "fixture" and body["ensureInbox"] for _, _, body in stage.calls)
+    assert all(body["account"] == "fixture" for _, _, body in stage.calls)
+
+
+async def test_direct_requires_configuration_and_reports_sign_in(tmp_path, monkeypatch):
+    stage = FakeStage({("POST", "/api/chats"): {"ok": False, "code": "not_signed_in"}})
+    server = await server_with(tmp_path, monkeypatch, stage)
+    monkeypatch.delenv("ONI_DIRECT_ACCOUNT", raising=False)
+    assert "ONI_DIRECT_ACCOUNT" in await call(server, "list_chats", app="instagram")
+    assert not stage.calls
+    monkeypatch.setenv("ONI_DIRECT_ACCOUNT", "fixture")
+    assert "Sign in to Instagram" in await call(server, "list_chats", app="instagram")
