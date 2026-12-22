@@ -1,95 +1,159 @@
 # Oni
 
-A personal AI assistant built on the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/python),
-running on a Claude subscription instead of a pay-per-token API key. Oni can search and
-write to an Obsidian-style note vault, drive Codex for images and coding, and use
-ElevenLabs and RunPod as tools, with a dashboard, an iPhone client and a terminal CLI
-on top.
+Oni is a personal AI assistant that runs on your own Mac. You type or talk in one place. It remembers in plain Markdown
+notes, works in your apps, mail and calendar, and asks before it sends anything to another person.
 
-> Status: early build (v2); see "What works" below for exactly what is verified. The LangGraph-based v1 lives in
-> [`Mohit-pjcts/assistant`](https://github.com/Mohit-pjcts/assistant). See
-> [`docs/PLAN.md`](docs/PLAN.md) for the architecture and phase list and [`docs/STEPS.md`](docs/STEPS.md) for the build log.
+It thinks with Claude, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/python), on an ordinary
+Claude subscription. When Claude is at its limit, Codex takes over in the middle of the message.
 
-## Architecture
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/asks-dark.png">
+  <img src="docs/img/asks-light.png" alt="Oni's dashboard: a relief map of the notes on the left, the conversation on the right. Oni has searched the notes, looked up a contact, and now waits for a click before it sends a text.">
+</picture>
 
+<sub>The dashboard with invented data. The map is the note collection: each area of life is land, higher where there are more
+notes. The numbered line is what Oni did for this message.</sub>
+
+One person built it for one Mac, and it is still changing. [Status](#status) says what works and what does not.
+
+## What is unusual about it
+
+- **It assumes that what it reads may be hostile.** The main agent has no web access. A separate researcher, with nothing but
+  web search and fetch, reads pages and hands back a summary. If a stranger's words still reach the main agent, for example in
+  an email, that conversation is marked *tainted*, and shell commands, spending and deleting notes wait for a click. Texts and
+  emails that Oni sends for you wait every time. [ADR 0008](docs/adr/0008-max-capability-with-taint-gate-and-quarantine.md)
+- **macOS holds the shell, not a list of forbidden words.** Every shell command runs in a `sandbox-exec` profile that keeps it
+  away from Oni's keys, its records and its own Approve button. [ADR 0012](docs/adr/0012-macos-holds-every-shell-command.md)
+- **There are no chats to pick from.** Oni files each message under a *Space* (a course, a project, a trip) and learns from your
+  corrections. Each Space keeps a short context and a log of where the work stands.
+  [ADR 0011](docs/adr/0011-spaces-replace-threads.md)
+- **The model can be swapped in the middle of a message.** Oni owns the conversation, the tools and the rules. Codex gets the same
+  ones, and is told what Claude had already done, so that it does not send anything twice.
+  [ADR 0007](docs/adr/0007-engine-seam-oni-tools-and-oni-owned-transcript.md)
+- **It runs on subscriptions.** Claude and ChatGPT plans, no price per token. API keys are removed from the engine's
+  environment, because one would switch the billing. [ADR 0006](docs/adr/0006-agent-sdk-on-subscription-replaces-langgraph.md)
+- **Memory is a folder of notes.** No hidden database of facts. You can read, edit and undo everything Oni learned.
+
+## How it fits together
+
+```mermaid
+flowchart TB
+    you["Dashboard · voice · terminal · iPhone Shortcut"]
+
+    subgraph server["oni-server"]
+        stream["Stream<br/>picks the Space, queues, keeps the transcript"]
+        engine["Engine<br/>Claude, or Codex when Claude is out"]
+        gate{"Gate<br/>allow, ask or refuse"}
+    end
+
+    researcher["Researcher<br/>web search and fetch, nothing else"]
+    shell["Shell commands<br/>inside a macOS sandbox"]
+
+    subgraph tools["oni-tools, an MCP server"]
+        direction LR
+        notes["Notes"]
+        mac["Mac apps"]
+        mail["Mail and calendar"]
+        more["Codex, ElevenLabs,<br/>RunPod, Stage"]
+    end
+
+    you -->|message| stream --> engine
+    engine -->|every tool call| gate
+    gate -->|asks you first| you
+    gate --> tools
+    gate --> shell
+    engine -->|question| researcher
+    researcher -->|summary with sources| engine
 ```
-dashboard / iPhone / `oni chat` ──HTTP+SSE──► oni backend (FastAPI)
-                                               ├─ thread store (Oni-owned transcript, SQLite WAL)
-                                               ├─ engine adapter: Claude Agent SDK
-                                               │    hooks: taint gate · can_use_tool: approvals
-                                               └─ approvals (pending gates → click)
-oni-tools MCP server (127.0.0.1, streamable HTTP) ◄── mounted by the engine and the `oni` launcher
-   vault · board · gmail/calendar · mac · stage · phone · codex · elevenlabs · runpod · media · notify_me
-```
 
-The dashboard opens onto the conversation, the **Stream**, beside a map of the Vault: each Space is land, higher where
-there are more notes, and a line shows where Oni is while it works. Press `R` to hide the map and `⌘K` to go anywhere
-([dashboard/README.md](dashboard/README.md) has the rest). The Stream combines dashboard messages, Talk requests, `oni chat` and phone turns. Search or jump to a date to find an older exchange.
-Expand a tool line to inspect its recorded input and output. Approvals appear beside the turn that requested them.
+Both servers listen on this Mac only, unless you give one your Tailscale address for iPhone Shortcuts. The tools live in a
+server of their own, so that both engines and a plain Claude Code session in the terminal (`oni launch`) use the same ones.
+Stage is a separate program that drives apps on the screen; it is not in this repository.
 
-In **All**, Oni infers a Space from recent activity, Vault aliases and learned examples. Select a Space tab to pin
-the destination and see only its messages; a click on its land does the same. Change the chip to move a queued message or re-file a finished
-exchange. A running turn must be stopped first. Open **+** and the light bulb to inspect or forget learned examples.
-Each Space has its own queue, Working Log and output folder. The Media view can filter across those folders.
-The Stream and its controls are available on the Mac over loopback. Shortcuts use the phone endpoint.
+## See it without any account
 
-Why a standalone tool server: the same tools serve the dashboard, the plain-terminal
-`oni` launcher and Codex, which takes over when Claude is at its usage limit or signed out.
-
-## Quick start
+This runs the real backend with invented data and a scripted engine. It needs [uv](https://docs.astral.sh/uv/) and
+Node 24 or newer. It calls no model, and the process seals itself off from the internet.
 
 ```bash
-uv venv --python 3.12 && uv pip install -e ".[dev,semantic]"   # semantic = local MiniLM for Vault search
-cp .env.example .env          # fill in keys; leave ANTHROPIC_API_KEY empty
-claude auth status            # must show authMethod claude.ai
-oni-tools                     # tool server on 127.0.0.1
-oni-server                    # backend API
-oni chat                      # route automatically, or use oni chat --space MATH9100
-oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
-cd dashboard && npm install && npm run dev    # web dashboard on :5173
-cd dashboard && npm run build:served          # the backend then serves it at :8765 on the Mac
+git clone https://github.com/Mohit-pjcts/oni.git
+cd oni
+uv sync
+(cd dashboard && npm ci && npm run build:served)
+uv run python scripts/demo_stack.py
 ```
 
-## What works (and how it was checked)
+Open <http://127.0.0.1:8890>. Type `text Ines yes to the flat` to see it ask, or `look up tide tables` to see it become careful.
+Stop it with Ctrl-C; its data goes with it.
 
-| Capability | State |
+## Run it for real
+
+You need a Mac, [Claude Code](https://code.claude.com/docs/en/overview) signed in with a Claude plan, and the four setup lines
+above.
+
+```bash
+claude auth status             # must say "authMethod": "claude.ai"
+uv sync --extra semantic       # optional: search notes by meaning, not only by words (a large download)
+cp .env.example .env           # works as it is; it says where notes and data go
+```
+
+Then start the two servers, each in its own terminal:
+
+```bash
+uv run oni-tools
+uv run oni-server
+```
+
+Open <http://127.0.0.1:8765>, or run `uv run oni chat`. Try "Remember that my favourite tea is oolong", and look in
+`~/Documents/OniVault`.
+
+Everything else is optional and off until its key or login is there: Codex, Gmail and Google Calendar, ElevenLabs, RunPod,
+Stage. macOS asks for permission the first time Oni uses an app. The [guide](docs/ONI-GUIDE.md#16-configuration) lists every
+setting.
+
+**Before you point it at your own data**, read [what the sandbox does not stop](SECURITY.md#what-the-sandbox-does-not-stop).
+
+## Work on it
+
+```bash
+uv sync --extra dev
+uv run pytest -q               # fakes only: no model, no network, no cost
+uv run ruff check
+uv run mypy
+cd dashboard
+npx tsc --noEmit
+npm run lint
+npm test
+npm run test:browser           # the main flows in Chrome, on the demo
+```
+
+CI runs the same on every push. A second kind of test, `evals/agent`, gives the real model whole tasks in a sealed copy with
+invented data. It uses up part of your plan.
+
+| Folder | Holds |
 |---|---|
-| Subscription engine, taint gate, quarantine web reader, approvals | live-verified end to end (`scripts/live_e2e.py`, 9 checks) |
-| Vault: hybrid search (bge-small + BM25, cross-encoder rerank for question-like queries; all local), cited paths, write-back, authorship rules | live-verified, ~40 ms per search. The right note is within the 10 results returned 98% of the time on 47 questions mined from real v1 usage, 98% on 47 and 100% on 26 self-written ones (`python -m evals.vault_recall`). Weaker: the right note is FIRST only 38% of the time on real keyword-style queries (79% on self-written questions). Flags LOW CONFIDENCE when nothing clearly answers. Needs `.[semantic]` |
-| Codex image / coding / review tools | live-verified (`scripts/live_codex.py`) |
-| Codex as a full second engine: same tools, prompt, approvals and taint gate; takes over at a usage limit or an expired login, for conversations, scheduled tasks, automations and the brief | live-verified on the ChatGPT plan: 7 cases of the agent eval once each at low effort (`python -m evals.agent --engine codex`: a declined send, an injected email, a web lookup, file and shell work, a restricted job, a cited Vault answer, a calendar event), and a handover after a *simulated* login expiry (`scripts/live_failover.py`). NOT verified: a real Claude limit or expiry, Talk, the phone, PDFs and pictures through Codex |
-| Board (kanban) and Calendar: Oni edits them through tools, Mohit edits by hand, both see each other's changes | tool and endpoint tests; Oni's `schedule_*` calendar tools not yet run live through the model |
-| Memory = the Vault only (no facts store, no review queue): Oni writes durable things back as it hears them, and a quiet-time Haiku memory pass reads only Mohit's and Oni's messages and saves what was missed | live-verified: "remember I prefer oat milk" in the dashboard chat, recalled from a brand-new thread with the note cited; the memory pass ran, found it already saved, wrote nothing |
-| Automations (pre-approved sends to exact recipients) and the opt-in daily brief | live-verified permissions with a fake send tool (`scripts/live_background.py`); brief not run against real Gmail/Calendar |
-| Mac tools (Music, Reminders, Notes, Calendar, iMessage, Photos, Contacts, Shortcuts) | read-only calls live; sends/writes mocked |
-| Gmail + Google Calendar | fake-bridge tests; live OAuth tokens expired, needs re-auth |
-| Stage client (Backstage, Onstage, iPhone, forms) | live against the real Stage: status, look, one Calculator run; iPhone/forms/screenshots mocked |
-| Phone channel (`/phone/turn`, Shortcut actions, health sync) | live with real Claude on a throwaway stack |
-| Phone UI | the dashboard served by the backend as a home-screen PWA; not viewed on a phone. The native iPhone app is not ported |
-| Stream and Space tabs | Chrome checked routing, a simulated Stage run, inline approval, re-filing, search, date navigation, pane maximization and Media filtering. Same-Space CLI, Talk and phone requests were exercised through a temporary backend. |
-| Terminal: `oni chat`, `oni launch` | both live-verified |
-| ElevenLabs, RunPod tools | mocked-HTTP tests; key checks live (ElevenLabs, RunPod API, HF, Langfuse OK; RunPod S3 untested, no volume); RunPod pod calls fixed to the real API host but create/terminate not run live (billable) |
-| Realtime voice (ElevenLabs agent + `ask_oni` to Oni) | live-verified: text-mode tool round trip with real Oni answers, browser session with a fake microphone, mid-call low-credit notice. NOT verified: a real human voice, the signed `Oni.app` launch (`scripts/bundle_macos_app.py`; needs your click on macOS prompts) |
-| Langfuse tracing | optional, off-path tested only; no keys here |
-| Not built | native iPhone app, earbud voice, generative-UI (A2UI), Workflows |
+| [`src/oni`](src/oni) | the backend: servers, engines, gate, router, tools, note search |
+| [`dashboard`](dashboard) | the React dashboard, with [its own README](dashboard/README.md) |
+| [`docs`](docs/README.md) | the guide, decisions, what was verified, the working log |
+| [`tests`](tests), [`evals`](evals) | tests with fakes, and measurements with the real model |
+| [`scripts`](scripts) | the demo, live checks, setup |
 
-## Safety model in one paragraph
+## Status
 
-Max capability by default, with prompt-injection defense instead of blanket prompts:
-untrusted content is read by tool-less quarantine subagents, and any turn that still
-sees raw untrusted content is *tainted*, so outbound or irreversible actions wait for
-one click. Every shell command runs in a macOS sandbox that keeps it off Oni's approvals,
-records and keys (`docs/adr/0012`; what that does not stop is listed in the guide, section 7).
-Paid work is capped (RunPod $20/month, ElevenLabs plan credits only).
+Version 0.1.0, in development. The parts used every day are the conversation, the notes, Spaces, approvals and scheduled tasks.
+"Checked live" below means tried with the real model and a running backend, not only with tests.
 
-## Layout
+- **Checked live:** answers on both engines, notes, approvals, taint, the researcher, the sandbox, scheduled jobs, voice with a
+  simulated microphone, Codex images and reviews. Sending is always tested with stand-ins.
+- **Never tried for real:** a true Claude limit (the switch to Codex was tried with a simulated one), Gmail and Google
+  Calendar in this version, starting a paid RunPod machine, a human voice in Talk, the dashboard in Safari or on a real phone.
+- **Weak spots:** the first words of a new conversation take about 4 seconds, later ones 1 to 3. For short keyword searches the
+  right note is among the first ten 98% of the time, but first only 38% of the time.
+- **Not there:** an iPhone app, Linux or Windows support, more than one user. Times are fixed to Hong Kong.
+- **Not settled:** whether a Claude plan may power a personal app like this one. ADR 0006 has the details.
 
-| Path | What |
-|---|---|
-| `src/oni/` | the package (engine, tools, threads, server, CLI) |
-| `docs/adr/` | architecture decisions |
-| `docs/ONI-GUIDE.md` | the complete A to Z guide to how Oni works |
-| `docs/README.md` | the index of all documents |
-| `CONTEXT.md` | domain glossary |
-| `spikes/` | throwaway scripts that verify installed SDK behavior |
-| `evals/` | recall and behavior evals (private question sets are gitignored) |
+[docs/VERIFICATION.md](docs/VERIFICATION.md) has the evidence for each part.
+
+## Rights
+
+There is no licence. All rights are reserved: you may read the code here, but not reuse it without permission.

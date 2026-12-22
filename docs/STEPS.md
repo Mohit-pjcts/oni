@@ -1140,3 +1140,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   used, so the name was missing in real life only. The demo now answers like the real tool, and a browser test wants the name.
 - Every kind of real tool result from the saved eval runs was then put through the dashboard's wording. Also fixed: a fact that
   went to the Inbox was shown under the note it was meant for, and the number of notes found counted a heading.
+
+## 59. The new README (2026-12-23)
+
+- Mohit approved the text that the permission check had stopped (entry 57), and it replaced the old one. It leads with a picture,
+  shows a demo that needs no account, and says plainly what was never tried. Its demo steps were followed in a fresh clone first.
+- The diagram was not rendered locally: GitHub draws it.
