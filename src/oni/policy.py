@@ -220,8 +220,8 @@ def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: An
                  trusted: TrustedSources | None = None) -> str | None:
     """Why this tool's *result* would taint the session, or None if it would not.
 
-    ``trusted`` (from ``Oni — Trusted Sources.md``) exempts known sites and senders: HKU Moodle,
-    a saved contact's messages, an email from an ``@hku.hk`` address. Only unknown sources taint.
+    ``trusted`` (from ``Oni — Trusted Sources.md``) exempts known sites and senders: a university's site,
+    a saved contact's messages, an email from an ``@uni.example`` address. Only unknown sources taint.
     """
     tool_input = tool_input or {}
     if tool_name in UNTRUSTED_BUILTINS:

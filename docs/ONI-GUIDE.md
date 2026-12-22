@@ -1,8 +1,7 @@
 # Oni v2: the complete guide, A to Z
 
-Everything about how Oni v2 works, written from the code as it stands on 2026-12-14. Where a
-claim rests on a number or a limit, the file that sets it is named, so you can check it.
-For the same ground as pictures and diagrams, open [`ONI-VISUAL.html`](ONI-VISUAL.html) in a browser.
+How Oni v2 works, checked against the code on 2026-12-22. Where a claim rests on a number or a limit, the file that sets it is
+named, so you can check it. "You" is the person Oni works for. [The docs index](README.md) lists everything else.
 
 **Contents**
 
@@ -17,7 +16,7 @@ For the same ground as pictures and diagrams, open [`ONI-VISUAL.html`](ONI-VISUA
 9. [Stage: Oni on your screen](#9-stage-oni-on-your-screen)
 10. [Making things: Codex, ElevenLabs, RunPod, Media](#10-making-things)
 11. [Channels: every way to reach Oni](#11-channels)
-12. [The dashboard, pane by pane](#12-the-dashboard)
+12. [The dashboard](#12-the-dashboard)
 13. [Work done without you](#13-work-done-without-you)
 14. [Limits and cost](#14-limits-and-cost)
 15. [Where everything lives](#15-where-everything-lives)
@@ -43,7 +42,7 @@ Oni is a personal assistant that runs on your Mac and answers to you alone. It c
   ElevenLabs, GPU jobs and training through RunPod.
 - **Work in the background**: a daily brief, calendar change alerts, recurring automations.
 
-It is the second generation. **v1** (`~/Documents/summer26/PA`) was a LangGraph app paying per token on an API key.
+It is the second generation. [**v1**](https://github.com/Mohit-pjcts/assistant) was a LangGraph app paying per token on an API key.
 **v2** (this repo, `Mohit-pjcts/oni`, Python package `oni`) runs the **Claude Agent SDK on your claude.ai
 subscription**, so there is no per-token bill, and keeps Codex (your ChatGPT plan) as a fallback brain.
 
@@ -56,9 +55,6 @@ The design rests on four ideas. Everything else in this guide follows from them.
 | **Max capability, mechanical safety** | Oni has real power. Instead of asking permission for everything, it defends against prompt injection with isolation and a gate that only closes when something untrusted has been read. |
 | **Replaceable parts** | Tools live in their own server and the transcript is Oni's own, so the model engine can be swapped (Claude to Codex) mid-conversation without losing anything. |
 
-Size, for scale: about 12,400 lines of Python in `src/oni`, 11,300 lines of TypeScript in the dashboard,
-305 backend tests and 23 dashboard tests, 99 tools in oni-tools (107 nodes in the agent graph, which also counts Claude's six built-ins and the researcher's two web tools).
-
 ---
 
 ## 2. What runs on your Mac
@@ -68,7 +64,7 @@ Oni is several cooperating processes, not one program.
 | Process | Port | Started by | Job |
 |---|---|---|---|
 | **oni-server** (FastAPI) | `127.0.0.1:8765` | `oni-server` | The backend API. Serves the dashboard, runs turns, owns stores and the Stream scheduler. |
-| **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All 99 Oni tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
+| **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All of Oni's tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
 | **Claude engine** | child process | by oni-server: kept 10 minutes between a Space's messages (3 at most), one per job | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
 | **Codex engine** | child process | per turn, while Claude cannot answer | `codex app-server` on your ChatGPT login. |
 | **Stage** | `127.0.0.1:3000` | separately (TypeScript, lives in the v1 repo) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
@@ -90,12 +86,12 @@ subscription. The Codex engine strips `OPENAI_API_KEY` for the same reason.
 
 ## 3. The life of one message
 
-Follow "make my MATH2014 notes shorter" from keystroke to reply.
+Follow "make my MATH9100 notes shorter" from keystroke to reply.
 
-1. **Typed** in panel C of the dashboard (or spoken, or sent from the terminal or phone). The dashboard calls
+1. **Typed** in the dashboard (or spoken, or sent from the terminal or phone). The dashboard calls
    `POST /stream` with the text, an optional pinned Space and any attachments.
 2. **Routed** by the Space router (section 4): pinned, then sticky, then a local match on names and examples, then
-   Haiku only if still unsure. Result here: `MATH2014`.
+   Haiku only if still unsure. Result here: `MATH9100`.
 3. **Recorded at once** in the thread store, so the message appears in the Stream immediately, even while it waits.
 4. **Queued** on that Space. Spaces run in parallel; one Space runs its messages one at a time; at most **three turns**
    run at once overall.
@@ -105,8 +101,8 @@ Follow "make my MATH2014 notes shorter" from keystroke to reply.
    with an `X-Oni-Space` header, and streams back thinking, tool calls and text. Up to 40 model turns per message.
 7. **Every tool call passes the gate** (section 7). Most pass silently. Sends and dangerous actions pause the turn and
    put an approval card in the Stream, right under the message that caused it.
-8. **Events stream live** to the dashboard over SSE (`/stream/events`): each tool call appears as a line with a
-   `⎿` result, a running spinner, then the reply. Every event is also written to the trace store for later inspection.
+8. **Events stream live** to the dashboard over SSE (`/stream/events`): each step appears as a numbered
+   line and as a mark on the map, and the reply appears word by word. Every event is also written to the trace store for later inspection.
 9. **Reply stored** with a link back to your message, so overlapping replies can quote what they answer.
 10. **Afterwards**: the session's size is checked. If it has grown 20,000 tokens past its first call, it is closed, the
     Working Log is updated by Haiku, and the next message starts a fresh, small session.
@@ -126,14 +122,14 @@ scroll back for history. Tabs *filter* the Stream; they are never separate conve
 
 ### What a Space is
 
-A **Space** is a flat area of work: a course (`MATH2014`), a project (`Oni`), a life topic (`Japan Trip`). It is
+A **Space** is a flat area of work: a course (`MATH9100`), a project (`Oni`), a life topic (`Lisbon Trip`). It is
 defined by a **home note** in the Vault whose frontmatter carries:
 
 ```yaml
-space: "MATH2014"
-space_aliases: ["Math 2014", "calculus"]
-space_description: "HKU course MATH2014, multivariable calculus"
-space_files: "~/Documents/Courses/sem_3/MATH2014"
+space: "MATH9100"
+space_aliases: ["Math 9100", "calculus"]
+space_description: "Course MATH9100, multivariable calculus"
+space_files: "~/Documents/Courses/MATH9100"
 space_status: active            # or archived
 ```
 
@@ -150,7 +146,7 @@ Cheapest check first (`oni/router.py`):
 
 1. **Pinned**: you typed in a Space tab, or set the chip by hand. Final.
 2. **Sticky**: a message within **10 minutes** of the previous one stays in that Space ("make it shorter" stays put),
-   unless the local match for a *different* Space is strong (score at least 0.85, e.g. "now about COMP2119").
+   unless the local match for a *different* Space is strong (score at least 0.85, e.g. "now about COMP9110").
 3. **Local, free, about 50 ms**: a Space id or alias written in the message scores 1.0. Otherwise embeddings
    (`bge-small`): the message is compared against each Space's profile (id, aliases, description), the *titles of
    notes in the Space's Vault folder*, and the router's **learned examples**. Score at least **0.72** and not tied
@@ -163,7 +159,7 @@ in `~/.oni/router.sqlite`. Newer examples count a little more. You can list a Sp
 any; deleting undoes the lesson. An archived Space's examples stop counting. A correction never edits the Vault note.
 
 **It suggests.** For a longer message (eight or more words) that fits no Space, a background Haiku call may offer
-"Make a Space *Japanese Study*?". Say no and it never asks about that name again. If a message names an archived
+"Make a Space *Portuguese Study*?". Say no and it never asks about that name again. If a message names an archived
 Space, it offers "Reopen?". A Space unused for 30 days gets an "Archive?" suggestion on the All tab. Oni suggests;
 you click.
 
@@ -196,8 +192,9 @@ So Oni "knows everything" without a long context: recent turns are verbatim, the
 
 ### Taint belongs to the session
 
-If a Space session reads something untrusted (section 7), it is *tainted* until it rolls over or you click **Untaint**.
-The dashboard shows a `⚠ tainted` bar and a badge on the tab.
+If a Space session reads something untrusted (section 7), it is *tainted* until it rolls over or you
+*untaint* it with the button **It's fine this time**.
+The dashboard says "Being careful in" that Space, with the reasons, and marks its tab.
 
 ---
 
@@ -263,7 +260,8 @@ hours or 90% of its week, because you code on the same plan. The memory pass and
 
 ## 6. Memory: the Vault
 
-**The Vault is `~/Documents/OniVault`**, a dedicated Obsidian vault and its own git repository (`Mohit-pjcts/oni-vault`).
+**The Vault is `~/Documents/OniVault`**, a dedicated Obsidian vault, best kept as a private git
+repository of its own.
 It is Oni's only long-term memory. There is no facts database and no memory review queue (an old `facts.sqlite` in
 `~/.oni` is a leftover; nothing reads it).
 
@@ -280,7 +278,7 @@ Every hit carries the note's path and heading so answers can cite. When nothing 
 `LOW CONFIDENCE` and Oni is told to retry once, then admit it is not in your notes. About 40 ms per search. The
 right note is in the top 10 results 98% of the time on 47 questions mined from real use; it is *first* only 38%
 of the time for keyword-style queries, 79% for self-written questions (`python -m evals.vault_recall`).
-Needs `pip install -e ".[semantic]"`; without it, search falls back to BM25 only.
+Needs `uv sync --extra semantic`; without it, search falls back to BM25 only.
 
 ### Writing: autonomous, but accountable
 
@@ -338,12 +336,12 @@ If raw untrusted content still reaches the *main* agent, a `PostToolUse` hook ma
 | iMessages | Unless the person is a saved contact |
 | Shell commands using the network (`curl`, `ssh`, ...) | Yes |
 
-**Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.hku.hk`) and email patterns
-(`*@hku.hk`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
+**Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.uni.example`) and email patterns
+(`*@uni.example`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
 
 You can edit the note by hand in Obsidian. Oni notices a new line within about 20 seconds and asks once, on a card: did you add
 this? Until you say yes, the source counts as a stranger's; a no leaves the note alone and is remembered while the line is there.
-Removing a line needs no question. What you approved is kept in `data/trusted.json`. The first time Oni runs with this rule it
+Removing a line needs no question. What you approved is kept in `trusted.json` in Oni's data folder. The first time Oni runs with this rule it
 takes the note as it is.
 
 ### Layer 3: the gate
@@ -354,7 +352,7 @@ takes the note as it is.
 |---|---|---|
 | **Always ask** | `send_email`, `send_imessage`, `gmail_modify_labels`, Google Calendar create/update/delete, Apple Calendar create/update, `run_shortcut`, `iphone_confirm`, any edit to Trusted Sources | Every time, tainted or not |
 | **Ask when tainted** | `runpod_*`, ElevenLabs speech/sound/music, `codex_image`, `codex_run`, `delete_vault_note`, writes outside `Oni/`, any shell command | Only after the session read something untrusted |
-| **Ungated by choice** | Board, Vault writes (authorship-checked), Stage tools, `open_url_in_brave`, Apple Calendar delete, `compose_whatsapp` (opens a draft, cannot send), `*_on_phone`, `notify_me` | Never. These were explicit decisions, each recorded in STEPS |
+| **Ungated by choice** | Board, Vault writes (authorship-checked), Stage tools, `open_url_in_brave`, Apple Calendar delete, `compose_whatsapp` (opens a draft, cannot send), `*_on_phone`, `notify_me` | Never. These were explicit decisions, each recorded in the [working log](STEPS.md) |
 
 Three things hold in a clean session too. A shell command that names a program for controlling other apps (`osascript`, `open`,
 `shortcuts`) asks. A file tool may not write Oni's own records or read its keys. It asks before it changes Oni's code, the Mac's
@@ -406,7 +404,7 @@ inline under the message that caused it with the *exact* arguments, and `POST /a
 unanswered request auto-denies after **30 minutes**. A card disappears when its turn ends, because its answer could no longer
 do anything. A page that is not Oni's dashboard cannot press these buttons, and neither can a program on this Mac that comes in
 through its network address. Approvals that exist only because the session is tainted are
-marked, and **Untaint** releases them with one click. Sends to people always ask regardless. You can also click
+marked, and **It's fine this time** (*untaint*) releases them with one click. Sends to people always ask regardless. You can also click
 **Always trust this site/sender**, which adds it to Trusted Sources and untaints. Untaint is a dashboard click only; it
 is never a tool, so Oni cannot untaint itself.
 
@@ -424,7 +422,7 @@ is never a tool, so Oni cannot untaint itself.
 
 ### One deliberate exception
 
-Stage tools sit outside the approval gate by decision (your call, STEPS 156): Stage has its own in-code safety (no
+Stage tools sit outside the approval gate by decision (your call, v1's log, entry 156): Stage has its own in-code safety (no
 irreversible click the command did not ask for, no typing in password or card fields, files are never deleted, screen
 text is data). The one hard stop kept is `iphone_confirm`. The accepted risk is that a prompt-injected turn could start a
 Backstage run, which is why Stage's own limits matter.
@@ -433,8 +431,8 @@ Backstage run, which is why Stage's own limits matter.
 
 ## 8. The tools
 
-The agent pane shows 107 tool nodes: 99 in oni-tools, Claude's 6 built-ins, and the researcher's 2 web tools. They are grouped into 14 toolboxes. The model calls them by full name, e.g.
-`mcp__oni__search_vault`.
+The tools are grouped into toolboxes, which are also the marks around the edge of the map. The model calls them by full name,
+e.g. `mcp__oni__search_vault`.
 
 | Toolbox | Tools | What for |
 |---|---|---|
@@ -442,8 +440,9 @@ The agent pane shows 107 tool nodes: 99 in oni-tools, Claude's 6 built-ins, and 
 | **conversation** (1) | `search_conversations` | Finding older Stream messages |
 | **board** (5) | `list/add/update/move/delete_board_task` | Kanban (todo, in-progress, in-review, done; refs like `ONI-3`) |
 | **schedule** (4) | `schedule_list/add/update/delete` | The dashboard Calendar (classes, exams, deadlines, study blocks) |
+| **task** (3) | `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task` | "Do this at one o'clock", once or repeating (section 13) |
 | **google** (22) | Gmail search/read/send/labels/filters/attachments; Google Calendar list/events/search/freebusy/now/create/update/delete | Email and Google Calendar (via the same Node MCP servers as v1) |
-| **mac** (25) | `open_app`, `music_*`, `reminders_*`, `notes_*`, Apple Calendar, `photos_search/export`, `contacts_search`, `open_url_in_brave`, `run_shortcut`, `send_imessage`, `read_imessages`, `compose_whatsapp` | Mac-native control |
+| **mac** (25) | `open_app`, `music_*`, `reminders_*`, `notes_*`, Apple Calendar, `photos_search/export`, `contacts_search`, `open_url_in_brave`, `create_shortcut`, `run_shortcut`, `send_imessage`, `read_imessages`, `compose_whatsapp` | Mac-native control |
 | **stage** (14) | `backstage`, `backstage_look/screenshot`, `onstage`, `iphone`, `iphone_confirm`, `form_*`, status/stop | Computer use (section 9) |
 | **phone** (4) | `open_app/url_on_phone`, `run_shortcut_on_phone`, `get_latest_health_snapshot` | The iPhone channel |
 | **codex** (3) | `codex_image`, `codex_run`, `codex_review` | Images, a second coder, diff review |
@@ -505,9 +504,9 @@ All channels feed the one Stream, tagged with a channel badge.
 
 | Channel | How | Notes |
 |---|---|---|
-| **Dashboard** | Type in panel C | Attachments (up to 5, uploaded then referenced) and a Space chip. |
+| **Dashboard** | Type in the message box | Attachments (up to 5, uploaded then referenced) and a Space chip. |
 | **Talk** (voice) | Mic button in the composer | Realtime. See below. |
-| **Terminal chat** | `oni chat` (`--space MATH2014` to pin) | Talks to the running backend; same brain and Stream. |
+| **Terminal chat** | `oni chat` (`--space MATH9100` to pin) | Talks to the running backend; same brain and Stream. |
 | **Terminal launcher** | `oni launch` | Plain Claude Code preloaded with Oni's tools, persona, researcher and taint hooks. Not mirrored into the Stream. |
 | **Phone endpoint** | `POST /phone/turn`, `/phone/health-sync` from iPhone Shortcuts | Over your tailnet (Tailscale). |
 | **iPhone app** | Native app in the v1 repo | Not ported to v2. Fallback design in ADR 0010. |
@@ -530,74 +529,69 @@ per token.
 
 ## 12. The dashboard
 
-`npm run build:served` builds it and the backend then serves it at `http://127.0.0.1:8765`. It opens straight into the
-three-pane view. The left rail switches tabs: **Chat**, **Journal**, **Cost**, **Board**, **Calendar**, **Automations**,
-**Brief & alerts**, **Media**.
+`npm run build:served` builds it and the backend then serves it at `http://127.0.0.1:8765`. The places are in the bar at the
+top: **Chat**, **Calendar**, **Board**, **Journal**, **Brief & alerts**, **Automations**, **Media** and **Cost**. On a phone
+they move to the bottom.
 
-### Chat: three panes
+![The map of an invented Vault, with Oni's tools around its edge](img/atlas.png)
 
-```
-┌──────────────────────────┬───────────────────────────────┐
-│                          │  B  Agent graph               │
-│  A  Vault graph          │  Oni, its toolboxes, tools    │
-│  every note a node,      ├───────────────────────────────┤
-│  every [[link]] an edge  │  C  The Stream                │
-│                          │  tabs · transcript · composer │
-└──────────────────────────┴───────────────────────────────┘
-```
+### Chat: the map and the conversation
 
-- **A: Vault graph.** Notes as nodes, wikilinks as edges, colour by folder. As Oni works, notes it *searches* glow blue,
-  notes it *reads* ring in violet with a trail between them, and notes it *writes* ring in a third colour. The camera
-  follows Oni; drag or zoom to take over. Click a note to open it in Obsidian.
-- **B: Agent graph.** Oni at the centre, its toolboxes around it, its tools as leaves. A tool lights as it runs and a flow
-  line shows the path. The header names what is working right now.
-- **C: the Stream**, Claude Code-style (details below).
+The map is on the left and the Stream on the right.
 
-Dragging the dividers resizes panes and remembers the sizes. Any pane maximises (Esc restores). Panes A and B are
-global, but **dim to the selected Space** when you are in a Space tab.
+- **The map.** Each Space is land, higher where there are more notes. A dot is a note, a line between dots is a `[[link]]`. Around
+  the edge are Oni's toolboxes. While Oni works, a magenta line runs to where it is, and each stop has the number of its step in
+  the conversation. Click land to see that Space's messages. `M` opens the map on its own, `R` hides it (reading mode).
+- **Space tabs.** *All*, and a tab for each Space that is busy, waiting or used lately. The rest are in a menu; `+` makes a new
+  Space. Writing in a Space's tab **pins** that Space.
+- **The transcript.** Your message with its Space, a numbered line for each step (press it for the full input and output), then the
+  reply. Questions from Oni appear under the message that caused them.
+- **Finding things.** The magnifying glass, or `F`, searches the text or goes to a date. Scroll up for older messages.
+- **The message box.** Text, attachments, **Talk**, and the Space: *Oni picks the Space*, or one that you choose. An unsent
+  draft survives a reload.
+- **Cards.** "Being careful" with its reasons, "Make a Space?", "Reopen it?", "Archive?", and questions from background jobs.
+- **When Claude is out**, a line at the top says who answers instead, why, and until when.
 
-### Panel C in detail
+### The other places
 
-- **Tabs.** *All* plus a tab for each Space that is busy, queued, or used in the last hour (they open themselves);
-  pin a tab to keep it, close it to dismiss until new activity, `+` opens a picker of every Space (and *new Space…*).
-  A tab shows a spinner while running, a queue count and a taint badge. Typing in a Space tab **pins** that Space.
-- **Transcript.** A `>` line for each message with its Space chip; one line per tool call (name, short arguments) with a
-  `⎿` result line, a spinner while running, click to expand the full input and output (file edits render as a diff);
-  collapsed thinking; links to open or reveal files Oni wrote; live Stage runs; subagent calls indented; replies as
-  Markdown; approvals inline.
-- **Search and navigation.** Text search, jump-to-date, and infinite scroll-back, all in the same transcript style.
-- **Composer.** Text, attach, **Talk**, the chip (*auto: Oni decides* or a Space), Send, and Stop.
-- **Cards.** Taint bar (**Untaint**, **Always trust**), "Make a Space?", "Reopen?", "Archive?", and pending approvals from
-  background jobs.
-
-### The other tabs
-
-| Tab | What it does |
+| Place | What it does |
 |---|---|
+| **Calendar** | Timetable, tutorials, exams, deadlines and study blocks. You and Oni edit the same calendar. |
+| **Board** | Kanban with drag and drop. You and Oni edit the same board; cards show the Space they were made in. |
 | **Journal** | One note per day under `Diary/` in the Vault, written by you in a box (not a chat). Oni can read every entry. |
-| **Cost** | Four cards: Claude and Codex usage windows, ElevenLabs credits, RunPod spend against the cap and account balance. |
-| **Board** | Drag-and-drop kanban. You and Oni edit the same board; cards show a Space chip when made in a Space. |
-| **Calendar** | Semester timetable, tutorials, exams, deadlines and study blocks. You and Oni edit the same calendar. |
-| **Automations** | Recurring goals run unattended, with optional pre-approved sends to exact recipients. Run history shows every tool call. |
 | **Brief & alerts** | Settings for the daily brief and calendar change alerts, plus their history. |
-| **Media** | Everything generated, filterable by kind and Space. |
+| **Automations** | Scheduled tasks, and recurring goals run unattended, with optional pre-approved sends to exact recipients. Run history shows every tool call. |
+| **Media** | Everything generated, by kind and Space. |
+| **Cost** | How much of each plan is left, and what used it (section 14). |
+
+`⌘K` finds a place, a Space or a command, and `?` lists every key. The map's data, the Stream and most other pages are served
+to this Mac only, so the page on a phone shows less. [The dashboard's README](../dashboard/README.md) has the design system and
+the code.
 
 ---
 
 ## 13. Work done without you
 
-Everything here runs on **Haiku** on the subscription, **yields** when the subscription is busy (above 70% used, the job is
+Except for scheduled tasks, which are ordinary messages, everything here runs on **Haiku** on the subscription, **yields** when the subscription is busy (above 70% used, the job is
 deferred and retried hourly, not skipped), and is visible in the dashboard. While Claude is at its limit or signed out,
 automations, the brief and scheduled tasks run on Codex; the memory pass and the Working Logs wait.
 
 | Job | What it does | Trigger |
 |---|---|---|
+| **Scheduled tasks** | Sends Oni your request at the time you gave ("call Tobias at 1:00"), once or repeating | Every 30 seconds, plain code looks for due tasks |
 | **Working Log** | Summarises a Space session into the note | Rollover, 2 idle hours, archive |
 | **Write-back sweep** | Saves durable facts Oni missed | After a conversation goes quiet |
 | **Daily brief** | A short, read-only, cited digest delivered to *your own* phone | Daily at a set hour (HKT), opt-in, quiet hours |
 | **Alerts** | Tells you when your Apple Calendar materially changes: new, changed, removed, or starting soon | Periodic check, plain code, **no model**, quiet hours hold and release |
 | **Automations** | A goal prompt run daily or on demand | Schedule, or "Run now" |
 | **Router suggestions** | "Make a Space?" | After a longer message that fits nowhere |
+
+**Scheduled tasks** (`scheduled_tasks.py`) run like a message you typed, in the Space they were made in, so a send still waits for a
+click. A task counts as done only if its turn succeeded and nothing it asked for was refused. One that is far too late is
+reported as missed instead of acting at an odd hour, and one that a restart cut off is never run a second time.
+
+**Outages** (`outage.py`). When Claude is signed out, or fails several times in a row, background work pauses and you get one
+message on your phone, and one more when it is over. This is plain code, because the broken part is the model.
 
 **Automations are a narrow, deliberate exception to "sends always ask."** An automation can be pre-approved to send an
 iMessage or email, but only to the exact recipients you listed, and only while the run is *clean* (if it reads an email or
@@ -650,7 +644,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 |---|---|
 | `~/Documents/OniVault/` | The Vault: your notes and Oni's. A git repo. |
 | `~/Documents/OniMedia/` | Media Library: generated files and sidecars. |
-| `<space_files>/Oni/` | A Space's output (media in `Oni/media/`). For example `~/Documents/Courses/sem_3/MATH2014/Oni/`. |
+| `<space_files>/Oni/` | A Space's output (media in `Oni/media/`). For example `~/Documents/Courses/MATH9100/Oni/`. |
 | `~/.oni/scratch/` | Working folder for turns with no Space. |
 | `~/.oni/*.sqlite` | Runtime state (table below). All use WAL mode. |
 | `~/.oni/backup/` | Database snapshots taken before risky cleanups. |
@@ -669,8 +663,14 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | `automations.sqlite` | Automations and their runs |
 | `brief.sqlite`, `alerts.sqlite` | Brief and alert settings and history |
 | `sweep.sqlite` | Where the write-back sweep has read up to |
+| `scheduled_tasks.sqlite` | Tasks for a set time and how each run ended |
+| `outage.sqlite` | Outages, and which messages about them were sent |
+| `vault_usage.sqlite` | How well note searches went. Never leaves the Mac |
 | `phone.sqlite` | Phone-channel snapshots (the latest health data pushed from the phone) |
 | `vault_embeddings-*.npz` | Cached chunk embeddings |
+| `trusted.json` | Which trusted sources you confirmed |
+
+Nothing is deleted by itself. `ONI_JOB_RETENTION_DAYS` can clear out old background jobs; it is off unless you set it.
 
 **What the Vault holds.** Your notes, Space home notes, one Working Log per Space, `Oni — Trusted Sources.md`, the
 `Write-back Log.md`, `Inbox`, the read-first profile note `Mohit — Agent Profile (read first).md`, and `Diary/`. The
@@ -681,7 +681,8 @@ Vault is the source of truth for Spaces, trust and memory.
 ## 16. Configuration
 
 All settings come from environment variables, read once through `oni/config.py`. Real values live in `.env`
-(gitignored); `.env.example` holds placeholders only. Leave `ANTHROPIC_API_KEY` empty.
+(gitignored); `.env.example` holds placeholders only. A blank line means the default.
+Leave `ANTHROPIC_API_KEY` empty.
 
 | Variable | Purpose |
 |---|---|
@@ -691,11 +692,13 @@ All settings come from environment variables, read once through `oni/config.py`.
 | `ONI_MODEL` | Interactive model (default `sonnet`) |
 | `ONI_FAILOVER` | `off` disables Codex failover |
 | `ONI_CODEX_MODEL`, `ONI_CODEX_RESEARCH_MODEL`, `ONI_CODEX_EFFORT` | Codex's model, its researcher's model, and its effort (default: your Codex model; medium for conversations, low otherwise) |
+| `ONI_VOICE_MODEL` | Claude's model for Talk (default: the same as `ONI_MODEL`) |
+| `ONI_JOB_RETENTION_DAYS` | Delete finished background jobs after this many days (off by default) |
 | `ONI_NOTIFY_HANDLE` | Your own iMessage handle for `notify_me`, the brief and alerts |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PRONUNCIATION_*`, `ONI_VOICE_MIN_CREDITS` | Voice |
-| `RUNPOD_API_KEY`, `RUNPOD_MONTHLY_CAP_USD`, `RUNPOD_NETWORK_VOLUME_ID`, `HF_TOKEN` | RunPod |
+| `RUNPOD_API_KEY`, `RUNPOD_MONTHLY_CAP_USD`, `RUNPOD_NETWORK_VOLUME_ID`, `RUNPOD_S3_*`, `HF_TOKEN` | RunPod |
 | `CODEX_HOME` | Where Codex keeps its login and logs |
-| `STAGE_URL`, `STAGE_SERVER_FILE`, `STAGE_SKIP_APPS`, `STAGE_RUN_WAIT_SECONDS`, `STAGE_IPHONE_WAIT_SECONDS` | Stage |
+| `STAGE_URL`, `STAGE_SERVER_FILE`, `STAGE_RUNS_DIR`, `STAGE_SKIP_APPS`, `STAGE_RUN_WAIT_SECONDS`, `STAGE_IPHONE_WAIT_SECONDS` | Stage |
 | `ONI_VAULT_EMBEDDER`, `ONI_VAULT_RERANK` | Search model switches |
 | `GMAIL_MCP_SERVER_PATH`, `GOOGLE_CALENDAR_MCP_*` | The Node MCP servers for Gmail and Google Calendar |
 | `LANGFUSE_*` | Optional tracing; off unless set |
@@ -704,57 +707,30 @@ All settings come from environment variables, read once through `oni/config.py`.
 
 ## 17. The repository
 
-```
-oni/
-├── src/oni/                 the package (≈12.4k lines)
-│   ├── server.py            FastAPI app, lifespan, SSE, wiring
-│   ├── stream.py            the Stream scheduler, rollover, re-file
-│   ├── stream_routes.py     /stream, /spaces, /router, /trusted
-│   ├── router.py            the learning Space router
-│   ├── spaces.py            Space registry (Vault home notes), Trusted Sources
-│   ├── working_log.py       per-Space short-term memory
-│   ├── threads.py           the transcript store
-│   ├── policy.py            the taint gate (pure functions)
-│   ├── approvals.py         pause-and-click broker
-│   ├── turns.py             detached turns, replayable event buffers
-│   ├── engine/              base seam · gate · claude · codex (app_server, toolbox, builtins, research) · failover
-│   ├── tools/               oni-tools: one *_tools.py per toolbox
-│   ├── vault/               core, index (hybrid search), embed, rerank
-│   ├── prompts/             main.md, researcher.md, codex.md
-│   └── …                    jobs, automations, brief, alerts, limits, media, spend, voice, phone, cli
-├── dashboard/               React + Vite + Tailwind, Tauri shell in src-tauri
-│   └── src/components/      stream · cost · board · calendar · journal · automations · history …
-├── tests/                   305 pytest tests (fakes and mocked HTTP; no paid calls)
-├── evals/                   vault recall, router, usage mining (private sets gitignored)
-├── scripts/                 live checks, dev stack, voice-agent setup, macOS app bundling
-├── spikes/                  throwaway scripts that verify installed SDK behaviour
-├── docs/                    adr/ (0006–0012), plans/, this guide
-├── PLAN.md  STEPS.md        the approved plan and the build log (44 entries)
-├── CONTEXT.md  CLAUDE.md    glossary and working rules
-```
+| Folder | Holds |
+|---|---|
+| `src/oni/` | The package. `server.py` puts it together, `stream.py` runs the messages, `router.py` and `spaces.py` choose the Space, `policy.py` holds the rules of the gate |
+| `src/oni/engine/` | Claude, Codex, failover, the shared gate and the sandbox |
+| `src/oni/tools/` | The oni-tools server, one module or package for each toolbox |
+| `src/oni/vault/` | Notes: search, writing, ranking |
+| `src/oni/prompts/` | What Oni is told: `main.md`, `researcher.md`, `codex.md` |
+| `dashboard/` | The React dashboard; `src-tauri` wraps it as a Mac app |
+| `tests/` | Tests with fakes and mocked HTTP |
+| `evals/` | Whole tasks for the real model (`agent`), note search, the router, a scorecard. Private question sets are not in git |
+| `scripts/` | The demo, live checks, setup for voice, the Mac app |
+| `spikes/` | A throwaway check of how the installed SDK behaves |
+| `docs/` | This guide, decisions, plans, the working log |
 
-**Running it**
+**Running it.** The commands are in the [README](../README.md).
 
-```bash
-uv venv --python 3.12 && uv pip install -e ".[dev,semantic]"
-cp .env.example .env              # fill in keys; leave ANTHROPIC_API_KEY empty
-claude auth status                # must show authMethod: claude.ai
-oni-tools                         # tools on 127.0.0.1:8770
-oni-server                        # backend on 127.0.0.1:8765
-cd dashboard && npm install && npm run build:served
-oni chat                          # or: oni chat --space MATH2014
-oni launch                        # plain Claude Code with the Oni kit
-```
+**Trying it out.** `scripts/demo_stack.py` is the real backend with invented data and a scripted engine: no account needed.
+`scripts/dev_stack.py` is the whole stack with real Claude on temporary data, on other ports.
 
-`scripts/dev_stack.py` runs the whole stack on throwaway state (temp data dir and a seeded demo Vault, on other ports)
-for UI work, so it never touches your real data.
+**Testing.** `uv run pytest`, and `npm test` and `npm run test:browser` in `dashboard/`. They use fakes, and every backend test
+gets a data folder of its own. `scripts/live_*.py` and `python -m evals.agent` use real models on temporary data, when you want proof.
 
-**Testing.** `pytest` (305) and `cd dashboard && npx vitest run` (23) plus `npx tsc --noEmit`. Unit tests use fakes and
-mocked HTTP; every test gets a private `ONI_DATA_DIR`. `scripts/live_*.py` exercise the real stack when you want proof.
-
-**Working rules** (`CLAUDE.md`). Check installed reality before coding against an SDK (the `mcp` 2.x and
-`claude-agent-sdk` APIs differ from older docs). "Live-verified" means *actually exercised through the running backend*.
-Log every step and its reason in `STEPS.md`. Never commit secrets or personal Vault content.
+**Working rules** are in `CLAUDE.md`: check how an SDK really behaves before you code against it, "live-verified" means tried
+through the running backend, log every step with its reason in [STEPS.md](STEPS.md), and never commit secrets or personal notes.
 
 ---
 
@@ -772,55 +748,41 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0011** | Spaces replace threads | Choosing a conversation before asking is overhead, and unrelated requests should not share one context window |
 | **0012** | macOS holds every shell command; the gate only decides what to ask | No reading of a command's text can tell what it will do |
 
-`PLAN.md` carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
+[PLAN.md](PLAN.md) carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
 trusted; messages and email always ask; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage
-stays Oni's computer-use engine; the dashboard is copied from v1 but its API is redesigned.
+stays Oni's computer-use engine; the dashboard began as a copy of v1's and was replaced by the
+map (the Atlas) in December 2026.
 
 ---
 
 ## 19. What is verified and what is not
 
-"Live-verified" means exercised against the real running system, not just unit-tested.
-
-| Area | State |
-|---|---|
-| Subscription engine, taint gate, quarantine, approvals | Live end to end (`scripts/live_e2e.py`, 9 checks) |
-| Vault search, write-back, authorship rules | Live (about 40 ms per search; recall figures in section 6) |
-| Spaces, router, Stream, rollover, Working Log, re-file, taint by source | Live through the real backend, plus Chrome checks of routing, re-filing, search, date jump, inline approval |
-| Cost tab | Live: all four providers read for real |
-| Codex image, coding, review | Live |
-| Codex engine | Live: 7 agent-eval cases once each at low effort, all passed |
-| Codex failover | Live with a *simulated* login expiry after a sent text; a real limit or expiry has not been hit |
-| Mac tools | Read-only calls live; sends and writes mocked |
-| Gmail and Google Calendar | Fake-bridge tests only; the OAuth tokens expired and need re-authorising |
-| Stage client | Live for status, look and one Calculator run; iPhone, forms and screenshots mocked |
-| Phone channel | Live with real Claude on a throwaway stack; not viewed on a phone |
-| ElevenLabs and RunPod tools | Mocked HTTP; key checks live. RunPod pod create and terminate are billable and have not been run live |
-| Realtime voice | Text-mode round trip, a browser session with a fake microphone, the low-credit notice. **Not** a real human voice |
-| Automations, brief | Permissions verified with a fake send tool; the brief has not run against real Gmail or Calendar |
-| Reopen and archive suggestion cards | Unit-tested only (they need an archived or 30-day-idle Space to appear) |
-| **Not built** | Native iPhone app port, earbud voice, generative UI, workflows; `oni launch` terminal turns are not mirrored into the Stream |
+[VERIFICATION.md](VERIFICATION.md) lists each part, how it was checked and what was never tried.
 
 ---
 
 ## 20. Everyday recipes
 
-**Start a new Space.** In the dashboard press `+`, then *new Space…* and give a name and a one-line description. Or let Oni
+**Start a new Space.** In the dashboard press `+` above the conversation and give a name and a one-line description. Or let Oni
 suggest one. It writes a home note in the Vault. Add `space_aliases` and `space_files` in Obsidian to sharpen routing and
 choose where output goes.
 
 **Teach the router.** Send a message from the right Space tab, or move a misfiled message with its chip. Both become
 examples. Delete an example you disagree with from the Space's example list.
 
-**Trust a site or sender.** Click **Always trust** on the taint bar, or edit `Oni — Trusted Sources.md` yourself in
+**Trust a site or sender.** Click **Always trust** on the "Being careful" card, or edit `Oni — Trusted Sources.md` yourself in
 Obsidian. (An edit by Oni always asks.)
 
-**Release a tainted session.** Click **Untaint** on the bar. Anything held only because of taint runs; sends still ask.
+**Release a tainted session.** Click **It's fine this time** on the "Being careful" card. Anything held only because of taint runs; sends still ask.
 
-**Find something said last month.** Search in panel C, or jump to a date. Oni can do the same with `search_conversations`.
+**Find something said last month.** Press `F`, then search or go to a date. Oni can do the same with `search_conversations`.
 
-**Run something every morning.** Automations tab: write the goal, set the hour, optionally list recipients that may be
+**Do something once, at a set time.** Say so: "at one o'clock, text me the train times". It appears under Automations.
+
+**Run something every morning.** Automations: write the goal, set the hour, optionally list recipients that may be
 pre-approved for a send. Check the run history for every tool it used.
+
+**Look at it with invented data.** `uv run python scripts/demo_stack.py`, then open `http://127.0.0.1:8890`.
 
 **Add a tool.** Create `src/oni/tools/<name>_tools.py` with `register(server, ctx)`, add it to `MODULES` in
 `tools/server.py`, name it in `prompts/main.md` (an unnamed capability gets refused), classify it in `policy.py` if it sends,
@@ -835,13 +797,14 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 | Symptom | Likely cause and fix |
 |---|---|
 | Dashboard says it can't reach the backend | `oni-server` is not running (`oni-server`). |
+| A line says Codex answers | Claude is at its limit or signed out; the line says which. For a sign-out, run `claude auth login`. |
 | Every turn fails fast | `claude auth status` should show `claude.ai`. A stray `ANTHROPIC_API_KEY` in your shell is stripped from the engine, but check `.env`. |
 | A message went to the wrong Space | Click its chip and pick the right one; that teaches the router. |
-| Oni keeps asking to approve things | The session is tainted. Read the bar for the reason; **Untaint** or **Always trust**. |
+| Oni keeps asking to approve things | The session is tainted. Read the card for the reason, then **It's fine this time** or **Always trust**. |
 | A send is blocked "needs your click" | Always-ask action: expected. Approve the card in the Stream. |
 | Claude card on Cost is empty | No turn has run since the backend restarted; send one. |
 | Codex card looks stale | It shows what Codex last reported; it updates when Codex runs again. |
-| Vault search finds nothing | Check `ONI_VAULT_DIR`; install `.[semantic]` for embeddings (BM25-only otherwise). |
+| Vault search finds nothing | Check `ONI_VAULT_DIR`; run `uv sync --extra semantic` for embeddings (BM25-only otherwise). |
 | iMessage send or Photos/Contacts fail | One-time macOS **Automation** permission; `read_imessages` needs **Full Disk Access**. |
 | Talk won't start | ElevenLabs credits below 3,000, or the agent id and key are unset. |
 | Stage run stalled | Look first (`backstage_look`); don't blindly retry, the run may have acted. |
@@ -854,6 +817,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Alert**: a model-free notification of a material calendar change, sent to your own phone.
 **Approval**: a paused action waiting for your click; shown inline under the message that raised it.
 **Archive**: a Space status that removes it from routing and tabs; notes and files stay.
+**Atlas**: the dashboard's map of the Vault.
 **Automation**: a recurring unattended goal, optionally pre-approved to send to exact recipients.
 **Backstage**: Stage's background agents that work in app windows through the accessibility tree.
 **Board**: the kanban board you and Oni share.
@@ -864,7 +828,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Conflict copy**: a note version that lost a sync race, kept in `_conflicts/`, never searched.
 **Detached turn**: a turn that continues if the client disconnects.
 **Engine**: the model runtime that answers a turn: Claude, or Codex on failover.
-**Failover**: continuing the same turn on Codex when Claude is at its limit or signed out.
+**Failover**: continuing the same message on Codex when Claude is at its limit or signed out.
 **Gate**: the policy that decides allow, ask or deny for each tool call.
 **Home note**: the Vault note whose frontmatter defines a Space.
 **Learned example**: a labelled message the router remembers from a pin or correction.
@@ -877,6 +841,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Rollover**: closing a session after about 20k tokens of growth and starting a fresh one.
 **Router**: the component that decides a message's Space.
 **Session**: a Space's hidden thread of recent messages.
+**Scheduled task**: a request Oni carries out at a set time, once or repeating.
 **Space**: a flat area of work defined by a Vault home note.
 **Stage**: the TypeScript computer-use engine Oni drives over HTTP.
 **Sticky**: routing rule that keeps a follow-up in the last Space for 10 minutes.

@@ -322,6 +322,6 @@ async def test_every_missed_day_is_told_even_if_the_sends_failed_meanwhile(tmp_p
 
 async def test_a_reason_in_a_message_has_no_path_but_keeps_the_tools(tmp_path):
     stream, _, r, _ = await fire(tmp_path)
-    await stream.end("failed", "Working directory does not exist: /Users/x/Vault/Japan Trip/Oni", ["mcp__oni__send_imessage"])
+    await stream.end("failed", "Working directory does not exist: /Users/x/Vault/Lisbon Trip/Oni", ["mcp__oni__send_imessage"])
     [text] = r.notifier.sent
-    assert "<path>" in text and "Japan" not in text and "Trip" not in text and "send_imessage" in text
+    assert "<path>" in text and "Lisbon" not in text and "Trip" not in text and "send_imessage" in text

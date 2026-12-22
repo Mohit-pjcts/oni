@@ -5,9 +5,22 @@ build-backend = "hatchling.build"
 [project]
 name = "oni"
 version = "0.1.0"
-description = "Oni v2: a personal AI assistant on the Claude Agent SDK, with Codex, ElevenLabs and RunPod as tools."
+description = "A personal AI assistant that runs on your Mac, remembers in Markdown notes, and asks before it sends."
 readme = "README.md"
 requires-python = ">=3.11"
+authors = [{ name = "Mohit" }]
+keywords = ["personal-assistant", "ai-agent", "claude-agent-sdk", "codex", "mcp", "prompt-injection", "obsidian", "macos"]
+classifiers = [
+  "Private :: Do Not Upload",  # all rights reserved, and PyPI refuses a package that says so
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Framework :: FastAPI",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
 dependencies = [
   "claude-agent-sdk>=0.2.193",
   "mcp>=2.3",
@@ -27,6 +40,11 @@ dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.17", "mypy>=2", "types-PyYA
 semantic = ["sentence-transformers>=3"]
 runpod = ["boto3>=1.34"]
 tracing = ["langfuse>=3", "openinference-instrumentation-claude-agent-sdk"]
+
+[project.urls]
+Repository = "https://github.com/Mohit-pjcts/oni"
+Documentation = "https://github.com/Mohit-pjcts/oni/blob/main/docs/README.md"
+Changelog = "https://github.com/Mohit-pjcts/oni/blob/main/CHANGELOG.md"
 
 [project.scripts]
 oni = "oni.cli:main"

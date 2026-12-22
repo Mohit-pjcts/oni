@@ -17,15 +17,15 @@ def test_board_tasks_record_the_space_and_old_boards_migrate(tmp_path: Path) -> 
     con.close()
     board = Board(db)
     plain = board.create("global task")
-    tagged = board.create("revise ch 3", space="MATH2014")
-    assert plain.space is None and tagged.space == "MATH2014" and "#MATH2014" in tagged.line()
-    assert [t.space for t in board.list()] == [None, "MATH2014"]
+    tagged = board.create("revise ch 3", space="MATH9100")
+    assert plain.space is None and tagged.space == "MATH9100" and "#MATH9100" in tagged.line()
+    assert [t.space for t in board.list()] == [None, "MATH9100"]
 
 
 def test_current_space_follows_the_turn_context(tmp_path: Path) -> None:
     assert current_space() is None
-    token = SPACE_MEDIA.set(("Japan Trip", tmp_path))
+    token = SPACE_MEDIA.set(("Lisbon Trip", tmp_path))
     try:
-        assert current_space() == "Japan Trip"
+        assert current_space() == "Lisbon Trip"
     finally:
         SPACE_MEDIA.reset(token)

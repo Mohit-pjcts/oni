@@ -34,13 +34,13 @@ class BagEmbedder:
 @pytest.fixture
 def setup(tmp_path: Path):
     v = tmp_path / "vault"
-    for sid, aliases, desc in (("MATH2014", ["calculus"], "multivariable calculus course"),
-                               ("Japan Trip", ["Japan"], "winter trip planning"),
+    for sid, aliases, desc in (("MATH9100", ["calculus"], "multivariable calculus course"),
+                               ("Lisbon Trip", ["Lisbon"], "winter trip planning"),
                                ("Oni", [], "building the assistant")):
         (v / sid).mkdir(parents=True)
         (v / sid / "Home.md").write_text(f'---\nspace: "{sid}"\nspace_aliases: {json.dumps(aliases)}\n'
                                          f'space_description: "{desc}"\n---\n')
-    (v / "MATH2014" / "MATH2014 — Ch 3 — Eigenvalues.md").write_text("# x")
+    (v / "MATH9100" / "MATH9100 — Ch 3 — Eigenvalues.md").write_text("# x")
     threads = ThreadStore(tmp_path / "t.sqlite")
     asked: list[str] = []
     answers: list[str] = []
@@ -58,27 +58,27 @@ def setup(tmp_path: Path):
 async def test_pinned_and_alias_matches(setup) -> None:
     router, *_ = setup
     assert (await router.route("anything", "Oni")).how == "pinned"
-    r = await router.route("help with my Math 2014 final", None)
-    assert (r.space, r.how, r.score) == ("MATH2014", "match", 1.0)
-    assert (await router.route("plan the japan itinerary", None)).space == "Japan Trip"
+    r = await router.route("help with my Math 9100 final", None)
+    assert (r.space, r.how, r.score) == ("MATH9100", "match", 1.0)
+    assert (await router.route("plan the lisbon itinerary", None)).space == "Lisbon Trip"
     assert (await router.route("hi", None)).space == NO_SPACE
 
 
 async def test_note_titles_feed_the_local_match(setup) -> None:
     router, *_ = setup
-    assert "MATH2014: Ch 3 — Eigenvalues" in router.topics(router.spaces.get("MATH2014"))
-    assert (await router.route("ch 3 eigenvalues", None)).space == "MATH2014"
+    assert "MATH9100: Ch 3 — Eigenvalues" in router.topics(router.spaces.get("MATH9100"))
+    assert (await router.route("ch 3 eigenvalues", None)).space == "MATH9100"
 
 
 async def test_sticky_follow_ups_and_strong_switches(setup) -> None:
     router, threads, _, _, clock = setup
-    s = threads.session_for("MATH2014")
+    s = threads.session_for("MATH9100")
     threads.append(s.id, "user", "calculus question")
     threads._conn.execute("UPDATE messages SET created_at=?", (clock[0],))
     clock[0] += 60
     r = await router.route("make it shorter", None)
-    assert (r.space, r.how) == ("MATH2014", "sticky")
-    assert (await router.route("now the japan trip", None)).space == "Japan Trip"  # strong: alias
+    assert (r.space, r.how) == ("MATH9100", "sticky")
+    assert (await router.route("now the lisbon trip", None)).space == "Lisbon Trip"  # strong: alias
     clock[0] += 11 * 60
     assert (await router.route("make it shorter", None)).how != "sticky"
 
@@ -92,9 +92,9 @@ async def test_learns_from_corrections_and_forgets(setup) -> None:
     assert (r.space, r.how) == ("Oni", "learned")
     [ex] = router.examples("Oni")
     assert ex.text == text and ex.source == "correction"
-    router.learn(text, "Japan Trip", "correction")  # a later correction replaces the earlier label
-    assert router.examples("Oni") == [] and (await router.route(text, None)).space == "Japan Trip"
-    assert router.forget(router.examples("Japan Trip")[0].id)
+    router.learn(text, "Lisbon Trip", "correction")  # a later correction replaces the earlier label
+    assert router.examples("Oni") == [] and (await router.route(text, None)).space == "Lisbon Trip"
+    assert router.forget(router.examples("Lisbon Trip")[0].id)
     assert (await router.route(text, None)).space == NO_SPACE
 
 
@@ -108,10 +108,10 @@ async def test_archived_space_examples_stop_counting(setup) -> None:
 async def test_model_breaks_close_calls_and_cannot_invent_a_space(setup) -> None:
     router, _, asked, answers, _ = setup
     router.learn("budget plan alpha", "Oni", "pinned")
-    router.learn("budget plan beta", "Japan Trip", "pinned")
-    answers.append('{"space": "Japan Trip"}')
+    router.learn("budget plan beta", "Lisbon Trip", "pinned")
+    answers.append('{"space": "Lisbon Trip"}')
     r = await router.route("budget plan", None)
-    assert (r.space, r.how) == ("Japan Trip", "model") and "Japan Trip" in asked[-1]
+    assert (r.space, r.how) == ("Lisbon Trip", "model") and "Lisbon Trip" in asked[-1]
     answers.append('{"space": "Secret Space"}')
     assert (await router.route("budget plan", None)).space == NO_SPACE
 
@@ -131,10 +131,10 @@ async def test_suggestions_skip_short_declined_and_existing(setup) -> None:
 
 async def test_naming_an_archived_space_offers_reopen(setup) -> None:
     router, *_ = setup
-    assert (await router.route("plans for japan", None)).reopen is None  # active: routes, nothing to reopen
-    router.spaces.set_status("Japan Trip", "archived")
-    r = await router.route("what did we book for the Japan trip?", None)
-    assert r.space != "Japan Trip" and r.reopen == "Japan Trip"
+    assert (await router.route("plans for lisbon", None)).reopen is None  # active: routes, nothing to reopen
+    router.spaces.set_status("Lisbon Trip", "archived")
+    r = await router.route("what did we book for the Lisbon trip?", None)
+    assert r.space != "Lisbon Trip" and r.reopen == "Lisbon Trip"
     assert (await router.route("anything", "Oni")).reopen is None  # pinned messages are not second-guessed
 
 
@@ -150,7 +150,7 @@ async def test_with_no_space_yet_a_message_still_goes_through(tmp_path: Path) ->
 async def test_a_model_that_does_not_answer_cannot_hold_a_message_back(setup, monkeypatch) -> None:
     router, _, asked, _, _ = setup
     router.learn("budget plan alpha", "Oni", "pinned")
-    router.learn("budget plan beta", "Japan Trip", "pinned")
+    router.learn("budget plan beta", "Lisbon Trip", "pinned")
 
     async def hangs(system, prompt):
         asked.append(prompt)
@@ -165,12 +165,12 @@ async def test_a_model_that_does_not_answer_cannot_hold_a_message_back(setup, mo
 
 async def test_a_guess_agrees_with_the_route_and_asks_no_model(setup) -> None:
     router, threads, asked, _, clock = setup
-    for text in ("help with my Math 2014 final", "plan the japan itinerary", "hi", "ch 3 eigenvalues"):
+    for text in ("help with my Math 9100 final", "plan the lisbon itinerary", "hi", "ch 3 eigenvalues"):
         assert await router.guess(text) == (await router.route(text, None)).space
-    router.scores = lambda text: {"Oni": (0.70, "match"), "Japan Trip": (0.69, "match")}  # a model would have to decide
+    router.scores = lambda text: {"Oni": (0.70, "match"), "Lisbon Trip": (0.69, "match")}  # a model would have to decide
     assert await router.guess("the plan") == "Oni" and asked == []
-    s = threads.session_for("MATH2014")
+    s = threads.session_for("MATH9100")
     threads.append(s.id, "user", "calculus question")
     threads._conn.execute("UPDATE messages SET created_at=?", (clock[0],))
-    assert await router.guess("make it shorter") == "MATH2014"  # a follow-up stays where it was
+    assert await router.guess("make it shorter") == "MATH9100"  # a follow-up stays where it was
     assert router.examples() == []

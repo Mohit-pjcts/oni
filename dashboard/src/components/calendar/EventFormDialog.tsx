@@ -120,7 +120,7 @@ export function EventFormDialog({ title, initial, courseCodes, onSubmit, onClose
           <Field label="Kind">
             <select className="input" value={value.kind} onChange={(e) => setValue((v) => ({ ...v, kind: e.target.value as CalendarEventKind }))}>{KIND_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
           </Field>
-          <Field label="Course">{input("course", { list: codes, placeholder: "COMP2119" })}</Field>
+          <Field label="Course">{input("course", { list: codes, placeholder: "COMP9110" })}</Field>
           <datalist id={codes}>{courseCodes.map((c) => <option key={c} value={c} />)}</datalist>
         </div>
         <div className="field-row">

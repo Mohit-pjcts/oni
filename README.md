@@ -7,8 +7,8 @@ ElevenLabs and RunPod as tools, with a dashboard, an iPhone client and a termina
 on top.
 
 > Status: early build (v2); see "What works" below for exactly what is verified. The LangGraph-based v1 lives in
-> [`Mohit-pjcts/assistant`](https://github.com/Mohit-pjcts/assistant). See `PLAN.md`
-> for the architecture and phase list and `STEPS.md` for the build log.
+> [`Mohit-pjcts/assistant`](https://github.com/Mohit-pjcts/assistant). See
+> [`docs/PLAN.md`](docs/PLAN.md) for the architecture and phase list and [`docs/STEPS.md`](docs/STEPS.md) for the build log.
 
 ## Architecture
 
@@ -44,7 +44,7 @@ cp .env.example .env          # fill in keys; leave ANTHROPIC_API_KEY empty
 claude auth status            # must show authMethod claude.ai
 oni-tools                     # tool server on 127.0.0.1
 oni-server                    # backend API
-oni chat                      # route automatically, or use oni chat --space MATH2014
+oni chat                      # route automatically, or use oni chat --space MATH9100
 oni launch                    # or: plain Claude Code with Oni's tools, persona and taint gate
 cd dashboard && npm install && npm run dev    # web dashboard on :5173
 cd dashboard && npm run build:served          # the backend then serves it at :8765 on the Mac
@@ -89,7 +89,7 @@ Paid work is capped (RunPod $20/month, ElevenLabs plan credits only).
 | `src/oni/` | the package (engine, tools, threads, server, CLI) |
 | `docs/adr/` | architecture decisions |
 | `docs/ONI-GUIDE.md` | the complete A to Z guide to how Oni works |
-| `docs/ONI-VISUAL.html` | the same, as diagrams and screenshots (open in a browser) |
+| `docs/README.md` | the index of all documents |
 | `CONTEXT.md` | domain glossary |
 | `spikes/` | throwaway scripts that verify installed SDK behavior |
 | `evals/` | recall and behavior evals (private question sets are gitignored) |

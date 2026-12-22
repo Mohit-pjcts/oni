@@ -1,11 +1,11 @@
 # Plan: one stream, Spaces instead of threads (grilled 2026-12-14)
 
-Status: APPROVED 2026-12-14 (with a self-learning router added). Every numbered decision below was put to Mohit one at a time and
+Status: built. Approved 2026-12-14 (with a self-learning router added). Every numbered decision below was put to Mohit one at a time and
 accepted; "default" marks the few I set myself and flagged.
 
 ## Goal
 Talk to Oni in one place without choosing a thread. Oni still knows everything (the Vault), keeps its working context
-small, and files work into the right **Space** (e.g. MATH2014) so notes, logs and generated files stay organised.
+small, and files work into the right **Space** (e.g. MATH9100) so notes, logs and generated files stay organised.
 
 ## Decisions
 1. **One stream.** No threads, no "New chat". One endless visible conversation.
@@ -16,9 +16,8 @@ small, and files work into the right **Space** (e.g. MATH2014) so notes, logs an
    "make a space for this?", never creates one silently.
 4. **A Space is defined in the Vault**: its home note's frontmatter `space:`, `space_aliases:`, `space_description:`, `space_files:`, `space_status:` (prefixed so they never collide with Obsidian's own `aliases:`),
    Notes/logs stay in the Vault; files Oni makes go to `<files>/Oni/`. No new database for Space definitions.
-5. **Flat Spaces** (course/project level, no sub-spaces). Seed: MATH2014, COMP2119, COMP2501, AILT9009, CCHU9053,
-   COMP1117 (STA) -> `~/Documents/Courses/sem_3/<code>`; Oni, Brainrot Finance, HacKU -> their `sem_3/` folders;
-   Exchange (Year 3), Internships, Japan Trip -> `~/Documents/Oni Spaces/<name>/` created on first file. Plus **no space**
+5. **Flat Spaces** (course/project level, no sub-spaces). Seed: one Space for each course and project, using the folder it
+   already has; life topics such as a trip -> `~/Documents/Oni Spaces/<name>/` created on first file. Plus **no space**
    for general chat.
 6. **One session per Space; parallel across Spaces, queued within a Space.** Replies quote the message they answer
    when turns overlap. At most **3 turns run at once** overall (default; protects rate limits). Stop is per turn.
@@ -59,7 +58,7 @@ small, and files work into the right **Space** (e.g. MATH2014) so notes, logs an
 18. **Gate and Space folders**: a Space's `Oni/` counts like scratch (write/overwrite allowed even when tainted); deleting
     older Oni files there while tainted asks; anything outside `Oni/` still asks when tainted; sends to people always ask.
 19. **Taint by source.** Never taints: Vault, files on the Mac, Board/Calendar/Journal, **all Stage screen reads**, known
-    sites (HKU Moodle, `*.hku.hk`, plus added domains), messages/email from Contacts and `@hku.hk`/`@connect.hku.hk`.
+    sites (the university's Moodle, `*.uni.example`, plus added domains), messages/email from Contacts and `@uni.example`/`@connect.uni.example`.
     Still taints: web search, unknown sites, unknown senders. The list lives in `Oni — Trusted Sources.md` (Mohit-owned);
     **any Oni edit to it always asks**. Accepted risk: text on screen written by someone else is trusted mid-task.
 20. **Taint is per Space session**, lasting until rollover. A `⚠ tainted` line + tab badge, with **[Untaint]** (releases
@@ -87,11 +86,11 @@ small, and files work into the right **Space** (e.g. MATH2014) so notes, logs an
 - Two Spaces running at once while a third message queues behind one of them; Stop works per turn.
 - A session crosses 20k and rolls over; the next turn continues from "Now" with context under ~3k + new turns.
 - Router: a correction becomes an example and the same phrasing then routes right; deleting the example undoes it.
-- Router: "make it shorter" stays sticky; "the Jacobian question" -> MATH2014; "hi" -> no space; a new topic asks once.
+- Router: "make it shorter" stays sticky; "the Jacobian question" -> MATH9100; "hi" -> no space; a new topic asks once.
 - Re-file a finished turn: files that turn created move, nothing else does.
 - Taint: Backstage screen read does not taint; WebFetch of an unknown site taints; Untaint releases a paused write;
   an Oni edit to the Trusted Sources note asks.
-- A PDF made in MATH2014 lands in `~/Documents/Courses/sem_3/MATH2014/Oni/`.
+- A PDF made in MATH9100 lands in `~/Documents/Courses/MATH9100/Oni/`.
 - Real browser: tabs open themselves, the transcript shows live tool lines and a live Backstage run, search finds an old turn.
 
 ## Not in scope

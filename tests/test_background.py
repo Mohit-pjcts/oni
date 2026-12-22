@@ -30,13 +30,13 @@ def state(**kw):
 
 
 def test_pre_approval_covers_exact_recipient_only_on_a_clean_turn():
-    pre = (PreApproval("send_imessage", ("+852 9123 4567",)),)
-    assert decide(SEND, {"recipient": "+85291234567", "message": "hi"}, state(pre_approved=pre)).kind == "allow"
+    pre = (PreApproval("send_imessage", ("+852 0000 4567",)),)
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state(pre_approved=pre)).kind == "allow"
     assert decide(SEND, {"recipient": "+85299999999", "message": "hi"}, state(pre_approved=pre)).kind == "ask"
-    assert decide(SEND, {"recipient": "+85291234567", "message": "hi"}, state()).kind == "ask"  # no pre-approval
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "ask"  # no pre-approval
     tainted = state(pre_approved=pre)
     tainted.mark("read_email returned text written by someone else")
-    assert decide(SEND, {"recipient": "+85291234567", "message": "hi"}, tainted).kind == "ask"  # injection route closed
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, tainted).kind == "ask"  # injection route closed
 
 
 def test_pre_approval_for_email_needs_every_recipient_covered_and_never_other_tools():
@@ -127,21 +127,21 @@ def test_automation_creation_validates_pre_approvals(tmp_path):
         store.create("x", "goal", pre_approved=[{"tool": "send_email", "recipients": []}])
     with pytest.raises(AutomationError):
         store.create("x", "goal", hour=24)
-    a = store.create("Daily ping", "message me hi", hour=9, pre_approved=[{"tool": "send_imessage", "recipients": ["+85291234567"]}])
-    assert a.approvals() == (PreApproval("send_imessage", ("+85291234567",)),)
+    a = store.create("Daily ping", "message me hi", hour=9, pre_approved=[{"tool": "send_imessage", "recipients": ["+85200004567"]}])
+    assert a.approvals() == (PreApproval("send_imessage", ("+85200004567",)),)
 
 
 async def test_run_passes_pre_approval_to_a_background_turn_records_tool_calls_and_notifies(tmp_path):
-    engine = RecordingEngine("Sent the ping.", tools=[("mcp__oni__send_imessage", {"recipient": "+85291234567", "message": "hi"})])
+    engine = RecordingEngine("Sent the ping.", tools=[("mcp__oni__send_imessage", {"recipient": "+85200004567", "message": "hi"})])
     threads, turns, usage = rig(tmp_path, engine)
     store, phone = AutomationStore(tmp_path / "a.sqlite"), Phone()
-    a = store.create("Ping", "message me hi", pre_approved=[{"tool": "send_imessage", "recipients": ["+85291234567"]}])
+    a = store.create("Ping", "message me hi", pre_approved=[{"tool": "send_imessage", "recipients": ["+85200004567"]}])
     result = await AutomationRunner(store, threads, turns, usage, phone).run(a)
     req = engine.requests[0]
     assert req.background and req.pre_approved == a.approvals() and req.allowlist is None
     assert result.status == "done"
     run = store.runs(a.id)[0]
-    assert run["status"] == "done" and run["tool_calls"] == [{"tool": "send_imessage", "input": {"recipient": "+85291234567", "message": "hi"}}]
+    assert run["status"] == "done" and run["tool_calls"] == [{"tool": "send_imessage", "input": {"recipient": "+85200004567", "message": "hi"}}]
     assert phone.sent == ["Automation 'Ping': Sent the ping."]
     assert threads.get(result.thread_id).kind == "automation"
 
@@ -337,7 +337,7 @@ async def test_ticker_survives_a_crashing_job():
 
 async def test_rest_automations_are_loopback_only_and_validate(tmp_path):
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    body = {"name": "Ping", "goal": "say hi", "pre_approved": [{"tool": "send_imessage", "recipients": ["+85291234567"]}]}
+    body = {"name": "Ping", "goal": "say hi", "pre_approved": [{"tool": "send_imessage", "recipients": ["+85200004567"]}]}
     async with client(app) as c:
         created = (await c.post("/automations", json=body)).json()
         assert (await c.post("/automations", json=body | {"pre_approved": [{"tool": "run_shortcut", "recipients": ["x"]}]})).status_code == 422
@@ -354,10 +354,10 @@ async def test_rest_automations_are_loopback_only_and_validate(tmp_path):
 
 
 def test_malformed_send_is_refused_with_the_right_argument_names_not_asked():
-    d = decide(SEND, {"to": "+85291234567", "text": "hi"}, state())
+    d = decide(SEND, {"to": "+85200004567", "text": "hi"}, state())
     assert d.kind == "deny" and "recipient" in d.reason and "message" in d.reason
     assert decide(MAIL, {"to": ["a@b.c"], "subject": "s"}, state()).kind == "deny"  # body missing
-    assert decide(SEND, {"recipient": "+85291234567", "message": "hi"}, state()).kind == "ask"  # well-formed still asks
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "ask"  # well-formed still asks
 
 
 async def test_allowlisted_turn_gets_no_builtin_tools():

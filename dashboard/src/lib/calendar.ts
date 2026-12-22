@@ -35,7 +35,7 @@ interface GridDay {
 }
 
 /**
- * Whole weeks covering a month, Monday first (HKU's timetable week). Always
+ * Whole weeks covering a month, Monday first (the week of a university timetable). Always
  * 6 rows so the grid does not jump in height as you page between months.
  */
 export function monthGrid(key: string): GridDay[] {

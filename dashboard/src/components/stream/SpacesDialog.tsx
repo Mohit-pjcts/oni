@@ -29,7 +29,7 @@ export function SpacesDialog({ all, onOpen, onCreate, onArchive, onRefresh, onCl
   if (creating) return (
     <Dialog title="New Space" onClose={onClose}>
       <form className="contents" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void attempt(async () => { await onCreate(name.trim(), desc.trim()); onClose(); }); }}>
-        <Field label="Name"><input data-autofocus className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Japanese Study" /></Field>
+        <Field label="Name"><input data-autofocus className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Portuguese Study" /></Field>
         <Field label="What it's for" help="Oni uses this to file messages here."><input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
         {error && <p role="alert" className="text-alarm">{error}</p>}
         <div className="actions"><Button type="submit" kind="solid" busy={busy} disabled={!name.trim()}>Create Space</Button><Button onClick={() => setCreating(false)}>Back</Button></div>

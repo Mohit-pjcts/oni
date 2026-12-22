@@ -123,14 +123,14 @@ async def test_the_stream_publishes_words_as_live_only_deltas(vault):  # noqa: F
     engine.run_turn = run_turn
     stream.start()
     q = stream.watch()
-    receipt = await stream.submit("MATH2014: hello")
+    receipt = await stream.submit("MATH9100: hello")
     await drain(stream)
     await asyncio.sleep(0.02)
     seen = [q.get_nowait() for _ in range(q.qsize())]
     turn = [e for e in seen if e["type"].startswith("turn.")]
     assert [e["type"] for e in turn] == ["turn.doing", "turn.delta", "turn.text", "turn.result"]
     delta = turn[1]
-    assert delta["data"] == {"text": "Hel"} and delta["message_id"] == receipt["message_id"] and delta["space"] == "MATH2014"
+    assert delta["data"] == {"text": "Hel"} and delta["message_id"] == receipt["message_id"] and delta["space"] == "MATH9100"
     assert set(delta) == set(turn[2])  # the same fields as its siblings
     assert "Hel\"" not in json.dumps([m["content"] for m in threads.stream()])
     await stream.close()
@@ -140,9 +140,9 @@ async def test_words_never_push_stored_events_out_of_a_slow_dashboard(vault):  #
     stream, _, _ = make(vault)
     q = stream.watch()
     for _ in range(q.room * 2):
-        stream.publish("turn.delta", "MATH2014", {"text": "x"}, 1)
+        stream.publish("turn.delta", "MATH9100", {"text": "x"}, 1)
     assert q.qsize() <= q.room // 2 + 1
-    stream.publish("turn.approval_request", "MATH2014", {"id": "a"}, 1)
+    stream.publish("turn.approval_request", "MATH9100", {"id": "a"}, 1)
     assert [q.get_nowait() for _ in range(q.qsize())][-1]["type"] == "turn.approval_request"
 
 

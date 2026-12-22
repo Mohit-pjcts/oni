@@ -5,11 +5,11 @@ Built at the user's own direct request ("make a calendar space in oni, fill
 it with all my classes/ttrs and deadlines"). There is deliberately **no
 second copy of the data**: the calendar is a *view* over three kinds of note
 that already exist in the vault, so correcting a date in the note (the user
-fixed the COMP2119 quiz date this way) corrects the calendar the next time it
+fixed the COMP9110 quiz date this way) corrects the calendar the next time it
 is fetched, and Oni's own vault search keeps seeing the same facts.
 
   - `<Semester> — Class Timetable.md`  weekly sessions, first/last date and
-    excluded weeks per row (derived from the HKU `.ics` exports). Expanded
+    excluded weeks per row (derived from the university's `.ics` exports). Expanded
     here into one dated event per session.
   - `<Semester> — Deadlines.md`  the chronological deadline table, plus a
     "no date in the materials" bullet list that becomes the `undated` list.

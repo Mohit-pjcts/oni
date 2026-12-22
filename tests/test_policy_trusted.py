@@ -8,15 +8,15 @@ from oni import policy
 from oni.policy import TurnState, decide, taint_reason
 from oni.spaces import TrustedSources
 
-TRUSTED = TrustedSources(sites=["moodle.hku.hk", "*.hku.hk"], email_senders=["*@hku.hk"], contacts_trusted=True)
+TRUSTED = TrustedSources(sites=["moodle.uni.example", "*.uni.example"], email_senders=["*@uni.example"], contacts_trusted=True)
 
 
 def test_known_sites_do_not_taint_unknown_ones_do() -> None:
-    assert taint_reason("mcp__oni__fetch_web", {"url": "https://moodle.hku.hk/x"}, trusted=TRUSTED) is None
-    assert taint_reason("mcp__oni__browse_open", {"url": "https://www.hku.hk/"}, trusted=TRUSTED) is None
+    assert taint_reason("mcp__oni__fetch_web", {"url": "https://moodle.uni.example/x"}, trusted=TRUSTED) is None
+    assert taint_reason("mcp__oni__browse_open", {"url": "https://www.uni.example/"}, trusted=TRUSTED) is None
     assert "not a trusted site" in taint_reason("mcp__oni__fetch_web", {"url": "https://evil.com"}, trusted=TRUSTED)
     # Without the trusted list (old callers), every web read still taints.
-    assert taint_reason("mcp__oni__fetch_web", {"url": "https://moodle.hku.hk/x"})
+    assert taint_reason("mcp__oni__fetch_web", {"url": "https://moodle.uni.example/x"})
 
 
 def test_saved_contacts_do_not_taint_raw_numbers_do() -> None:
@@ -28,19 +28,19 @@ def test_saved_contacts_do_not_taint_raw_numbers_do() -> None:
 
 
 def test_email_from_trusted_senders_only() -> None:
-    hku = "From: Prof Lee <lee@hku.hk>\nSubject: exam\n\nbody"
-    mixed = hku + "\n---\nFrom: spam@evil.com\n"
-    assert taint_reason("mcp__oni__read_email", {}, response=hku, trusted=TRUSTED) is None
+    known = "From: Prof Lee <lee@uni.example>\nSubject: exam\n\nbody"
+    mixed = known + "\n---\nFrom: spam@evil.com\n"
+    assert taint_reason("mcp__oni__read_email", {}, response=known, trusted=TRUSTED) is None
     assert taint_reason("mcp__oni__read_email", {}, response=mixed, trusted=TRUSTED)
     assert taint_reason("mcp__oni__read_email", {}, response="no headers", trusted=TRUSTED)
 
 
 def test_space_output_folder_counts_like_scratch(tmp_path: Path, monkeypatch) -> None:
-    out = tmp_path / "MATH2014" / "Oni"
+    out = tmp_path / "MATH9100" / "Oni"
     monkeypatch.setattr(policy, "OUTPUT_DIRS", [out])
     tainted = TurnState("t", tainted=True, taint_reasons=["web"])
     assert decide("Write", {"file_path": str(out / "notes.md")}, tainted).kind == "allow"
-    d = decide("Write", {"file_path": str(tmp_path / "MATH2014" / "lecture.pdf")}, tainted)
+    d = decide("Write", {"file_path": str(tmp_path / "MATH9100" / "lecture.pdf")}, tainted)
     assert d.kind == "ask" and d.taint_only
     assert decide("Write", {"file_path": str(out / ".." / "escape.md")}, tainted).kind == "ask"
     send = decide("mcp__oni__send_imessage", {"recipient": "a", "message": "b"}, tainted)

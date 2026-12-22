@@ -186,7 +186,7 @@ def main() -> None:
     root = Path(tempfile.mkdtemp(prefix="oni-demo-")).resolve()
     try:
         configure(root, a.port, a.dashboard)
-        with mock.patch("dotenv.load_dotenv", lambda *_, **__: False):  # the real .env never reaches this process
+        with mock.patch("dotenv.dotenv_values", lambda *_, **__: {}):  # the real .env never reaches this process
             import oni.config
         import oni.quick
         import oni.tools.mac_tools
