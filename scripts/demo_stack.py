@@ -1079,7 +1079,7 @@ class DemoEngine:
             await emit(Event("tool_use", {"id": cid, "name": name, "input": d["input"], "agent": None}))
             if step.kind == "hold":
                 await asyncio.Event().wait()  # until Stop
-            approved = await self.approvals.request(request.thread_id, name, d["input"], d["reason"], emit, taint_only=d["taint_only"])
+            approved = bool(await self.approvals.request(request.thread_id, name, d["input"], d["reason"], emit, taint_only=d["taint_only"]))
             await wait(0.6)
             await emit(Event("tool_result", {"id": cid, "ok": approved, "preview": wire(d["name"], d["output"] if approved else "Mohit declined this action.")}))
             if not approved:
