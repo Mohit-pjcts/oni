@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     PermissionResultAllow,
@@ -295,6 +296,32 @@ async def test_tool_events_and_results_are_translated():
     use = next(e for e in events if e.type == "tool_use")
     res = next(e for e in events if e.type == "tool_result")
     assert use.data["name"] == "Bash" and res.data["ok"] is True and "a" in res.data["preview"]
+
+
+def said(text):
+    return AssistantMessage(content=[TextBlock(text=text)], model="m")
+
+
+def used(name):
+    return AssistantMessage(content=[ToolUseBlock(id=f"id-{name}", name=name, input={})], model="m")
+
+
+@pytest.mark.parametrize("messages, reply", [
+    ([said("Updraft Letters."), used("mcp__oni__vault_writeback"), said("Saved to your Inbox.")], "Updraft Letters.\n\nSaved to your Inbox."),
+    ([said("Let me look."), used("mcp__oni__search_vault"), said("It is due Friday.")], "It is due Friday."),
+    ([said("Let me look."), used("mcp__oni__search_vault"), used("mcp__oni__vault_writeback"), said("Friday, noted.")], "Friday, noted."),
+    ([used("mcp__oni__vault_writeback"), said("Noted.")], "Noted."),
+])
+async def test_an_answer_given_before_filing_it_is_kept_in_the_reply(messages, reply):
+    async def script(options, client):
+        for m in messages:
+            yield m
+        yield result(text=messages[-1].content[0].text)  # the SDK's result holds only the last message
+
+    engine, threads, _ = make_engine(script)
+    t = threads.create()
+    events = await collect(engine, t.id)
+    assert events[-1].data["text"] == reply and threads.messages(t.id)[-1].content == reply
 
 
 async def test_engine_exception_becomes_an_error_event_not_a_crash():

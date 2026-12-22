@@ -87,10 +87,25 @@ class _Progress:
     """What one turn's messages have said so far."""
 
     texts: list[str] = field(default_factory=list)  # the main agent's words
+    lead: list[str] = field(default_factory=list)  # what it had said before it only filed something, see reply()
+    calls: set[str] = field(default_factory=set)  # the tools it called since its latest words
     error: str | None = None  # the SDK's error kind of the main agent's latest message, None once a later one is fine
     error_text: str = ""  # that message's text: the CLI's words, not Oni's
     ended: bool = False  # a result arrived
     handling: bool = False  # Oni's own code is running, so an exception now is not Claude's
+
+    def say(self, text: str) -> None:
+        if FILING in self.calls and self.calls <= {FILING, "ToolSearch"} and self.texts:
+            self.lead.append(self.texts[-1])
+        elif self.calls:
+            self.lead.clear()
+        self.calls.clear()
+        self.texts.append(text)
+
+    def reply(self, last: str | None) -> str:
+        """The turn's reply. The SDK's result holds only the last message; when that came after nothing but filing a note
+        ("Saved to your Inbox."), the answer is in the message before it and must not be lost."""
+        return "\n\n".join([*self.lead, last]) if last else "\n\n".join(self.texts)
 
 
 class ClaudeEngine:
@@ -411,7 +426,7 @@ class ClaudeEngine:
                     if msg.error:  # the CLI reporting a problem, not something Oni said
                         continue
                     if agent is None:
-                        progress.texts.append(block.text)
+                        progress.say(block.text)
                     await emit(Event("text", {"text": block.text, "agent": agent}))
                 elif isinstance(block, ThinkingBlock) and block.thinking.strip():
                     await emit(Event("thinking", {"text": block.thinking, "agent": agent}))
@@ -419,6 +434,8 @@ class ClaudeEngine:
                     if (action := action_for(block.name, block.input)) is not None:
                         self._phone_pending[block.id] = action
                     self._calls[block.id] = (block.name, block.input, agent)
+                    if agent is None:
+                        progress.calls.add(block.name)
                     await emit(Event("tool_use", {
                         "id": block.id, "name": block.name, "input": block.input, "agent": agent,
                     }))
@@ -442,7 +459,7 @@ class ClaudeEngine:
         if isinstance(msg, ResultMessage):
             progress.ended = True
             failed = msg.is_error or progress.error is not None
-            final = msg.result or "\n\n".join(progress.texts)
+            final = msg.result if failed and msg.result else progress.reply(msg.result)
             self.threads.set_session(thread_id, self.name, msg.session_id)
             if final and not failed:  # an error's text ("limit reached") is not part of the conversation
                 req = self._requests.get(thread_id)
