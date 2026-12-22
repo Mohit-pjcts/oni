@@ -3,6 +3,7 @@ import { say, settled, startStack, turn, useStack, visit } from "./stack";
 
 const { chrome, stack } = useStack();
 
+// A time that falls on another day is shown with its date, so late in the evening these say "23 Dec, 01:14".
 describe("who answers", () => {
   it("shows Codex taking over half way, says why and until when, and Claude coming back", async () => {
     const { page, errors } = await visit(chrome(), stack().url);
@@ -14,7 +15,7 @@ describe("who answers", () => {
     await turn(page).getByTestId("tool-line").first().waitFor();  // Claude had begun
     await turn(page).getByText("Codex took this over, because Claude's usage limit is reached for now.").waitFor();
     await expect.poll(() => settled(page).textContent(), { timeout: 15_000 }).toContain("Answered by Codex");
-    await expect.poll(() => notice.textContent(), { timeout: 8000 }).toMatch(/^Codex is answering until \d\d:\d\d\. .*Only the memory pass and the Working Logs wait until then\./);
+    await expect.poll(() => notice.textContent(), { timeout: 8000 }).toMatch(/^Codex is answering until (\d\d? \w{3}, )?\d\d:\d\d\. .*Only the memory pass and the Working Logs wait until then\./);
     await page.reload();
     await turn(page).getByText("Codex took this over").waitFor();
     await expect.poll(() => settled(page).textContent()).toContain("Answered by Codex");
@@ -34,7 +35,7 @@ describe("who answers", () => {
     try {
       const { page } = await visit(chrome(), down.url);
       const notice = page.getByTestId("engine-notice");
-      await expect.poll(() => notice.textContent()).toMatch(/^Oni can't answer right now\. Claude's login has expired .*Codex can't step in before \d\d:\d\d\. All background jobs wait too\. To fix it, run claude auth login/);
+      await expect.poll(() => notice.textContent()).toMatch(/^Oni can't answer right now\. Claude's login has expired .*Codex can't step in before (\d\d? \w{3}, )?\d\d:\d\d\. All background jobs wait too\. To fix it, run claude auth login/);
       await say(page, "are you there");
       await turn(page).getByTestId("ended").getByText("Neither engine can answer right now").waitFor();
       await page.context().close();

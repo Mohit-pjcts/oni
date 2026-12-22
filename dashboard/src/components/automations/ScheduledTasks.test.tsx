@@ -5,8 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScheduledTask } from "@/api";
 import { ScheduledTasks } from "./ScheduledTasks";
 
+/** Noon tomorrow: "in 25 hours" is the day after tomorrow for an hour every evening. */
+const tomorrow = () => new Date().setHours(36, 0, 0, 0) / 1000;
+
 const task = (id: string, extra: Partial<ScheduledTask> = {}): ScheduledTask => ({
-  id, prompt: `task ${id}`, run_at: Date.now() / 1000 + 90_000, repeat: "", space: null, status: "pending", last_run: null, last_status: null, note: "", held: null, ...extra });
+  id, prompt: `task ${id}`, run_at: tomorrow(), repeat: "", space: null, status: "pending", last_run: null, last_status: null, note: "", held: null, ...extra });
 let host: HTMLDivElement, root: Root, calls: string[];
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
