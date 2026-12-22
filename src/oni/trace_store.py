@@ -18,7 +18,7 @@ from typing import Any
 
 from oni.config import get_settings
 from oni.db import Db, connect
-from oni.events import Event
+from oni.events import Acts, Event, acts
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ KEPT = {"prompt", "turn_started", "text", "tool_use", "tool_result", "approval_r
         "taint", "result", "error", "engine_switch"}  # not "thinking" (large, private) or "usage" (noise)
 MAX_FIELD = 4000  # characters kept per string field
 STAGE_RUN = re.compile(r"\brun-[\w-]+")  # Backstage prints "Backstage run run-jev-..." and Stage logs under that id
-SPOKEN_SUFFIX = re.compile(r"\n*\(This will be read aloud:.*\)\s*$", re.S)  # the voice endpoint's instruction to Oni, not Mohit's words
+SPOKEN_SUFFIX = re.compile(r"\n*\(This will be read aloud:.*\)\s*$", re.DOTALL)  # the voice endpoint's instruction to Oni, not Mohit's words
 STAGE_TOOLS = ("backstage", "iphone")  # tool names (after the MCP prefix) whose output names a Stage run
 
 
@@ -96,13 +96,35 @@ class TraceStore:
 
     def _events(self, turn_id: str) -> list[dict]:
         rows = self._db.execute("SELECT * FROM trace_events WHERE turn_id=? ORDER BY id", (turn_id,)).fetchall()
-        return [{"type": r["type"], "ts": r["ts"], "thread_id": r["thread_id"], "data": json.loads(r["data"])} for r in rows]
+        return [{"id": r["id"], "type": r["type"], "ts": r["ts"], "thread_id": r["thread_id"], "data": json.loads(r["data"])} for r in rows]
+
+    def _costs(self, ev: list[dict]) -> dict[int, float]:
+        """Event id of each result in a turn -> what the turn added. Engines report the engine session's running total, which
+        carries on when a session is resumed, so a turn costs the increase since that session's last result. Worked out when
+        read, because rows from before this was understood hold the same totals."""
+        costs: dict[int, float] = {}
+        totals: dict[str | None, float] = {}
+        for e in ev:
+            total, session = e["data"].get("cost_usd"), e["data"].get("session_id")
+            if e["type"] != "result" or total is None:
+                continue
+            if session and session not in totals:
+                row = self._db.execute(
+                    "SELECT json_extract(data, '$.cost_usd') AS total FROM trace_events WHERE thread_id=? AND id<? AND type='result'"
+                    " AND json_extract(data, '$.session_id')=? AND json_extract(data, '$.cost_usd') IS NOT NULL ORDER BY id DESC LIMIT 1",
+                    (e["thread_id"], ev[0]["id"], session)).fetchone()
+                totals[session] = row["total"] if row else 0.0
+            before = totals.get(session, 0.0)
+            costs[e["id"]] = round(total - before if total >= before else total, 6)  # lower: the total started over
+            totals[session] = total
+        return costs
 
     def _summary(self, turn_id: str) -> dict:
         ev = self._events(turn_id)
         by = {t: [e for e in ev if e["type"] == t] for t in KEPT}
         res = (by["result"] or [{"data": {}}])[-1]["data"]
         err = by["error"][-1]["data"] if by["error"] else None
+        costs = self._costs(ev)
         return {
             "turn_id": turn_id, "thread_id": ev[0]["thread_id"], "started_at": ev[0]["ts"],
             "duration_s": round(ev[-1]["ts"] - ev[0]["ts"], 2),
@@ -110,7 +132,7 @@ class TraceStore:
             "tools": len(by["tool_use"]), "tool_errors": sum(not e["data"].get("ok", True) for e in by["tool_result"]),
             "tainted": bool(by["taint"]), "approvals": len(by["approval_request"]),
             "status": "error" if err and not res else ("ok" if res else "running"),
-            "error": err["message"] if err else None, "cost_usd": res.get("cost_usd"),
+            "error": err["message"] if err else None, "cost_usd": round(sum(costs.values()), 6) if costs else None,
         }
 
     def turn(self, turn_id: str) -> dict | None:
@@ -119,6 +141,7 @@ class TraceStore:
         if not ev:
             return None
         results = {e["data"].get("id"): e for e in ev if e["type"] == "tool_result"}
+        costs = self._costs(ev)
         steps = []
         for e in ev:
             if e["type"] == "tool_result":
@@ -127,6 +150,8 @@ class TraceStore:
             if e["type"] == "tool_use":
                 r = results.get(e["data"].get("id"))
                 step["result"] = None if r is None else {**r["data"], "took_s": round(r["ts"] - e["ts"], 2)}
+            if e["id"] in costs:
+                step["data"] = {**e["data"], "cost_usd": costs[e["id"]], "session_cost_usd": e["data"]["cost_usd"]}
             steps.append(step)
         return {"summary": self._summary(turn_id), "steps": steps}
 
@@ -166,7 +191,8 @@ class TraceStore:
                                "content": f"{d.get('reason', '')}\n\n{json.dumps(d.get('input'), indent=2, default=str)}".strip()})
             elif kind == "approval_resolved":
                 events.append({"kind": "context", "label": "Approval answered",
-                               "content": "approved" if d.get("approved") else "declined"})
+                               "content": "approved" if d.get("approved") else
+                               "nobody answered in time" if d.get("timed_out") else "declined"})
             elif kind == "taint":
                 events.append({"kind": "context", "label": "Turn tainted", "content": f"{d.get('tool', '')}: {d.get('reason', '')}"})
             elif kind == "engine_switch":
@@ -195,10 +221,17 @@ class TraceStore:
             event["stage_run_id"] = m.group(0)
         return event
 
-    def tools_called(self, turn_id: str) -> list[str]:
-        """Every tool a turn called, in order (what a cut-off turn may already have done)."""
-        rows = self._db.execute("SELECT data FROM trace_events WHERE turn_id=? AND type='tool_use' ORDER BY id", (turn_id,)).fetchall()
-        return [_short(str(json.loads(r["data"]).get("name", ""))) for r in rows]
+    def acts(self, turn_id: str) -> Acts:
+        """What a turn did (for one that was cut off: what it may already have done)."""
+        return acts((e["type"], e["data"]) for e in self._events(turn_id))
+
+    def job_acts(self, thread_id: str) -> Acts:
+        """The same for a background job, whose Thread is its one turn."""
+        row = self._db.execute("SELECT turn_id FROM trace_events WHERE thread_id=? ORDER BY id DESC LIMIT 1", (thread_id,)).fetchone()
+        return self.acts(row["turn_id"]) if row else Acts()
+
+    def error_of(self, turn_id: str) -> str:
+        return next((str(e["data"].get("message") or "") for e in self._events(turn_id) if e["type"] == "error"), "")
 
     def delete_threads(self, thread_ids: list[str]) -> int:
         """Forget these threads' events (retention of old background jobs)."""

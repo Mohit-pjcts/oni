@@ -11,10 +11,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import subprocess
+import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from oni.config import Settings, get_settings
+from oni.db import Db
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +45,7 @@ def _osascript_send(handle: str, text: str) -> tuple[bool, str]:
         cmd += ["-e", line]
     cmd += [handle, text]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, shell=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, shell=False, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
     if proc.returncode != 0:
@@ -105,3 +108,32 @@ async def tell(notifier: Any, text: str, on_sent: Callable[[], object] | None = 
     except Exception as exc:  # noqa: BLE001 - a broken notifier must not break what it reports on
         problem(f"{type(exc).__name__}: {exc}")
         return False
+
+
+class Outbox:
+    """Messages Mohit is owed. They live in the database of the store whose news they are, so a message is written in the
+    same transaction as the change it reports and deleted once it is sent: neither a crash nor a failed send loses one."""
+
+    def __init__(self, db: Db) -> None:
+        self._db = db
+        db.execute("CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at REAL NOT NULL)")
+        self._delivering = asyncio.Lock()
+
+    def add(self, text: str) -> None:
+        self._db.execute("INSERT INTO outbox(text, created_at) VALUES (?,?)", (text, time.time()))
+
+    def pending(self) -> list[tuple[int, str]]:
+        return [(r["id"], r["text"]) for r in self._db.execute("SELECT id, text FROM outbox ORDER BY id").fetchall()]
+
+    def _drop(self, message_id: int) -> None:
+        self._db.execute("DELETE FROM outbox WHERE id=?", (message_id,))
+
+    async def deliver(self, notifier: Any) -> None:
+        """Send what is waiting, oldest first. Stops at a failed send; the next call tries again."""
+        async with self._delivering:  # a ticker and a run that just ended may both get here
+            for mid, text in self.pending():
+                sent = await tell(notifier, text, on_sent=partial(self._drop, mid))
+                if sent is None:
+                    self._drop(mid)  # nowhere to send it; the store still says what happened
+                elif not sent:
+                    return

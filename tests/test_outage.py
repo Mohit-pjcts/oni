@@ -182,6 +182,37 @@ async def test_a_clear_still_owed_goes_out_before_the_next_start(rig: Rig) -> No
     assert ["again" in t.split(".")[0] for t in rig.phone.sent] == [False, True, False]
 
 
+async def test_a_probe_already_on_its_way_cannot_reopen_an_outage_that_ended(rig: Rig) -> None:
+    gate = asyncio.Event()
+
+    async def slow():
+        await gate.wait()
+        return ("login", LOGIN_TEXT)
+
+    rig.monitor.failed("login", LOGIN_TEXT)
+    rig.monitor.probe = slow
+    rig.now += 5 * MIN
+    tick = asyncio.create_task(rig.monitor.tick())
+    await asyncio.sleep(0.02)
+    rig.monitor.succeeded()  # Mohit logged in and a real turn worked meanwhile
+    gate.set()
+    await tick
+    assert rig.monitor.state() is None and len(rig.phone.sent) == 2
+
+
+async def test_an_engine_outage_is_confirmed_by_a_probe_before_mohit_hears_of_it(rig: Rig) -> None:
+    rig.answer = None  # Claude itself works: something about those three turns did not
+    for _ in range(3):
+        rig.monitor.failed("engine", "API Error: 500")
+    await rig.monitor.tick()
+    assert rig.monitor.state() is None and rig.phone.sent == []
+    rig.answer = ("engine", "API Error: 500")
+    for _ in range(3):
+        rig.monitor.failed("engine", "API Error: 500")
+    await rig.monitor.tick()
+    assert rig.monitor.state()["next_probe_at"] == rig.now + 5 * MIN and len(rig.phone.sent) == 1
+
+
 async def test_without_a_handle_it_logs_once_and_never_loops(tmp_path, caplog) -> None:
     calls = []
     notifier = Notifier(get_settings(), sender=lambda h, t: calls.append(t) or (True, ""))
@@ -248,6 +279,18 @@ def test_messages_and_health_text_carry_no_paths() -> None:
     assert redact("Claude Code not found:\n  /Users/someone/lib/claude") == "Claude Code not found: <path>"
     assert redact("Not logged in · Please run /login") == "Not logged in · Please run /login"
     assert len(redact("x" * 900)) == 200
+
+
+@pytest.mark.parametrize(("raw", "shown"), [
+    ("Working directory does not exist: /Users/x/Documents/Vault/Japan Trip/Oni", "Working directory does not exist: <path>"),
+    ("ENOENT: no such file, open '/Users/x/Vault/Dr Chan biopsy results.md'", "ENOENT: no such file, open '<path>'"),
+    ("open '/Users/x/Vault/Priya's plan.md' failed", "open '<path>' failed"),
+    ("cannot read ~/Vault/Dr Chan.md\nexit code 1", "cannot read <path> exit code 1"),
+    ("bad link file:///Users/x/My Notes/a.md", "bad link <path>"),
+    ("529 from https://api.example.com/v1/messages: overloaded", "529 from https://api.example.com/v1/messages: overloaded"),
+])
+def test_a_path_with_spaces_is_removed_whole(raw, shown) -> None:
+    assert redact(raw) == shown
 
 
 # ---- what a failure means ---------------------------------------------------------------------------
@@ -348,6 +391,42 @@ async def test_an_error_after_which_the_turn_went_on_does_not_fail_it(rig: Rig) 
     engine, threads, _ = engine_rig(rig, recovered)
     events = await run(engine, threads)
     assert [e.type for e in events] == ["turn_started", "text", "result"] and events[-1].data["is_error"] is False
+
+
+async def test_a_subagents_error_does_not_fail_the_turn_or_pass_the_reply_off_as_an_error(rig: Rig) -> None:
+    async def script(options, client):
+        yield AssistantMessage(content=[TextBlock(text="The booking is made, ref 1234.")], model="m")
+        yield AssistantMessage(content=[TextBlock(text=LOGIN_TEXT)], model="m", error="authentication_failed", parent_tool_use_id="t1")
+        yield result(text="The booking is made, ref 1234.")
+
+    engine, threads, _ = engine_rig(rig, script)
+    events = await run(engine, threads)
+    assert [e.type for e in events] == ["turn_started", "text", "result"] and events[-1].data["is_error"] is False
+    assert rig.monitor.state() is None
+    assert [m.content for m in threads.messages(threads.list()[0].id)] == ["hi", "The booking is made, ref 1234."]
+
+
+async def test_a_subagents_message_does_not_hide_the_main_agents_error(rig: Rig) -> None:
+    async def script(options, client):
+        yield AssistantMessage(content=[TextBlock(text=LOGIN_TEXT)], model="m", error="authentication_failed")
+        yield AssistantMessage(content=[TextBlock(text="found it")], model="m", parent_tool_use_id="t1")
+        yield result(text="The booking is made, ref 1234.")
+
+    engine, threads, _ = engine_rig(rig, script)
+    events = await run(engine, threads)
+    [error] = [e for e in events if e.type == "error"]
+    assert error.data["message"] == LOGIN_TEXT and rig.monitor.state()["message"] == LOGIN_TEXT  # never Oni's own words
+
+
+async def test_a_usage_limit_shows_that_the_login_works(rig: Rig) -> None:
+    async def limited(options, client):
+        yield AssistantMessage(content=[TextBlock(text="You've hit your limit")], model="m", error="rate_limit")
+        yield result(text="You've hit your limit", is_error=True)
+
+    engine, threads, _ = engine_rig(rig, limited)
+    rig.monitor.failed("login", LOGIN_TEXT)
+    await run(engine, threads)
+    assert rig.monitor.state() is None
 
 
 async def test_a_turn_mohit_stopped_is_neither_a_failure_nor_a_success(rig: Rig) -> None:

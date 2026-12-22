@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import sqlite3
 import time
 from datetime import datetime
 
 import httpx
 import pytest
-from claude_agent_sdk import AssistantMessage, TextBlock
+from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock
 
 from oni.approvals import ApprovalBroker
 from oni.config import get_settings
@@ -17,7 +18,7 @@ from oni.engine.claude import ClaudeEngine
 from oni.events import Event
 from oni.scheduled_tasks import TaskStore
 from oni.scheduler import HKT
-from oni.server import create_app, own_data_dir
+from oni.server import create_app, main, own_data_dir
 from oni.spaces import SpaceRegistry
 from oni.stream import Outcome, SpaceStream
 from oni.threads import ThreadStore
@@ -115,7 +116,7 @@ async def test_followers_learn_how_their_own_message_ended() -> None:
     await stream.stop("none")
     outcomes = await asyncio.wait_for(asyncio.gather(*ended), 5)
     assert [o.status for o in outcomes] == ["stopped", "done", "failed", "cancelled"]
-    assert outcomes[2].reason == "boom" and outcomes[0].tools[0] == "mcp__oni__send_imessage"
+    assert outcomes[2].reason == "boom" and outcomes[0].acts.ran[0] == "mcp__oni__send_imessage"
 
 
 async def test_a_stop_that_interrupted_nothing_does_not_relabel_a_turn_that_succeeded() -> None:
@@ -219,6 +220,75 @@ async def test_scheduled_messages_are_not_reported_a_second_time() -> None:
     assert phone.sent == []
 
 
+async def test_the_restart_notice_survives_a_failed_send_and_another_restart() -> None:
+    await crash_with("hang")
+    stream, *_ = make(Phone(ok=False))
+    assert await stream.recover() == 1
+    await asyncio.sleep(0.05)
+    await stream.close()
+    phone = Phone()
+    stream, *_ = make(phone)
+    assert await stream.recover() == 0
+    await until(lambda: phone.sent)
+    await stream.deliver()
+    assert len(phone.sent) == 1 and "did not finish a message" in phone.sent[0]
+
+
+async def test_a_resumed_session_is_told_what_the_restart_cut_off() -> None:
+    prompts = []
+
+    async def script(options, client):
+        prompts.append((options.resume, client.prompt))
+        if "hang" in client.prompt and len(prompts) == 2:
+            yield AssistantMessage(content=[ToolUseBlock(id="1", name="mcp__oni__send_imessage", input={})], model="m")
+            await asyncio.sleep(60)
+        yield result(text="ok")
+
+    def start():
+        threads, usage = ThreadStore(), UsageTracker()
+        engine = ClaudeEngine(threads, ApprovalBroker(), usage, client_factory=factory(script))
+        return SpaceStream(threads, TurnManager(engine, TraceStore()), SpaceRegistry(get_settings().vault_dir), usage, get_settings(), notifier=Phone())
+
+    stream = start()
+    await stream.submit("hello")
+    await until(lambda: not stream.busy_spaces())
+    await stream.submit("hang: text Sam")
+    await until(lambda: len(prompts) == 2)
+    await asyncio.sleep(0.05)
+    await stream.close()
+    await stream.turns.shutdown()
+    stream = start()
+    await stream.recover()
+    for text in ("did that go through?", "thanks"):
+        await stream.submit(text)
+        await until(lambda: not stream.busy_spaces())
+    (resumed, told), (_, after) = prompts[2:]
+    assert resumed == "sess-1" and "hang: text Sam" in told and "restarted" in told and "send_imessage" in told
+    assert "restarted" not in after  # once is enough
+
+
+async def test_a_send_still_waiting_for_a_click_is_not_listed_as_done_before_the_restart() -> None:
+    stream, engine, threads = make()
+    ask = Event("approval_request", {"id": "a", "tool": "mcp__oni__send_imessage", "input": {}})
+    real = engine.run_turn
+
+    async def waits(request):
+        async for event in real(request):
+            yield event
+            if event.type == "tool_use" and event.data["id"] == "1":
+                yield ask
+
+    engine.run_turn = waits
+    mid = (await stream.submit("hang"))["message_id"]
+    await until(lambda: engine.release)
+    await stream.close()
+    await stream.turns.shutdown()
+    stream, _, threads = make()
+    await stream.recover()
+    reply = threads.reply_of(mid).content
+    assert "search_vault" in reply and "send_imessage" not in reply
+
+
 async def test_shutdown_does_not_resolve_a_follower() -> None:
     stream, engine, _ = make()
     finished: asyncio.Future[Outcome] = asyncio.get_running_loop().create_future()
@@ -250,6 +320,17 @@ def test_an_older_threads_database_migrates_and_keeps_its_rows(tmp_path) -> None
     [row] = second.stream()
     assert row["content"] == "hello" and row["state"] is None and first.unfinished() == []
     assert first.messages("t1")[0].content == "hello"
+
+
+def test_stores_ignore_columns_a_newer_version_added(tmp_path) -> None:
+    """So that the next migration does not break an older process that still has the file open."""
+    threads, tasks = ThreadStore(), TaskStore()
+    t = threads.session_for("none")
+    threads.append(t.id, "user", "hello")
+    for db, table in ((threads._conn, "threads"), (threads._conn, "messages"), (tasks._db, "scheduled_tasks")):
+        db.execute(f"ALTER TABLE {table} ADD COLUMN from_the_future TEXT")
+    assert threads.get(t.id) and threads.list() and threads.sessions() and threads.open_session("none")
+    assert threads.messages(t.id)[0].content == "hello" and tasks.pending() == []
 
 
 def test_two_processes_migrating_at_once_do_not_break_each_other(tmp_path) -> None:
@@ -332,6 +413,22 @@ async def test_shutdown_and_restart_of_the_app_reports_messages_and_tasks_once_e
     assert sum("water the plants" in t for t in second.sent) == 1 and sum("did not finish a message" in t for t in second.sent) == 1
 
 
+async def test_a_task_whose_reply_was_stored_just_before_the_crash_is_done_after_the_restart() -> None:
+    """The app has to sort out the messages before the tasks, which look at how their messages ended."""
+    [mid] = await crash_with("hang", channel="scheduled")
+    threads, store, now = ThreadStore(), TaskStore(), time.time()
+    task = store.add("water the plants", datetime.fromtimestamp(now + 60, HKT), now=now)
+    assert store.claim(task.id)
+    store.submitted(task.id, mid)
+    threads.append(threads.message(mid).thread_id, "assistant", "watered", reply_to=mid)
+    phone = Phone()
+    app = app_with(login_failure, phone, schedule_jobs=False)
+    async with app.router.lifespan_context(app):
+        assert store.get(task.id).status == "done"
+        await app.state.task_runner.run_due()
+    assert phone.sent == []
+
+
 async def test_a_second_server_on_the_same_data_leaves_the_first_ones_work_alone() -> None:
     lock = own_data_dir(get_settings())
     assert lock and own_data_dir(get_settings()) is None
@@ -339,14 +436,52 @@ async def test_a_second_server_on_the_same_data_leaves_the_first_ones_work_alone
     mid = (await stream.submit("hang"))["message_id"]
     await until(lambda: engine.release)
     app = app_with(login_failure, Phone(), schedule_jobs=True)
-    async with app.router.lifespan_context(app):
+    async with app.router.lifespan_context(app), client(app) as c:
         assert raw(mid)["state"] == "running"
+        for path, body in (("/stream", {"text": "order lunch"}), ("/phone/turn", {"message": "hi"}), ("/brief/run-now", {})):
+            r = await c.post(path, json=body)  # taken here, the owner's next start would run it a second time
+            assert r.status_code == 503 and "another Oni server" in r.text
+        assert (await c.get("/health")).status_code == 200
     lock.close()
     app = app_with(login_failure, Phone(), schedule_jobs=False)
-    async with app.router.lifespan_context(app):
+    async with app.router.lifespan_context(app), client(app) as c:
         assert raw(mid)["state"] == "interrupted"
+        assert (await c.post("/stream", json={"text": "order lunch"})).status_code == 202
     await stream.close()
     await stream.turns.shutdown()
+
+
+def test_a_server_whose_port_is_taken_leaves_the_data_alone(monkeypatch) -> None:
+    """The other server may be an older version, which holds no lock and cannot read a migrated database."""
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        monkeypatch.setenv("ONI_SERVER_PORT", str(other.getsockname()[1]))
+        monkeypatch.setattr("oni.server.uvicorn.run", lambda *a, **kw: None)
+        with pytest.raises(SystemExit):
+            main()
+    assert not get_settings().data_dir.exists()
+
+
+async def test_no_path_reaches_health_or_a_message(monkeypatch) -> None:
+    async def broken(options, client):
+        raise RuntimeError("Not logged in; working directory does not exist: /Users/x/Vault/Japan Trip/Oni")
+        yield
+
+    phone = Phone()
+    app = app_with(broken, phone, schedule_jobs=False)
+    now = time.time()
+    async with app.router.lifespan_context(app), client(app) as c:
+        store = TaskStore()
+        task = store.add("water the plants", datetime.fromtimestamp(now + 60, HKT), now=now)
+        await app.state.task_runner.run_due(datetime.fromtimestamp(now + 61, HKT))
+        await until(lambda: store.get(task.id).status == "failed")
+        a = app.state.automations.create("Ping", "x")
+        await app.state.automation_runner.run(a, force=True)
+        await app.state.outage.tick()
+        await until(lambda: phone.sent)
+        seen = (await c.get("/health")).text + " ".join(phone.sent)
+        assert "<path>" in seen and "Japan" not in seen and "Trip" not in seen and "/Users" not in seen
 
 
 @pytest.mark.parametrize("path", ["/stream", "/threads/{tid}/messages"])

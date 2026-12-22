@@ -13,7 +13,8 @@ it skips a conversation altogether once untrusted content reached it (a tainted 
 ``search_vault`` and ``vault_writeback``.
 
 A conversation whose pass keeps failing is tried less and less often, so one that can never succeed does not start a new
-Haiku turn every minute. While Claude is down (:mod:`oni.outage`) nothing is tried at all, and that does not count.
+Haiku turn every minute. While Claude is down (:mod:`oni.outage`) nothing is tried at all, and that does not count. Nor
+does an expired login; an engine failure does, because the conversation itself may be what breaks the engine.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from dataclasses import dataclass
 from oni.config import get_settings
 from oni.db import connect
 from oni.jobs import run_job
+from oni.outage import ENGINE
 from oni.threads import Message, ThreadStore
 from oni.trace_store import TraceStore
 from oni.turns import TurnManager
@@ -133,6 +135,9 @@ class WritebackSweep:
         result = await run_job(self.threads, self.turns, self.usage, kind="sweep", title="Memory pass",
                                prompt=PROMPT.format(excerpt=text, nothing=NOTHING), allowlist=SWEEP_TOOLS, force=force)
         if result.deferred:
+            down = self.usage.outage.state() if self.usage.outage else None
+            if result.thread_id and down and down["kind"] == ENGINE:  # it ran, and its failure completed an outage
+                self._back_off(thread_id)
             report.deferred = True
             return report
         if result.status == "done":

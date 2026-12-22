@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -144,3 +145,19 @@ async def test_with_no_space_yet_a_message_still_goes_through(tmp_path: Path) ->
 
     router = SpaceRouter(SpaceRegistry(tmp_path / "empty"), ThreadStore(tmp_path / "t.sqlite"), tmp_path / "r.sqlite", embedder=Real())
     assert (await router.route("water the fern", None)).space == NO_SPACE
+
+
+async def test_a_model_that_does_not_answer_cannot_hold_a_message_back(setup, monkeypatch) -> None:
+    router, _, asked, _, _ = setup
+    router.learn("budget plan alpha", "Oni", "pinned")
+    router.learn("budget plan beta", "Japan Trip", "pinned")
+
+    async def hangs(system, prompt):
+        asked.append(prompt)
+        await asyncio.sleep(60)
+
+    router._ask = hangs
+    monkeypatch.setattr("oni.router.ASK_TIMEOUT_S", 0.05)
+    assert (await asyncio.wait_for(router.route("budget plan", None), 2)).space == NO_SPACE and len(asked) == 1
+    router.model_down = lambda: True  # Claude is known to be down: do not even ask
+    assert (await router.route("budget plan", None)).space == NO_SPACE and len(asked) == 1

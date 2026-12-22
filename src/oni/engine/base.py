@@ -44,11 +44,11 @@ def record_user(threads, thread_id: str, request: TurnRequest) -> None:
 
 
 def take_carryover(threads, thread) -> str:
-    """Exchanges re-filed into this session since its last turn, as a context block (consumed)."""
+    """Exchanges this session has not seen (re-filed into it, or cut off by a restart), as a context block (consumed)."""
     if not getattr(thread, "carryover", None):
         return ""
     threads.set_carryover(thread.id, None)
-    return ("Moved into this Space from elsewhere in the Stream, for context:\n\n" + thread.carryover + "\n\n---\n")
+    return ("Also part of this conversation (moved here, or cut off by a restart), for context:\n\n" + thread.carryover + "\n\n---\n")
 
 
 @runtime_checkable

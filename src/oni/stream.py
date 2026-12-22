@@ -32,11 +32,10 @@ from typing import Any
 from oni import policy, working_log
 from oni.config import Settings
 from oni.engine.base import TurnRequest
-from oni.events import Event
-from oni.notify import Notifier, tell
-from oni.policy import ONI_PREFIX
+from oni.events import Acts, Event, tool_names
+from oni.notify import Notifier
 from oni.spaces import NO_SPACE, Space, SpaceRegistry
-from oni.threads import Thread, ThreadStore
+from oni.threads import Message, Thread, ThreadStore
 from oni.trace_store import TraceStore
 from oni.turns import Busy, TurnManager, TurnRun
 from oni.usage import UsageTracker
@@ -48,7 +47,6 @@ ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (f
 PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
 REQUEUE_SECONDS = 1800  # a restart puts a queued message back only while it is this fresh
-RETRY_SECONDS = 60.0
 CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
@@ -68,12 +66,13 @@ Router = Callable[[str, str | None], Awaitable[Route]]
 
 @dataclass
 class Outcome:
-    """How a message ended: ``done``, ``failed``, ``stopped`` (Mohit stopped its turn) or ``cancelled`` (taken out of the
-    queue before it began)."""
+    """How a message ended: ``done`` (its turn succeeded), ``failed``, ``stopped`` (Mohit stopped its turn), ``cancelled``
+    (taken out of the queue before it began) or ``interrupted`` (cut off by a restart). ``acts`` says what the turn did: a
+    turn can succeed without doing the job, when nobody approved the send."""
 
     status: str
     reason: str = ""
-    tools: list[str] = field(default_factory=list)  # tools its turn called, so a failure can say what may have happened
+    acts: Acts = field(default_factory=Acts)
 
 
 @dataclass
@@ -156,38 +155,57 @@ class SpaceStream:
         now = time.time() if now is None else now
         again: list[Item] = []
         interrupted, unreported = 0, 0
-        for left in self.threads.unfinished():
-            msg = left.message
-            if self.is_queued(msg.id):  # ours: the running message also stays in its queue until it is over
-                continue
-            if msg.state == "running" and self.threads.reply_of(msg.id):
-                self.threads.finish_message(msg.id, "done")  # it had finished; only the bookkeeping was lost
-            elif msg.state == "queued" and msg.channel == "dashboard" and now - msg.created_at < REQUEUE_SECONDS:
-                again.append(Item(msg.id, msg.content, msg.channel, left.space, left.prompt, left.model))
-            else:
-                self.threads.interrupt_message(msg, cut_off_reply(msg.state == "running", self._tools_called(msg.turn_id)))
-                interrupted += 1
-                unreported += msg.channel != "scheduled"  # the task runner reports those
+        with self.threads.transaction():  # with the notice: a crash in here must not leave Mohit untold
+            for left in self.threads.unfinished():
+                msg = left.message
+                if self.is_queued(msg.id):  # ours: the running message also stays in its queue until it is over
+                    continue
+                if msg.state == "running" and self.threads.reply_of(msg.id):
+                    self.threads.finish_message(msg.id, "done")  # it had finished; only the bookkeeping was lost
+                elif msg.state == "queued" and msg.channel == "dashboard" and now - msg.created_at < REQUEUE_SECONDS:
+                    again.append(Item(msg.id, msg.content, msg.channel, left.space, left.prompt, left.model))
+                else:
+                    self._interrupt(msg)
+                    interrupted += 1
+                    unreported += msg.channel != "scheduled"  # the task runner reports those
+            if unreported:
+                what = "a message" if unreported == 1 else f"{unreported} messages"
+                self.threads.outbox.add(f"Oni restarted and did not finish {what}. Nothing was run again. The Stream says what "
+                                        "each one had done.")
         for item in again:
             self._enqueue(item)
         if again or interrupted:
             log.warning("restart recovery: %d messages back in the queue, %d interrupted", len(again), interrupted)
-        if unreported and self.notifier:
-            what = "a message" if unreported == 1 else f"{unreported} messages"
-            self._spawn(self._tell(f"Oni restarted and did not finish {what}. Nothing was run again. The Stream says what each one had done."))
+        self._spawn(self.deliver())  # off the startup path: a send can take 30 s
         return interrupted
 
-    def _tools_called(self, turn_id: str | None) -> list[str]:
-        trace = self.turns.trace
-        return trace.tools_called(turn_id) if trace and turn_id else []
+    def _interrupt(self, msg: Message) -> None:
+        reply = cut_off_reply(msg.state == "running", self._acts(msg.turn_id).ran)
+        self.threads.interrupt_message(msg, reply)
+        session = self.threads.get(msg.thread_id)
+        if session and session.session_id:  # the engine resumes its own memory of the session, which has none of this
+            self.threads.add_carryover(session.id, f"Mohit: {msg.content}\n\nOni: {reply}")
 
-    async def _tell(self, text: str) -> None:
-        """Send one message, trying a few times: right after a reboot Messages may not be up yet."""
-        for attempt in range(5):
-            if attempt:
-                await asyncio.sleep(RETRY_SECONDS)
-            if await tell(self.notifier, text) is not False:
-                return
+    def _acts(self, turn_id: str | None) -> Acts:
+        trace = self.turns.trace
+        return trace.acts(turn_id) if trace and turn_id else Acts()
+
+    async def deliver(self) -> None:
+        """Ticker: send the restart notice, for as long as it takes (after a reboot Messages may not be up yet)."""
+        if self.notifier:
+            await self.threads.outbox.deliver(self.notifier)
+
+    def outcome_of(self, message_id: int) -> Outcome | None:
+        """How a message ended according to the disk, for one that a previous run of the server took. Call after
+        :meth:`recover`. None if it is not known to have ended."""
+        msg = self.threads.message(message_id)
+        if msg is None or msg.state not in ("done", "failed", "stopped", "interrupted"):
+            return None
+        if msg.state == "stopped" and msg.turn_id is None:
+            return Outcome("cancelled")
+        trace = self.turns.trace
+        reason = trace.error_of(msg.turn_id) if trace and msg.turn_id and msg.state == "failed" else ""
+        return Outcome(msg.state, reason or "the reason was lost in a restart", self._acts(msg.turn_id))
 
     async def _relay_turn_events(self) -> None:
         q = self.turns.watch()
@@ -324,9 +342,10 @@ class SpaceStream:
 
     def correct(self, message_id: int, space: str) -> dict[str, Any]:
         """The chip was changed: queued moves, running refuses, finished re-files. Teaches the router."""
-        if space != NO_SPACE and self.spaces.get(space) is None:
-            raise KeyError(space)
-        space = self.spaces.get(space).id if space != NO_SPACE else NO_SPACE
+        if space != NO_SPACE:
+            if (found := self.spaces.get(space)) is None:
+                raise KeyError(space)
+            space = found.id
         msg = self.threads.message(message_id)
         if msg is None or msg.role != "user":
             raise KeyError(message_id)
@@ -412,7 +431,7 @@ class SpaceStream:
     async def stop(self, space: str) -> bool:
         """Stop the Space's running turn (queued messages stay queued)."""
         session = self.threads.open_session(space)
-        return bool(session) and await self.turns.stop(session.id)
+        return session is not None and await self.turns.stop(session.id)
 
     # ---- running ------------------------------------------------------------------------------
 
@@ -488,12 +507,13 @@ class SpaceStream:
         policy.OUTPUT_DIRS[:] = output_dirs(self.spaces)  # every Space's Oni/ folder counts like scratch
         found, cwd = self._context(item.space)
         fresh = session.session_id is None
+        turn_id = TraceStore.new_turn_id()
         request = TurnRequest(
             session.id, item.prompt, model=item.model, space=found.id if found else None, cwd=cwd,
             preamble=self.preamble(item.space, session, exclude=item.message_id) if fresh else None,
-            channel=item.channel, user_recorded=True, user_message_id=item.message_id, turn_id=TraceStore.new_turn_id(),
+            channel=item.channel, user_recorded=True, user_message_id=item.message_id, turn_id=turn_id,
         )
-        self.threads.start_message(item.message_id, request.turn_id)  # before the turn, so a crash can never repeat it
+        self.threads.start_message(item.message_id, turn_id)  # before the turn, so a crash can never repeat it
         while True:
             try:
                 run = self.turns.start(request)
@@ -516,7 +536,7 @@ class SpaceStream:
             self._maybe_rollover(item.space, session.id)
         except Exception:  # housekeeping: it cannot turn a finished message into a failed one
             log.exception("rollover of %s failed", item.space)
-        return Outcome(status, reason, run.tools())
+        return Outcome(status, reason, run.acts())
 
     def _maybe_rollover(self, space: str, session_id: str) -> None:
         session = self.threads.get(session_id)
@@ -568,12 +588,6 @@ class SpaceStream:
             found = self.spaces.get(space)
             if found:
                 await self._write_log(found, session)
-
-
-def tool_names(names: list[str]) -> str:
-    """``search_vault, send_imessage (2 times)``: each tool once, in first-use order."""
-    short = [n.removeprefix(ONI_PREFIX) for n in names]
-    return ", ".join(n if (c := short.count(n)) == 1 else f"{n} ({c} times)" for n in dict.fromkeys(short))
 
 
 def cut_off_reply(began: bool, tools: list[str]) -> str:

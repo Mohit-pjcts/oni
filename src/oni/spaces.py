@@ -19,6 +19,7 @@ rest of ``space_files`` is Mohit's material, which Oni reads but does not reorga
 
 from __future__ import annotations
 
+import builtins  # inside a class with a list() method, a bare `list[...]` means that method
 import fnmatch
 import json
 import logging
@@ -193,7 +194,7 @@ class SpaceRegistry:
         path.write_text(text, encoding="utf-8")
         return self.get(space_id)  # type: ignore[return-value]
 
-    def create(self, name: str, description: str, aliases: list[str] | None = None,
+    def create(self, name: str, description: str, aliases: builtins.list[str] | None = None,
                files: str | None = None, folder: str = "Spaces") -> Space:
         """Create a new Space's home note (only after Mohit said yes to "make a space?")."""
         name = re.sub(r"[\\/:*?\"<>|#^\[\]]", "", name).strip()

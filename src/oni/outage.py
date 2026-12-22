@@ -39,7 +39,11 @@ MAX_MESSAGE = 200
 _LOGIN_WORDS = re.compile(
     r"failed to authenticate|not logged in|run /login|invalid api key|authentication_error"
     r"|oauth (?:session|token|account)\b.*\b(?:expired|revoked|invalid)|(?:expired|revoked) oauth", re.IGNORECASE)
-_PATH = re.compile(r"(?:~|/[\w.@-]+)(?:/[^\s'\":]+)+")
+# A path can hold spaces (a Space's folder, a note's name), so nothing in the text says where it ends: cut to the closing
+# quote if it is quoted, else to the end of the line. The lookbehind leaves URLs alone.
+_START = r"(?:file://)?(?:~|/[^\s/'\"`]+)/"
+_QUOTED_PATH = re.compile(rf"(['\"`]){_START}.*\1")
+_BARE_PATH = re.compile(rf"(?<![\w/]){_START}.*")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS outages (
@@ -85,8 +89,9 @@ def failure_kind(error: str | None, status: int | None, text: str, subtype: str 
 
 
 def redact(message: str) -> str:
-    """An engine error fit for ``/health``: one short line, no local paths."""
-    line = _PATH.sub("<path>", " ".join(message.split()))
+    """An engine error fit for ``/health`` and an iMessage: one short line, no local paths (they hold note names)."""
+    lines = (_BARE_PATH.sub("<path>", _QUOTED_PATH.sub(r"\1<path>\1", line)) for line in message.splitlines())
+    line = " ".join(" ".join(lines).split())
     return line if len(line) <= MAX_MESSAGE else line[: MAX_MESSAGE - 1] + "…"
 
 
@@ -105,7 +110,8 @@ class OutageMonitor:
     # ---- what the Claude engine reports ----------------------------------------------------------
 
     def failed(self, kind: str, message: str) -> None:
-        """Claude could not run. A login failure is an outage at once; an engine failure only after several in a row."""
+        """Claude could not run. A login failure is an outage at once; an engine failure only after several in a row, and
+        Mohit hears of that one only once a probe has confirmed it (:meth:`tick`)."""
         now, message = self.clock(), redact(message)
         self._db.execute("UPDATE outage_failures SET count=count+1")
         if self._open() is not None:
@@ -117,7 +123,7 @@ class OutageMonitor:
         self._db.execute(
             "INSERT INTO outages(kind, message, since, next_probe_at) SELECT ?,?,?,?"
             " WHERE NOT EXISTS (SELECT 1 FROM outages WHERE cleared_at IS NULL)",
-            (kind, message, now, now + PROBE_MINUTES[0] * 60))
+            (kind, message, now, now + (PROBE_MINUTES[0] * 60 if kind == LOGIN else 0)))
         log.warning("outage started (%s): %s", kind, message)
 
     def succeeded(self) -> None:
@@ -125,6 +131,11 @@ class OutageMonitor:
         self._db.execute("UPDATE outage_failures SET count=0 WHERE count!=0")
         if self._db.execute("UPDATE outages SET cleared_at=? WHERE cleared_at IS NULL", (self.clock(),)).rowcount:
             log.warning("outage cleared")
+
+    def probe_within(self, seconds: float) -> None:
+        """Something is waiting for Claude: check for recovery no later than this from now."""
+        at = self.clock() + seconds
+        self._db.execute("UPDATE outages SET next_probe_at=? WHERE cleared_at IS NULL AND next_probe_at>?", (at, at))
 
     # ---- reading ---------------------------------------------------------------------------------
 
@@ -140,11 +151,18 @@ class OutageMonitor:
     async def tick(self) -> None:
         """Deliver what Mohit has not been told yet, and check for recovery when that is due."""
         async with self._ticking:
-            await self._deliver()
             row = self._open()
+            if row is None or not self._unconfirmed(row):
+                await self._deliver()
+                row = self._open()
             if row is not None and self.clock() >= row["next_probe_at"]:
                 await self._check_recovery(row["id"])
                 await self._deliver()
+
+    @staticmethod
+    def _unconfirmed(row: Any) -> bool:
+        """An engine outage no probe has looked at yet. One conversation that always breaks can cause it by itself."""
+        return row["kind"] == ENGINE and row["next_probe_at"] <= row["since"]
 
     async def _check_recovery(self, outage_id: int) -> None:
         try:
@@ -154,9 +172,11 @@ class OutageMonitor:
         if failure is None or failure[0] not in OUTAGE_KINDS:  # e.g. a usage limit: the login and the engine both work
             self.succeeded()
             return
+        row = self._db.execute("SELECT * FROM outages WHERE id=?", (outage_id,)).fetchone()
+        if row["cleared_at"] is not None:
+            return  # a real turn worked while the probe was on its way, so its answer is out of date
+        tried = row["probes"] + (0 if self._unconfirmed(row) else 1)
         self.failed(*failure)
-        row = self._db.execute("SELECT probes FROM outages WHERE id=?", (outage_id,)).fetchone()
-        tried = row["probes"] + 1
         wait = PROBE_MINUTES[min(tried, len(PROBE_MINUTES) - 1)] * 60
         self._db.execute("UPDATE outages SET probes=?, next_probe_at=? WHERE id=?", (tried, self.clock() + wait, outage_id))
 

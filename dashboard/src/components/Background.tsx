@@ -58,7 +58,7 @@ export function Background({ api }: { api: OniApi }) {
           {brief?.history.map((h) => (
             <li key={h.id} className="card">
               <small>{new Date(h.created_at * 1000).toLocaleString()} · {h.delivered ? "sent" : "not sent"}{h.note ? ` (${h.note})` : ""}</small>
-              <p style={{ whiteSpace: "pre-wrap" }}>{h.text || "(nothing to report)"}</p>
+              <p style={{ whiteSpace: "pre-wrap" }}>{h.text || (h.note.startsWith("failed") ? "(the brief failed)" : "(nothing to report)")}</p>
               <div className="card-actions"><button onClick={() => void act("del", () => api.deleteBriefEntry(h.id))}>Delete</button></div>
             </li>
           ))}

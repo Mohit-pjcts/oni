@@ -40,7 +40,8 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     def list_scheduled_tasks() -> str:
         """List Oni's scheduled tasks: pending (soonest first, a repeating one with how its last run ended), running now
         (started, not finished: it may be waiting for his click), and the last few that are over. `done` means the run
-        succeeded; `failed`, `missed` and `cancelled` did not do the job, and the reason is in brackets."""
+        succeeded. `missed` never started. `failed` and `cancelled` did not finish the job but may have done part of it: the
+        brackets give the reason and any tools it had already called, so never say nothing happened if some are listed."""
         s = store()
         pend, running, recent = s.pending(), s.running(), s.recent(5)
 
@@ -72,4 +73,4 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         return f"Error: no pending task {task_id!r}."
 
 
-__all__ = ["register", "REPEATS"]
+__all__ = ["REPEATS", "register"]

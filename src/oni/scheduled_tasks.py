@@ -9,13 +9,13 @@ A due task is submitted to the Stream like a message from Mohit, pinned to the S
 runs the real agent with the real tools and the real approval gates: a scheduled send still waits for a click.
 
 Lifecycle: pending -> running -> done | failed | missed | cancelled. A task is ``running`` until its own turn ends (also
-while it waits for an approval) and ``done`` only if that turn succeeded. A repeating task goes back to ``pending`` for
-its next time and keeps the outcome in ``last_status``. Mohit is told about every failure and miss; the message is saved
-with the row, so a crash or a failed send only delays it.
+while it waits for an approval) and ``done`` only if that turn succeeded and nothing it asked approval for was refused. A
+repeating task goes back to ``pending`` for its next time and keeps the outcome in ``last_status``. Mohit is told about every
+failure and miss; the message is saved with the row (:class:`~oni.notify.Outbox`), so a crash or a failed send only delays it.
 
 A task more than :data:`GRACE_SECONDS` late (the Mac was asleep, the server down, or Claude unavailable) is ``missed``
-rather than firing a stale action at a surprising moment. One that was ``running`` when the server went away is
-``failed`` and never re-run: it may already have acted.
+rather than firing a stale action at a surprising moment. One that was ``running`` when the server went away is settled
+from its message in the Stream: if that had not finished it is ``failed`` and never re-run, as it may already have acted.
 """
 
 from __future__ import annotations
@@ -25,20 +25,22 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from oni.config import get_settings
-from oni.db import connect
-from oni.notify import Notifier, tell
-from oni.outage import WHAT, OutageMonitor
+from oni.db import connect, load
+from oni.events import already_called, not_approved, tool_names
+from oni.notify import Notifier, Outbox
+from oni.outage import WHAT, OutageMonitor, redact
 from oni.scheduler import HKT
-from oni.stream import Outcome, tool_names
+from oni.stream import Outcome
 
 log = logging.getLogger(__name__)
 
 GRACE_SECONDS = 600
+HELD_PROBE_SECONDS = 180  # while a task is held, check this often whether Claude is back: its grace period is short
 REPEATS = ("", "daily", "weekdays", "weekly")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scheduled_tasks (
@@ -57,7 +59,7 @@ CREATE TABLE IF NOT EXISTS scheduled_tasks (
 COLUMNS = {
     "last_status": "TEXT",  # how the latest run ended; a repeating task's own status is already pending again
     "held": "TEXT",  # why a due task has not been started yet (Claude is down)
-    "tell": "TEXT",  # an iMessage about this task that Mohit has not received yet
+    "message_id": "INTEGER",  # the Stream message of the latest run, to see after a restart how it ended
 }
 CUT_OFF = "Oni restarted before it finished; it was not run again because it may already have acted"
 
@@ -79,7 +81,7 @@ class ScheduledTask:
     note: str  # why the latest run ended as it did
     last_status: str | None = None
     held: str | None = None
-    tell: str | None = None
+    message_id: int | None = None
 
     def when(self) -> str:
         return datetime.fromtimestamp(self.run_at, HKT).strftime("%a %d %b %H:%M")
@@ -119,18 +121,12 @@ def next_after(run_at: float, repeat: str, now: float) -> float | None:
     return nxt.timestamp()
 
 
-_FIELDS = {f.name for f in fields(ScheduledTask)}
-
-
-def _task(row: Any) -> ScheduledTask:
-    return ScheduledTask(**{k: v for k, v in dict(row).items() if k in _FIELDS})  # a newer process may have added columns
-
-
 class TaskStore:
     def __init__(self, path=None) -> None:
         self._db = connect(path or get_settings().db_path("scheduled_tasks.sqlite"))
         self._db.executescript(SCHEMA)
         self._db.add_columns("scheduled_tasks", COLUMNS)
+        self.outbox = Outbox(self._db)
 
     def add(self, prompt: str, when: datetime, repeat: str = "", space: str | None = None, now: float | None = None) -> ScheduledTask:
         now = time.time() if now is None else now
@@ -147,10 +143,10 @@ class TaskStore:
 
     def get(self, tid: str) -> ScheduledTask | None:
         r = self._db.execute("SELECT * FROM scheduled_tasks WHERE id=?", (tid,)).fetchone()
-        return _task(r) if r else None
+        return load(ScheduledTask, r) if r else None
 
     def _with_status(self, status: str) -> list[ScheduledTask]:
-        return [_task(r) for r in self._db.execute("SELECT * FROM scheduled_tasks WHERE status=? ORDER BY run_at", (status,)).fetchall()]
+        return [load(ScheduledTask, r) for r in self._db.execute("SELECT * FROM scheduled_tasks WHERE status=? ORDER BY run_at", (status,)).fetchall()]
 
     def pending(self) -> list[ScheduledTask]:
         return self._with_status("pending")
@@ -162,7 +158,7 @@ class TaskStore:
         """The latest tasks that are over for good."""
         rows = self._db.execute("SELECT * FROM scheduled_tasks WHERE status NOT IN ('pending', 'running')"
                                 " ORDER BY COALESCE(last_run, created_at) DESC LIMIT ?", (limit,)).fetchall()
-        return [_task(r) for r in rows]
+        return [load(ScheduledTask, r) for r in rows]
 
     def cancel(self, tid: str) -> ScheduledTask | None:
         """Cancel a pending task. A repeating task that is running right now finishes this run and does not come back
@@ -176,33 +172,36 @@ class TaskStore:
     def claim(self, tid: str, now: float | None = None) -> bool:
         """Move a pending task to ``running``. True for exactly one caller, whatever else has the file open."""
         return self._db.execute(
-            "UPDATE scheduled_tasks SET status='running', last_run=?, note='', held=NULL WHERE id=? AND status='pending'",
+            "UPDATE scheduled_tasks SET status='running', last_run=?, note='', held=NULL, message_id=NULL"
+            " WHERE id=? AND status='pending'",
             (time.time() if now is None else now, tid)).rowcount == 1
 
-    def hold(self, tid: str, why: str) -> None:
-        self._db.execute("UPDATE scheduled_tasks SET held=? WHERE id=? AND status='pending' AND held IS NOT ?", (why, tid, why))
+    def submitted(self, tid: str, message_id: int) -> None:
+        self._db.execute("UPDATE scheduled_tasks SET message_id=? WHERE id=? AND status='running'", (message_id, tid))
+
+    def hold(self, tid: str, why: str) -> bool:
+        """Note why a due task waits. True if that is news."""
+        return self._db.execute("UPDATE scheduled_tasks SET held=? WHERE id=? AND status='pending' AND held IS NOT ?",
+                                (why, tid, why)).rowcount == 1
 
     def settle(self, task: ScheduledTask, status: str, note: str = "", now: float | None = None, tell: str | None = None) -> bool:
-        """Record how a run ended and arm a repeating task's next one, in one step so a crash cannot separate them.
+        """Record how a run ended, arm a repeating task's next one and queue ``tell`` for Mohit, in one step so a crash
+        cannot separate them.
         ``task.status`` is the state being left. False if the row has moved on since."""
         now = time.time() if now is None else now
         while (cur := self.get(task.id)) is not None and cur.status == task.status:
             nxt = next_after(cur.run_at, cur.repeat, now)
-            if self._db.execute(  # the repeat check: oni-tools may cancel the repetition between the read and the write
-                "UPDATE scheduled_tasks SET status=?, last_status=?, note=?, run_at=?, last_run=?, held=NULL,"
-                " tell=COALESCE(?, tell) WHERE id=? AND status=? AND repeat=?",
-                ("pending" if nxt else status, status, note, nxt or cur.run_at,
-                 cur.last_run if cur.status == "running" else now, tell, task.id, task.status, cur.repeat),
-            ).rowcount:
-                return True
+            with self._db.transaction():
+                if self._db.execute(  # the repeat check: oni-tools may cancel the repetition between the read and the write
+                    "UPDATE scheduled_tasks SET status=?, last_status=?, note=?, run_at=?, last_run=?, held=NULL"
+                    " WHERE id=? AND status=? AND repeat=?",
+                    ("pending" if nxt else status, status, note, nxt or cur.run_at,
+                     cur.last_run if cur.status == "running" else now, task.id, task.status, cur.repeat),
+                ).rowcount:
+                    if tell:
+                        self.outbox.add(tell)
+                    return True
         return False
-
-    def to_tell(self) -> list[tuple[str, str]]:
-        rows = self._db.execute("SELECT id, tell FROM scheduled_tasks WHERE tell IS NOT NULL ORDER BY last_run").fetchall()
-        return [(r["id"], r["tell"]) for r in rows]
-
-    def told(self, tid: str, text: str) -> None:
-        self._db.execute("UPDATE scheduled_tasks SET tell=NULL WHERE id=? AND tell=?", (tid, text))
 
 
 def framed(task: ScheduledTask) -> str:
@@ -217,13 +216,14 @@ class TaskRunner:
         self.store, self.stream, self.outage, self.clock = store, stream, outage, clock
         self.notifier = notifier or Notifier()
         self._following: set[asyncio.Task] = set()
-        self._telling = asyncio.Lock()
 
     def recover(self, now: datetime | None = None) -> list[str]:
-        """At startup, before the ticker: a task still ``running`` was cut off when the server went away. The first tick
-        tells Mohit (a send can take 30 s, and startup should not wait for it)."""
+        """At startup, after the Stream's own recovery and before the ticker: settle the tasks that were ``running`` when the
+        server went away. Its message says how each one ended; most were cut off, but one may have finished just before.
+        The first tick tells Mohit (a send can take 30 s, and startup should not wait for it)."""
         t = now.timestamp() if now else self.clock()
-        return [task.id for task in self.store.running() if self._settle(task, "failed", CUT_OFF, t)]
+        return [task.id for task in self.store.running()
+                if self._record(task, (task.message_id and self.stream.outcome_of(task.message_id)) or Outcome("interrupted"), t)]
 
     async def close(self) -> None:
         """Stop following. Rows stay ``running``, like after a crash, and :meth:`recover` reports them."""
@@ -246,20 +246,24 @@ class TaskRunner:
                 if down and down["since"] <= task.run_at + GRACE_SECONDS:
                     why = WHAT[down["kind"]]
                 self._settle(task, "missed", f"{int(late // 60)} min late: {why}", t)
-            elif down:
-                self.store.hold(task.id, WHAT[down["kind"]])
+            elif down and self.outage:
+                news = self.store.hold(task.id, WHAT[down["kind"]])
+                self.outage.probe_within(0 if news else HELD_PROBE_SECONDS)  # he may have fixed the login long ago
             elif self.store.claim(task.id, t):
                 task.status = "running"
                 if await self._start(task, t):
                     fired.append(task.id)
-        await self._deliver()
+        await self.store.outbox.deliver(self.notifier)
         return fired
 
     async def _start(self, task: ScheduledTask, t: float) -> bool:
         finished: asyncio.Future[Outcome] = asyncio.get_running_loop().create_future()
         began = self.clock()
         try:
-            await self.stream.submit(f"⏰ {task.prompt}", channel="scheduled", pinned=task.space, prompt=framed(task), finished=finished)
+            receipt = await self.stream.submit(f"⏰ {task.prompt}", channel="scheduled", pinned=task.space, prompt=framed(task),
+                                               finished=finished)
+            if message_id := receipt.get("message_id"):
+                self.store.submitted(task.id, message_id)
         except Exception as e:  # a vanished Space, an empty prompt: record it, never crash the ticker
             log.exception("scheduled task %s failed to start", task.id)
             self._settle(task, "failed", f"could not start: {e}", t)
@@ -274,27 +278,26 @@ class TaskRunner:
         outcome = await finished
         now = t + self.clock() - began
         try:
-            if outcome.status == "done":
-                self._settle(task, "done", "", now)
-            elif outcome.status == "failed":
-                did = f" (it had already called: {tool_names(outcome.tools)})" if outcome.tools else ""
-                self._settle(task, "failed", outcome.reason + did, now)
-            else:
-                self._settle(task, "cancelled", "Mohit stopped it" if outcome.status == "stopped" else "Mohit took it out of the queue", now)
-            await self._deliver()
+            self._record(task, outcome, now)
+            await self.store.outbox.deliver(self.notifier)
         except Exception:  # the row stays running, so the next start reports it
             log.exception("could not record the end of scheduled task %s", task.id)
 
-    def _settle(self, task: ScheduledTask, status: str, note: str, now: float) -> bool:
-        words = {"failed": "Scheduled task failed", "missed": "Missed scheduled task"}.get(status)
-        text = f"{words} ({task.when()}): {task.prompt[:140]}\nWhy: {note[:300]}" if words else None
-        return self.store.settle(task, status, note, now, text)
+    def _record(self, task: ScheduledTask, ended: Outcome, now: float) -> bool:
+        """Settle a run by what really happened. What Mohit ended or declined himself is recorded without a message."""
+        did, held = ended.acts.ran, ended.acts
+        if ended.status == "done" and held.unanswered:
+            return self._settle(task, "failed", not_approved(held.unanswered), now, did)
+        if ended.status == "done" and held.declined:
+            return self._settle(task, "cancelled", f"Mohit declined: {tool_names(held.declined)}", now, did)
+        if ended.status == "done":
+            return self._settle(task, "done", "", now)
+        status, note = {"stopped": ("cancelled", "Mohit stopped it"), "cancelled": ("cancelled", "Mohit took it out of the queue"),
+                        "interrupted": ("failed", CUT_OFF)}.get(ended.status, ("failed", ended.reason))
+        return self._settle(task, status, note, now, did)
 
-    async def _deliver(self) -> None:
-        async with self._telling:  # the ticker and a run that just ended may both get here
-            for tid, text in self.store.to_tell():
-                sent = await tell(self.notifier, text, on_sent=lambda tid=tid, text=text: self.store.told(tid, text))
-                if sent is None:
-                    self.store.told(tid, text)  # nowhere to send it; the row still says what happened
-                elif not sent:
-                    return  # the next tick tries again
+    def _settle(self, task: ScheduledTask, status: str, note: str, now: float, did: list[str] | None = None) -> bool:
+        called = already_called(did or [])
+        words = {"failed": "Scheduled task failed", "missed": "Missed scheduled task"}.get(status)
+        text = f"{words} ({task.when()}): {task.prompt[:140]}\nWhy: {redact(note)}{called}" if words else None
+        return self.store.settle(task, status, note + called, now, text)

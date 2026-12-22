@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import Any, Self
 
 from claude_agent_sdk import ResultMessage
 
@@ -30,7 +30,7 @@ class FakeClient:
         self.interrupted = False
         FakeClient.last = self
 
-    async def __aenter__(self) -> FakeClient:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *exc: object) -> None:

@@ -61,3 +61,35 @@ async def test_history_endpoints_record_a_real_turn_and_are_loopback_only(tmp_pa
         assert (await c.get("/history/turns", params={"thread_id": "other"})).json() == []
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.5") as c:
         assert (await c.get("/history/turns")).status_code == 403  # tailnet Host: no full tool I/O
+
+
+def cost_turn(store, turn, total, session="s1", thread="th1", ts=1.0):
+    store.record_prompt(turn, thread, "q")
+    store.record(turn, thread, Event("result", {"text": "ok", "session_id": session, "cost_usd": total}, ts=ts))
+
+
+def test_a_turns_cost_is_what_it_added_to_its_sessions_running_total(tmp_path):
+    """The engine reports the session's total so far, also after a resume in a new process. Old rows hold the same totals."""
+    s = TraceStore(tmp_path / "t.sqlite")
+    cost_turn(s, "a", 0.05)
+    cost_turn(s, "other", 9.0, session="s2", thread="th2")
+    cost_turn(s, "b", 0.156)
+    s.record("codex", "th1", Event("result", {"text": "ok", "session_id": "cx", "cost_usd": None}))
+    s = TraceStore(tmp_path / "t.sqlite")  # a restart in between
+    cost_turn(s, "c", 0.156)  # a turn that cost nothing
+    cost_turn(s, "d", 0.20)
+    cost_turn(s, "e", 0.03, session="s3")  # the Thread moved on to a fresh session
+    cost_turn(s, "f", 0.01, session="s3")  # a total that starts over is the turn's own
+    got = {t["turn_id"]: t["cost_usd"] for t in s.turns("th1")}
+    assert got == {"a": 0.05, "b": 0.106, "codex": None, "c": 0.0, "d": 0.044, "e": 0.03, "f": 0.01}
+    assert sum(v for k, v in got.items() if k in "abcd" and v) == 0.2  # the turns add up to the session
+    full = s.turn("b")
+    assert full["summary"]["cost_usd"] == 0.106 and full["steps"][-1]["data"]["cost_usd"] == 0.106
+    assert full["steps"][-1]["data"]["session_cost_usd"] == 0.156
+
+
+def test_an_unanswered_approval_is_not_shown_as_declined(tmp_path):
+    s = TraceStore(tmp_path / "t.sqlite")
+    s.record("a", "th", Event("approval_request", {"id": "x", "tool": "send_email", "input": {}}))
+    s.record("a", "th", Event("approval_resolved", {"id": "x", "approved": False, "timed_out": True}))
+    assert "nobody answered" in s.conversation_turn("a")["events"][-1]["content"]

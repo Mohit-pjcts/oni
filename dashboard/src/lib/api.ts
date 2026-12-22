@@ -333,7 +333,7 @@ export interface AutomationRun {
   id: string;
   automation_id: string;
   fired_at: string;
-  outcome: "fired" | "skipped" | "error";
+  outcome: "fired" | "running" | "interrupted" | "error";
   detail: string;
 }
 
@@ -417,7 +417,7 @@ const watchers = new Set<(id: string | null) => void>();
 export function getActiveThread(): string | null { return activeThread; }
 export function setActiveThreadId(id: string | null): void {
   activeThread = id;
-  try { id ? localStorage.setItem(ACTIVE_KEY, id) : localStorage.removeItem(ACTIVE_KEY); } catch { /* storage unavailable */ }
+  try { if (id) localStorage.setItem(ACTIVE_KEY, id); else localStorage.removeItem(ACTIVE_KEY); } catch { /* storage unavailable */ }
   for (const w of watchers) w(id);
 }
 export function watchActiveThread(cb: (id: string | null) => void): () => void { watchers.add(cb); return () => void watchers.delete(cb); }
@@ -614,6 +614,8 @@ const hourOf = (text: string): number | null => {
   if (m[2]?.toLowerCase() === "am" && h === 12) h = 0;
   return h >= 0 && h < 24 ? h : null;
 };
+/** The backend's run statuses. `interrupted`: cut off by a restart and not run again that day. */
+const RUN_OUTCOMES: Record<string, AutomationRun["outcome"]> = { done: "fired", running: "running", interrupted: "interrupted" };
 interface V2Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: { tool: string; recipients: string[] }[]; enabled: boolean; last_run: { started_at: number } | null }
 const automation = (a: V2Automation): Automation => ({
   id: a.id, name: a.name, goal: a.goal, enabled: a.enabled,
@@ -626,7 +628,7 @@ export async function fetchAutomations(): Promise<Automation[]> { return (await 
 export async function fetchAutomationRuns(): Promise<AutomationRun[]> {
   const all = await send<V2Automation[]>("GET", "/automations");
   const runs = await Promise.all(all.map(async (a) => (await send<{ started_at: number; status: string; summary: string }[]>("GET", `/automations/${a.id}/runs`))
-    .map((r, i) => ({ id: `${a.id}-${i}`, automation_id: a.id, fired_at: iso(r.started_at), outcome: (r.status === "ok" ? "fired" : r.status === "deferred" ? "skipped" : "error") as AutomationRun["outcome"], detail: r.summary }))));
+    .map((r, i) => ({ id: `${a.id}-${i}`, automation_id: a.id, fired_at: iso(r.started_at), outcome: RUN_OUTCOMES[r.status] ?? "error", detail: r.summary }))));
   return runs.flat().sort((x, y) => y.fired_at.localeCompare(x.fired_at));
 }
 export async function createAutomation(p: { name: string; trigger_description: string; target: string; goal: string; action: AutomationAction }): Promise<Automation> {

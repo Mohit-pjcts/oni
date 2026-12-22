@@ -113,6 +113,7 @@ async def test_approval_broker_resolve_and_timeout():
     assert await broker.request("t1", "Bash", {}, "why", emit) is False
     types = [e.type for e in seen]
     assert types.count("approval_request") == 2 and types.count("approval_resolved") == 2
+    assert [e.data["timed_out"] for e in seen if e.type == "approval_resolved"] == [False, True]
 
 
 async def test_deny_all_stops_a_threads_approvals():

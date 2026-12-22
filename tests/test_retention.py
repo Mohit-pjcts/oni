@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 
 import pytest
@@ -76,3 +77,27 @@ def test_dry_run_counts_and_changes_nothing(stores, tmp_path) -> None:
 def test_dry_run_on_a_missing_store_creates_nothing(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("ONI_DATA_DIR", str(tmp_path / "none"))
     assert "sweep: 0 threads" in dry_run(get_settings(), 30) and not (tmp_path / "none").exists()
+
+
+def test_a_recent_job_passed_by_mistake_is_not_deleted(stores) -> None:
+    threads, trace = stores
+    [job] = add(threads, trace, "sweep", 5)
+    assert threads.delete_jobs([job], KINDS, time.time() - 30 * 86400) == 0 and left(threads) == {job}
+
+
+def test_dry_run_cannot_write(stores, monkeypatch) -> None:
+    add(*stores, "sweep", 40)
+    real, opened = sqlite3.connect, []
+
+    def connect(*args, **kw):
+        conn = real(*args, **kw)
+        try:
+            conn.execute("CREATE TABLE sneaky (x)")
+            opened.append("writable")
+        except sqlite3.OperationalError as exc:
+            opened.append(str(exc))
+        return conn
+
+    monkeypatch.setattr("oni.retention.sqlite3.connect", connect)
+    dry_run(get_settings(), 30)
+    assert opened and all("readonly" in o for o in opened)

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from oni.events import Acts
 from oni.outage import OutageMonitor
 from oni.scheduled_tasks import (
     CUT_OFF,
@@ -40,7 +41,7 @@ class FakeStream:
         return {}
 
     async def end(self, status, reason="", tools=()):
-        self.finished[-1].set_result(Outcome(status, reason, list(tools)))
+        self.finished[-1].set_result(Outcome(status, reason, Acts(list(tools))))
         await settled()
 
 
@@ -187,7 +188,7 @@ async def test_a_failed_send_is_retried_even_after_a_restart(tmp_path):
     again = TaskRunner(TaskStore(tmp_path / "t.sqlite"), stream, FakeNotifier())
     await again.run_due(NOW + timedelta(minutes=9))
     await again.run_due(NOW + timedelta(minutes=10))
-    assert len(again.notifier.sent) == 1 and store.to_tell() == []
+    assert len(again.notifier.sent) == 1 and store.outbox.pending() == []
 
 
 async def test_restart_fails_a_running_task_tells_him_and_never_runs_it_again(tmp_path):
@@ -304,3 +305,22 @@ def test_framed_prompt_tells_the_agent_to_act_without_asking(tmp_path):
     s = TaskStore(tmp_path / "t.sqlite")
     t = s.add("ring Rishabh", NOW + timedelta(minutes=2), now=NOW.timestamp())
     assert "without asking" in framed(t) and "ring Rishabh" in framed(t)
+
+
+async def test_every_missed_day_is_told_even_if_the_sends_failed_meanwhile(tmp_path):
+    store, r = runner(tmp_path, FakeStream())
+    store.add("check inbox", NOW + timedelta(minutes=1), repeat="daily", now=NOW.timestamp())
+    send, r.notifier.notify = r.notifier.notify, lambda text: "Error: Messages is not running"
+    for day in range(2):
+        await r.run_due(NOW + timedelta(days=day, hours=1))
+    r.notifier.notify = send
+    for _ in range(2):
+        await r.run_due(NOW + timedelta(days=1, hours=2))
+    assert len(r.notifier.sent) == 2 and "15 Dec" in r.notifier.sent[0] and "16 Dec" in r.notifier.sent[1]
+
+
+async def test_a_reason_in_a_message_has_no_path_but_keeps_the_tools(tmp_path):
+    stream, _, r, _ = await fire(tmp_path)
+    await stream.end("failed", "Working directory does not exist: /Users/x/Vault/Japan Trip/Oni", ["mcp__oni__send_imessage"])
+    [text] = r.notifier.sent
+    assert "<path>" in text and "Japan" not in text and "Trip" not in text and "send_imessage" in text

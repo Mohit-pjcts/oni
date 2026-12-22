@@ -12,11 +12,15 @@ perform specific send actions. Constraints, all enforced in code rather than by 
 * Every run records which tools it called with what arguments (the after-the-fact review there is no
   before-the-fact review for), and notifies Mohit's own phone with the outcome.
 * Runs on Haiku on the subscription, yielding to interactive use; no per-token spend.
+* A run is on disk before its turn begins. One that a restart cut off is ``interrupted``: Mohit is told, and it does not
+  run again that day, because a pre-approved send may already have gone out and nobody would be asked about the second.
 """
 
 from __future__ import annotations
 
+import builtins  # inside a class with a list() method, a bare `list[...]` means that method
 import json
+import logging
 import time
 import uuid
 from collections.abc import Callable
@@ -26,14 +30,19 @@ from typing import Any
 
 from oni.config import get_settings
 from oni.db import connect
+from oni.events import already_called
 from oni.jobs import JobResult, run_job
-from oni.notify import Notifier, tell
-from oni.policy import PRE_APPROVABLE, PreApproval
+from oni.notify import Notifier, Outbox
+from oni.outage import redact
+from oni.policy import ONI_PREFIX, PRE_APPROVABLE, PreApproval
 from oni.scheduler import HKT
 from oni.threads import ThreadStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
+log = logging.getLogger(__name__)
+
+CUT_OFF = "Oni restarted before it finished; it will not run again today because it may already have acted"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS automations (
     id           TEXT PRIMARY KEY,
@@ -95,8 +104,9 @@ class AutomationStore:
     def __init__(self, path=None) -> None:
         self._db = connect(path or get_settings().db_path("automations.sqlite"))
         self._db.executescript(SCHEMA)
+        self.outbox = Outbox(self._db)
 
-    def create(self, name: str, goal: str, hour: int | None = None, pre_approved: list[dict] | None = None) -> Automation:
+    def create(self, name: str, goal: str, hour: int | None = None, pre_approved: builtins.list[dict] | None = None) -> Automation:
         if not name.strip() or not goal.strip():
             raise AutomationError("name and goal are required")
         if hour is not None and not 0 <= hour <= 23:
@@ -130,29 +140,55 @@ class AutomationStore:
         self._db.execute("DELETE FROM automations WHERE id=?", (aid,))
         return existed
 
-    def runs(self, aid: str, limit: int = 20) -> list[dict[str, Any]]:
+    def runs(self, aid: str, limit: int = 20) -> builtins.list[dict[str, Any]]:
         rows = self._db.execute(
             "SELECT * FROM automation_runs WHERE automation_id=? ORDER BY id DESC LIMIT ?", (aid, limit)
         ).fetchall()
         return [dict(r) | {"tool_calls": json.loads(r["tool_calls"])} for r in rows]
 
-    def record(self, aid: str, result: JobResult, now: datetime) -> None:
-        self._db.execute(
-            "INSERT INTO automation_runs(automation_id, started_at, day, status, thread_id, summary, tool_calls) VALUES (?,?,?,?,?,?,?)",
-            (aid, now.timestamp(), now.date().isoformat(), result.status, result.thread_id,
-             (result.text or result.error or "")[:2000], json.dumps(result.tool_calls, default=str)),
-        )
+    def begin(self, aid: str, now: datetime) -> int | None:
+        """Put a run on disk before its turn starts. None if this automation is already running."""
+        cur = self._db.execute(
+            "INSERT INTO automation_runs(automation_id, started_at, day, status) SELECT ?,?,?,'running'"
+            " WHERE NOT EXISTS (SELECT 1 FROM automation_runs WHERE automation_id=? AND status='running')",
+            (aid, now.timestamp(), now.date().isoformat(), aid))
+        return cur.lastrowid if cur.rowcount == 1 else None
 
-    def due(self, now: datetime) -> list[Automation]:
-        """Enabled automations whose hour has arrived (HKT) and that have no run recorded for that day. A run recorded for a
-        later day counts too: if the clock moves back, a day that was already handled is not run a second time."""
+    def started(self, run_id: int, thread_id: str) -> None:
+        self._db.execute("UPDATE automation_runs SET thread_id=? WHERE id=?", (thread_id, run_id))
+
+    def withdraw(self, run_id: int) -> None:
+        """The run was deferred: it never happened, so the automation stays due."""
+        self._db.execute("DELETE FROM automation_runs WHERE id=?", (run_id,))
+
+    def end(self, run_id: int, result: JobResult, tell: str | None = None) -> None:
+        """Record how a run ended, together with the message that says so."""
+        summary = (result.text if result.status == "done" else result.error) or result.text or ""
+        with self._db.transaction():
+            self._db.execute("UPDATE automation_runs SET status=?, thread_id=?, summary=?, tool_calls=? WHERE id=?",
+                             (result.status, result.thread_id, summary[:2000], json.dumps(result.tool_calls, default=str), run_id))
+            if tell:
+                self.outbox.add(tell)
+
+    def record(self, aid: str, result: JobResult, now: datetime) -> None:
+        """A run that is already over."""
+        if (run_id := self.begin(aid, now)) is not None:
+            self.end(run_id, result)
+
+    def running(self) -> builtins.list[dict[str, Any]]:
+        return [dict(r) for r in self._db.execute(
+            "SELECT r.id, r.thread_id, a.name FROM automation_runs r JOIN automations a ON a.id=r.automation_id"
+            " WHERE r.status='running' ORDER BY r.id").fetchall()]
+
+    def due(self, now: datetime) -> builtins.list[Automation]:
+        """Enabled automations whose hour has arrived (HKT) and that have not been run, or begun, that day."""
         now = now.astimezone(HKT)
         out = []
         for a in self.list():
             if not a.enabled or a.hour is None or now.hour < a.hour:
                 continue
             done = self._db.execute(
-                "SELECT 1 FROM automation_runs WHERE automation_id=? AND day>=? AND status IN ('done','error') LIMIT 1",
+                "SELECT 1 FROM automation_runs WHERE automation_id=? AND day=? AND status IN ('running','done','error','interrupted') LIMIT 1",
                 (a.id, now.date().isoformat()),
             ).fetchone()
             if not done:
@@ -169,22 +205,44 @@ class AutomationRunner:
     async def run(self, automation: Automation, force: bool = False, now: datetime | None = None) -> JobResult:
         """Run it once. The run belongs to the day it started on (``now``), also when it ends after midnight."""
         now = (now or self.clock()).astimezone(HKT)
+        run_id = self.store.begin(automation.id, now)
+        if run_id is None:
+            return JobResult("deferred", error="it is already running")
         prompt = (
             f"This is an unattended automation named '{automation.name}'. No one is watching, so do exactly "
             f"this and nothing else, and finish with one or two sentences saying what you did:\n\n{automation.goal}"
         )
-        result = await run_job(
-            self.threads, self.turns, self.usage, kind="automation", title=f"Automation: {automation.name}",
-            prompt=prompt, pre_approved=automation.approvals(), force=force,
-        )
+        try:  # a shutdown cancels this and leaves the row ``running`` for :meth:`recover`
+            result = await run_job(
+                self.threads, self.turns, self.usage, kind="automation", title=f"Automation: {automation.name}",
+                prompt=prompt, pre_approved=automation.approvals(), force=force,
+                on_start=lambda thread_id: self.store.started(run_id, thread_id),
+            )
+        except Exception as exc:
+            log.exception("automation %s crashed", automation.id)
+            result = JobResult("error", error=str(exc) or type(exc).__name__)
         if result.deferred:
-            return result  # not recorded: it will be retried at the next tick
-        self.store.record(automation.id, result, now)
-        outcome = result.text if result.status == "done" else f"failed: {result.error}"
-        await tell(self.notifier, f"Automation '{automation.name}': {outcome}")
+            self.store.withdraw(run_id)  # it will be retried at the next tick
+            return result
+        outcome = result.text if result.status == "done" else f"failed: {redact(result.error or 'unknown error')}"
+        self.store.end(run_id, result, f"Automation '{automation.name}': {outcome}")
+        await self.store.outbox.deliver(self.notifier)
         return result
 
+    def recover(self) -> int:
+        """At startup, before the ticker: a run still ``running`` was cut off when the server went away. The first tick
+        tells Mohit."""
+        cut = self.store.running()
+        for run in cut:
+            did = self.turns.trace.job_acts(run["thread_id"]).ran if self.turns.trace and run["thread_id"] else []
+            note = CUT_OFF + already_called(did)
+            calls = [{"tool": name.removeprefix(ONI_PREFIX), "input": None} for name in did]
+            self.store.end(run["id"], JobResult("interrupted", thread_id=run["thread_id"], error=note, tool_calls=calls),
+                           f"Automation '{run['name']}' was cut off. {note}")
+        return len(cut)
+
     async def run_due(self, now: datetime | None = None) -> list[str]:
+        await self.store.outbox.deliver(self.notifier)
         ran = []
         now = now or self.clock()
         for a in self.store.due(now):

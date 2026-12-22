@@ -13,6 +13,7 @@ messages here are replayed into the new engine, so no context is lost.
 
 from __future__ import annotations
 
+import builtins  # inside a class with a list() method, a bare `list[...]` means that method
 import json
 import time
 import uuid
@@ -21,7 +22,8 @@ from pathlib import Path
 from typing import Any
 
 from oni.config import get_settings
-from oni.db import connect
+from oni.db import connect, load
+from oni.notify import Outbox
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS threads (
@@ -131,6 +133,8 @@ class ThreadStore:
         self._conn.executescript(SCHEMA)
         for table, wanted in (("threads", THREAD_COLUMNS), ("messages", MESSAGE_COLUMNS)):
             self._conn.add_columns(table, wanted)
+        self.outbox = Outbox(self._conn)
+        self.transaction = self._conn.transaction
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_threads_space ON threads(kind, project_id, closed_at)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_state ON messages(state) WHERE state IN ('queued', 'running')")
 
@@ -145,13 +149,13 @@ class ThreadStore:
 
     def get(self, thread_id: str) -> Thread | None:
         row = self._conn.execute("SELECT * FROM threads WHERE id=?", (thread_id,)).fetchone()
-        return Thread(**dict(row)) if row else None
+        return load(Thread, row) if row else None
 
     def list(self, limit: int = 100) -> list[Thread]:
         rows = self._conn.execute(
             "SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?", (limit,)
         ).fetchall()
-        return [Thread(**dict(r)) for r in rows]
+        return [load(Thread, r) for r in rows]
 
     def last_messages(self, kinds: tuple[str, ...], quiet_since: float) -> dict[str, int]:
         """Thread id -> its newest message id, for every Thread of these kinds not touched after ``quiet_since``."""
@@ -161,14 +165,14 @@ class ThreadStore:
             f" WHERE t.kind IN ({marks}) AND t.updated_at<=? GROUP BY t.id ORDER BY t.updated_at", (*kinds, quiet_since)).fetchall()
         return {r["id"]: int(r["last"]) for r in rows}
 
-    def old_jobs(self, kinds: tuple[str, ...], before: float) -> list[str]:
+    def old_jobs(self, kinds: tuple[str, ...], before: float) -> builtins.list[str]:
         """Threads of these kinds not touched since ``before``, oldest first."""
         marks = ",".join("?" * len(kinds))
         rows = self._conn.execute(f"SELECT id FROM threads WHERE kind IN ({marks}) AND updated_at<? ORDER BY updated_at",
                                   (*kinds, before)).fetchall()
         return [r["id"] for r in rows]
 
-    def delete_jobs(self, thread_ids: list[str], kinds: tuple[str, ...], before: float) -> int:
+    def delete_jobs(self, thread_ids: builtins.list[str], kinds: tuple[str, ...], before: float) -> int:
         """Delete these Threads and their messages. The kind and age are checked again here, so a wrong id cannot take a
         conversation with it."""
         ids, marks = ",".join("?" * len(thread_ids)), ",".join("?" * len(kinds))
@@ -200,12 +204,13 @@ class ThreadStore:
             (thread_id, role, text, engine, time.time(), channel, turn_id, reply_to, state, run_prompt, run_model),
         )
         self._conn.execute("UPDATE threads SET updated_at=? WHERE id=?", (time.time(), thread_id))
-        return int(cur.lastrowid)
+        assert cur.lastrowid is not None  # an INSERT always sets it
+        return cur.lastrowid
 
-    def messages(self, thread_id: str, limit: int | None = None) -> list[Message]:
+    def messages(self, thread_id: str, limit: int | None = None) -> builtins.list[Message]:
         sql = f"SELECT {_MESSAGE_SQL} FROM messages m WHERE thread_id=? ORDER BY id"
         rows = self._conn.execute(sql, (thread_id,)).fetchall()
-        msgs = [Message(**dict(r)) for r in rows]
+        msgs = [load(Message, r) for r in rows]
         return msgs[-limit:] if limit else msgs
 
     def replay_prompt(self, thread_id: str, max_chars: int = 60_000, upto: int | None = None) -> str:
@@ -230,19 +235,19 @@ class ThreadStore:
             "SELECT * FROM threads WHERE kind='space' AND project_id=? AND closed_at IS NULL"
             " ORDER BY created_at DESC LIMIT 1", (space,),
         ).fetchone()
-        return Thread(**dict(row)) if row else None
+        return load(Thread, row) if row else None
 
     def session_for(self, space: str) -> Thread:
         """The Space's open session, creating a fresh one if there is none."""
         return self.open_session(space) or self.create(space, project_id=space, kind="space")
 
-    def sessions(self, space: str | None = None, open_only: bool = False) -> list[Thread]:
+    def sessions(self, space: str | None = None, open_only: bool = False) -> builtins.list[Thread]:
         sql, args = "SELECT * FROM threads WHERE kind='space'", []
         if space is not None:
             sql, args = sql + " AND project_id=?", [space]
         if open_only:
             sql += " AND closed_at IS NULL"
-        return [Thread(**dict(r)) for r in self._conn.execute(sql + " ORDER BY created_at", args).fetchall()]
+        return [load(Thread, r) for r in self._conn.execute(sql + " ORDER BY created_at", args).fetchall()]
 
     def close_session(self, thread_id: str) -> None:
         self._conn.execute("UPDATE threads SET closed_at=? WHERE id=? AND closed_at IS NULL", (time.time(), thread_id))
@@ -256,7 +261,7 @@ class ThreadStore:
     def set_logged(self, thread_id: str) -> None:
         self._conn.execute("UPDATE threads SET logged_at=? WHERE id=?", (time.time(), thread_id))
 
-    def add_taint(self, thread_id: str, reason: str) -> list[str]:
+    def add_taint(self, thread_id: str, reason: str) -> builtins.list[str]:
         t = self.get(thread_id)
         reasons = t.taint_reasons if t else []
         if reason not in reasons:
@@ -278,7 +283,7 @@ class ThreadStore:
     # ---- the Stream: every Space session's messages as one timeline ------------------------
 
     def stream(self, before: int | None = None, limit: int = 50, space: str | None = None,
-               query: str | None = None, since: float | None = None, after: int | None = None) -> list[dict[str, Any]]:
+               query: str | None = None, since: float | None = None, after: int | None = None) -> builtins.list[dict[str, Any]]:
         """A page of the Stream, oldest first. ``before`` pages back from a message; ``since`` (jump to a date) reads
         forward from a time instead; ``space`` filters to one Space; ``query`` is a plain substring search."""
         sql = (f"SELECT {_MESSAGE_SQL}, t.project_id AS space FROM messages m JOIN threads t ON t.id = m.thread_id"
@@ -307,13 +312,13 @@ class ThreadStore:
 
     def message(self, message_id: int) -> Message | None:
         row = self._conn.execute(f"SELECT {_MESSAGE_SQL} FROM messages m WHERE id=?", (message_id,)).fetchone()
-        return Message(**dict(row)) if row else None
+        return load(Message, row) if row else None
 
     def reply_of(self, message_id: int) -> Message | None:
         row = self._conn.execute(
             f"SELECT {_MESSAGE_SQL} FROM messages m WHERE reply_to=? AND role='assistant' ORDER BY id LIMIT 1", (message_id,)
         ).fetchone()
-        return Message(**dict(row)) if row else None
+        return load(Message, row) if row else None
 
     def delete_message(self, message_id: int) -> None:
         self._conn.execute("DELETE FROM messages WHERE id=?", (message_id,))
@@ -333,7 +338,7 @@ class ThreadStore:
             self.finish_message(msg.id, "interrupted")
             self.append(msg.thread_id, "assistant", reply, channel=msg.channel, turn_id=msg.turn_id, reply_to=msg.id)
 
-    def unfinished(self) -> list[Unfinished]:
+    def unfinished(self) -> builtins.list[Unfinished]:
         """What was queued or running when the server last went away, oldest first."""
         rows = self._conn.execute(
             f"SELECT {_MESSAGE_SQL}, m.run_prompt, m.run_model, t.project_id AS space FROM messages m"
@@ -341,7 +346,7 @@ class ThreadStore:
         return [Unfinished(Message(**{name: r[name] for name in MESSAGE_FIELDS}), r["space"] or "none",
                            r["run_prompt"] or r["content"], r["run_model"]) for r in rows]
 
-    def move_messages(self, ids: list[int], thread_id: str) -> None:
+    def move_messages(self, ids: builtins.list[int], thread_id: str) -> None:
         for i in ids:
             self._conn.execute("UPDATE messages SET thread_id=? WHERE id=?", (thread_id, i))
 
@@ -352,11 +357,11 @@ class ThreadStore:
         ).fetchone()
         return dict(row) if row else None
 
-    def recent_exchanges(self, space: str, turns: int = 4) -> list[Message]:
+    def recent_exchanges(self, space: str, turns: int = 4) -> builtins.list[Message]:
         """The Space's last ``turns`` user messages and their replies, across sessions."""
         rows = self._conn.execute(
             f"SELECT {_MESSAGE_SQL} FROM messages m JOIN threads t ON t.id=m.thread_id"
             " WHERE t.kind='space' AND t.project_id=? AND m.role IN ('user','assistant')"
             " ORDER BY m.id DESC LIMIT ?", (space, turns * 2),
         ).fetchall()
-        return [Message(**dict(r)) for r in reversed(rows)]
+        return [load(Message, r) for r in reversed(rows)]

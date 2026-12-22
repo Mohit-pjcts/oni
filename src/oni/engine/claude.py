@@ -38,6 +38,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from claude_agent_sdk.types import McpHttpServerConfig
 
 from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
@@ -76,7 +77,7 @@ class _Progress:
     """What one turn's messages have said so far."""
 
     texts: list[str] = field(default_factory=list)  # the main agent's words
-    error: str | None = None  # the SDK's error kind of the latest message, None once a later message is fine
+    error: str | None = None  # the SDK's error kind of the main agent's latest message, None once a later one is fine
     error_text: str = ""  # that message's text: the CLI's words, not Oni's
     ended: bool = False  # a result arrived
     handling: bool = False  # Oni's own code is running, so an exception now is not Claude's
@@ -176,7 +177,7 @@ class ClaudeEngine:
                 # Show what Stage itself says the final screen is, and pin the approval to that exact screen.
                 try:
                     tool_input = await final_screen_input(tool_input)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - fail closed: if the screen cannot be shown, the tap must not happen
                     return PermissionResultDeny(message=f"Cannot confirm: {exc}")
             approved = await self.approvals.request(
                 state.thread_id,
@@ -191,13 +192,16 @@ class ClaudeEngine:
                 return PermissionResultAllow(updated_input=tool_input)
             return PermissionResultDeny(message="Mohit declined this action.")
 
+        oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url}
+        if space:
+            oni_tools["headers"] = {"X-Oni-Space": space}
         return ClaudeAgentOptions(
             model=model,
             system_prompt=_prompt("main.md"),
             permission_mode="default",
             # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
             # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
-            **({"tools": []} if state.allowlist is not None else {}),
+            tools=[] if state.allowlist is not None else None,
             can_use_tool=can_use_tool,
             # Session-only Claude Code schedulers silently lose the task (a 1:00am call never ran); use schedule_task.
             disallowed_tools=["CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"],
@@ -207,8 +211,7 @@ class ClaudeEngine:
             },
             # The Space header lets oni-tools file media under that Space's Oni/media/ (it resolves the
             # folder from its own registry; no path travels in the header).
-            mcp_servers={"oni": {"type": "http", "url": self.settings.tools_url,
-                                 **({"headers": {"X-Oni-Space": space}} if space else {})}},
+            mcp_servers={"oni": oni_tools},
             strict_mcp_config=True,  # ignore plugin / claude.ai / user MCP servers
             setting_sources=[],  # ignore ~/.claude settings, hooks, skills, CLAUDE.md
             agents={
@@ -383,11 +386,9 @@ class ClaudeEngine:
 
         if isinstance(msg, AssistantMessage):
             agent = msg.parent_tool_use_id
-            if msg.error:  # its text is the CLI reporting a problem, not something Oni said
+            if agent is None:  # a subagent's error is the main agent's to deal with, not the end of the turn
                 progress.error = msg.error
-                progress.error_text = "\n".join(b.text for b in msg.content if isinstance(b, TextBlock))
-            elif agent is None:
-                progress.error, progress.error_text = None, ""
+                progress.error_text = "\n".join(b.text for b in msg.content if isinstance(b, TextBlock)) if msg.error else ""
             if agent is None and msg.usage:
                 # The prompt size of the main agent's latest call is the session's context size (rollover check).
                 u = msg.usage
@@ -396,7 +397,7 @@ class ClaudeEngine:
                     self.threads.set_context_tokens(thread_id, size)
             for block in msg.content:
                 if isinstance(block, TextBlock) and block.text.strip():
-                    if msg.error:
+                    if msg.error:  # the CLI reporting a problem, not something Oni said
                         continue
                     if agent is None:
                         progress.texts.append(block.text)
@@ -438,7 +439,8 @@ class ClaudeEngine:
                                     channel=req.channel if req else None, turn_id=req.turn_id if req else None,
                                     reply_to=req.user_message_id if req else None)
             if failed:
-                message = msg.result or "; ".join(msg.errors or []) or progress.error_text or "the engine reported an error"
+                said = msg.result if msg.is_error else None  # without the flag the result is Oni's own answer
+                message = said or "; ".join(msg.errors or []) or progress.error_text or "the engine reported an error"
                 if msg.subtype == "error_max_turns":  # Claude worked fine, for too long
                     self._report(None)
                 await self._failed(thread_id, failure_kind(progress.error, msg.api_error_status, message, msg.subtype), message, emit)
@@ -446,7 +448,8 @@ class ClaudeEngine:
                 self._report(None)
             await emit(Event("result", {
                 "text": final, "session_id": msg.session_id, "is_error": failed,
-                "cost_usd": msg.total_cost_usd, "turns": msg.num_turns,
+                "cost_usd": msg.total_cost_usd,  # the session's running total; TraceStore works out the turn's share
+                "turns": msg.num_turns,
             }))
 
     async def stop(self, thread_id: str) -> bool:

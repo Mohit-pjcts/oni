@@ -245,6 +245,44 @@ async def test_a_pass_that_keeps_failing_backs_off_and_a_good_one_resets_it(tmp_
     assert sweep.due(now[0]) == [t.id]
 
 
+def test_a_conversation_in_the_middle_of_a_turn_is_not_swept(tmp_path):
+    threads, _trace, _engine, sweep = sweep_fixture(tmp_path, [])
+    t = threads.create("chat")
+    threads.append(t.id, "user", "I moved to Lantau")
+    sweep.turns.active = lambda: [t.id]
+    assert sweep.due(now=time.time() + 999) == []
+    sweep.turns.active = list
+    assert sweep.due(now=time.time() + 999) == [t.id]
+
+
+async def test_one_conversation_that_always_breaks_the_engine_backs_off_and_raises_no_alarm(tmp_path):
+    threads, trace, usage, now, sent, runs = (ThreadStore(tmp_path / "t.sqlite"), TraceStore(tmp_path / "tr.sqlite"), UsageTracker(),
+                                              [time.time() + 999], [], [])
+
+    class Phone:
+        def notify(self, text):
+            sent.append(text)
+
+    async def healthy():
+        return None
+
+    usage.outage = OutageMonitor(Phone(), healthy, tmp_path / "o.sqlite", clock=lambda: now[0])
+
+    def poison(request):
+        runs.append(now[0])
+        usage.outage.failed("engine", "API Error: 500")
+        return [Event("error", {"kind": "engine", "message": "API Error: 500"})]
+
+    sweep = WritebackSweep(threads, TurnManager(PhoneEngine(poison), trace), usage, trace, path=tmp_path / "sw.sqlite", clock=lambda: now[0])
+    threads.append(threads.create("chat").id, "user", "poison")
+    for _ in range(24 * 60):
+        await usage.outage.tick()
+        await sweep.run_pending()
+        now[0] += 60
+    gaps = [round((b - a) / 60) for a, b in pairwise(runs)]
+    assert sent == [] and gaps == sorted(gaps) and len(runs) <= 13
+
+
 async def test_an_outage_does_not_count_against_a_conversation(tmp_path):
     threads, trace, usage = ThreadStore(tmp_path / "t.sqlite"), TraceStore(tmp_path / "tr.sqlite"), UsageTracker()
     usage.outage = OutageMonitor(None, None, tmp_path / "o.sqlite")

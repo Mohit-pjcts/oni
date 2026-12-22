@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 EventType = Literal[
+    "prompt",  # {text}   what started the turn; only written to the trace, never emitted
     "submitted",  # Stream receipt, including message_id and routed Space
     "turn_started",  # {thread_id, engine}
     "text",  # {text}                  assistant text block (final text of a step)
@@ -19,10 +21,10 @@ EventType = Literal[
     "tool_use",  # {id, name, input, agent}
     "tool_result",  # {id, ok, preview}
     "approval_request",  # {id, tool, input, reason, voice_approvable}
-    "approval_resolved",  # {id, approved}
+    "approval_resolved",  # {id, approved, timed_out}   timed_out: nobody answered, as opposed to Mohit declining
     "taint",  # {tool, reason}           the turn just became tainted
     "usage",  # {five_hour, seven_day, status, resets_at}
-    "result",  # {text, session_id, is_error, cost_usd, turns}
+    "result",  # {text, session_id, is_error, cost_usd, turns}   cost_usd: the engine session's total so far, not the turn's
     "error",  # {message, kind}   login | engine | rate_limit | billing | cancelled | client
     "phone_action",  # {type: open_app|open_url|run_shortcut, name|url}  for the calling Shortcut to execute
     "vault_touch",  # {kind: search|read|write, paths: [relative paths], agent}   which notes a tool just touched
@@ -45,3 +47,54 @@ class Event:
     def from_json(cls, raw: str) -> Event:
         d = json.loads(raw)
         return cls(type=d["type"], data=d.get("data", {}), ts=d.get("ts", time.time()))
+
+
+@dataclass
+class Acts:
+    """What a turn did, by tool name: what it called, and what the approval gate held back (which therefore never ran)."""
+
+    ran: list[str] = field(default_factory=list)
+    unanswered: list[str] = field(default_factory=list)  # nobody answered in time
+    declined: list[str] = field(default_factory=list)  # Mohit said no
+
+
+def acts(events: Iterable[tuple[str, dict[str, Any]]]) -> Acts:
+    """Read a turn's ``(type, data)`` events. A refusal does not count if the same call was approved on another try, and a
+    decline does not count if Mohit approved another version of it (he wanted the text worded differently)."""
+    out, asked, answers = Acts(), {}, {}
+    for type_, data in events:
+        if type_ == "tool_use":
+            out.ran.append(str(data.get("name", "")))
+        elif type_ == "approval_request":
+            asked[data.get("id")] = (str(data.get("tool", "")), data.get("input"))
+        elif type_ == "approval_resolved":
+            answers[data.get("id")] = data
+    granted = [call for key, call in asked.items() if answers.get(key, {}).get("approved")]
+    for key, call in asked.items():
+        answer = answers.get(key)
+        if answer and answer.get("approved"):
+            continue
+        if call[0] in out.ran:
+            out.ran.remove(call[0])
+        if answer is None or call in granted:  # None: still waiting for a click when the turn was cut off
+            continue
+        if answer.get("timed_out"):
+            out.unanswered.append(call[0])
+        elif not any(tool == call[0] for tool, _ in granted):
+            out.declined.append(call[0])
+    return out
+
+
+def tool_names(names: list[str]) -> str:
+    """``search_vault, send_imessage (2 times)``: each tool once, in first-use order."""
+    short = [n.removeprefix("mcp__oni__") for n in names]
+    return ", ".join(n if (c := short.count(n)) == 1 else f"{n} ({c} times)" for n in dict.fromkeys(short))
+
+
+def already_called(names: list[str]) -> str:
+    """The end of a sentence about a turn that did not finish: what may have happened all the same."""
+    return f" (it had already called: {tool_names(names)})" if names else ""
+
+
+def not_approved(names: list[str]) -> str:
+    return f"{tool_names(names)} needed your approval and nobody answered in time"

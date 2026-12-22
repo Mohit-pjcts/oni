@@ -7,16 +7,18 @@ Session-centric: Threads own the transcript; a Turn runs detached on a Thread an
 from __future__ import annotations
 
 import asyncio
+import errno
 import fcntl
 import importlib.util
 import json
 import logging
 import os
+import socket
 from contextlib import asynccontextmanager
 from typing import IO
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -167,6 +169,17 @@ def own_data_dir(settings: Settings) -> IO[str] | None:
     return lock
 
 
+def port_taken(host: str, port: int) -> bool:
+    """Is something listening there already? Any other problem with the address is uvicorn's to report."""
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # like uvicorn: a socket in TIME_WAIT is not in the way
+        try:
+            s.bind((host, port))
+        except OSError as exc:
+            return exc.errno == errno.EADDRINUSE
+    return False
+
+
 def create_app(
     engine: Engine | None = None,
     threads: ThreadStore | None = None,
@@ -206,7 +219,8 @@ def create_app(
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
     vault_graph = VaultGraph(vault)
     agent_graph = build_agent_graph()
-    space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder)
+    space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder,
+                               model_down=lambda: outage.state() is not None)
     stream = SpaceStream(threads, turns, spaces, usage, settings, router=space_router.route,
                          vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest,
                          notifier=notifier)
@@ -223,13 +237,19 @@ def create_app(
             """Report what the previous run left unfinished, then start the background jobs. In that order: the first tick
             may start a task, which must not look like a leftover."""
             try:
-                task_runner.recover()
-                await stream.recover()
+                await stream.recover()  # first: the tasks look at how their messages ended
             except Exception:  # an Oni that starts is worth more than the report
-                log.exception("restart recovery failed")
+                log.exception("restart recovery of the Stream failed")
+            for job in (task_runner, automation_runner):
+                try:
+                    job.recover()
+                except Exception:
+                    log.exception("restart recovery failed (%s)", type(job).__name__)
+            app.state.foreign_data = False
             if schedule_jobs:
                 jobs.extend(asyncio.create_task(ticker(name, job, every)) for name, job, every in (
                     ("outage", outage.tick, 30.0),
+                    ("restart notice", stream.deliver, 30.0),
                     ("working log", stream.log_idle_sessions, 600.0),
                     ("memory pass", sweep.run_pending, 60.0),
                     ("automations", automation_runner.run_due, 60.0),
@@ -239,6 +259,8 @@ def create_app(
                     ("retention", retention.run, 86_400.0),
                 ))
 
+        lock = own_data_dir(settings)
+
         async def wait_for_owner() -> None:
             nonlocal lock
             while lock is None:
@@ -247,17 +269,21 @@ def create_app(
             log.warning("the other Oni server is gone: taking over its background jobs")
             await take_over()
 
-        lock = own_data_dir(settings)
         if lock:
             await take_over()  # before any request is accepted
         else:
-            log.warning("another Oni server is using %s: no background jobs here until it stops", settings.data_dir)
+            log.warning("another Oni server is using %s: this one only reads until it stops", settings.data_dir)
+            app.state.foreign_data = True
             jobs.append(asyncio.create_task(wait_for_owner()))
         if hasattr(router_embedder, "load"):
             # Load the router's embedding model off the event loop; until then it routes by alias only.
             loading = asyncio.create_task(asyncio.to_thread(router_embedder.load))
-            loading.add_done_callback(
-                lambda t: t.cancelled() or not t.exception() or log.warning("router embedder failed: %s", t.exception()))
+
+            def report(done: asyncio.Task) -> None:
+                if not done.cancelled() and (exc := done.exception()):
+                    log.warning("router embedder failed: %s", exc)
+
+            loading.add_done_callback(report)
         yield
         # Nothing is marked finished on the way down: whatever is still open is reported by the next start's recovery.
         for job in jobs:
@@ -269,7 +295,14 @@ def create_app(
         if lock:
             lock.close()
 
-    app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan)
+    async def owner_only(request: Request) -> None:
+        """While another server owns the data folder, take no work: at that server's next start its recovery could not tell
+        this one's live messages from leftovers, and would report them as cut off or run them a second time."""
+        if app.state.foreign_data and request.method not in ("GET", "HEAD", "OPTIONS"):
+            raise HTTPException(503, "another Oni server is using this data folder; this one takes no work until it stops")
+
+    app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan, dependencies=[Depends(owner_only)])
+    app.state.foreign_data = False
     # The browser dashboard (Vite dev server / Tauri webview) is a different origin from the API. Only
     # loopback and Tauri origins are allowed; the backend has no credentials to protect via CORS, but
     # a random website must not be able to script the local API from the user's browser.
@@ -647,6 +680,9 @@ def create_app(
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     s = get_settings()
+    if port_taken(s.server_host, s.server_port):  # before any store is opened: opening one migrates it, and the server
+        log.error("port %d is taken: is Oni already running?", s.server_port)  # there may be too old to read the result
+        raise SystemExit(1)
     setup_tracing()
     uvicorn.run(create_app(settings=s), host=s.server_host, port=s.server_port, log_level="info")
 

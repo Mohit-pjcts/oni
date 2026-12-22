@@ -8,10 +8,12 @@ can be stopped. Jobs use Haiku, never fail over to Codex, and yield when the sub
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from oni.engine.base import TurnRequest
+from oni.events import not_approved
 from oni.policy import ONI_PREFIX, PreApproval
 from oni.threads import ThreadStore
 from oni.turns import Busy, TurnManager
@@ -20,7 +22,7 @@ from oni.usage import UsageTracker
 
 @dataclass
 class JobResult:
-    status: str  # done | deferred | error
+    status: str  # done | deferred | error (an automation a restart cut off is recorded as "interrupted")
     text: str = ""
     thread_id: str | None = None
     error: str | None = None
@@ -34,10 +36,14 @@ class JobResult:
 async def run_job(
     threads: ThreadStore, turns: TurnManager, usage: UsageTracker, *, kind: str, title: str, prompt: str,
     pre_approved: tuple[PreApproval, ...] = (), allowlist: tuple[str, ...] | None = None, force: bool = False,
+    on_start: Callable[[str], object] | None = None,
 ) -> JobResult:
+    """``on_start`` gets the Thread id before the turn begins, for a caller that must know after a crash what ran."""
     if not force and usage.should_defer_background():
         return JobResult("deferred")
     thread = threads.create(title, kind=kind)
+    if on_start:
+        on_start(thread.id)
     try:
         run = turns.start(TurnRequest(thread.id, prompt, background=True, pre_approved=pre_approved, allowlist=allowlist))
     except Busy:  # a brand-new thread cannot be busy; defensive
@@ -55,6 +61,8 @@ async def run_job(
                 result.status, result.text, result.error = "done", ev.data.get("text", ""), None
         elif ev.type == "error":
             result.status, result.error = "error", ev.data.get("message")
+    if result.status == "done" and (held := run.acts().unanswered):  # the turn ended well, but without doing its job
+        result.status, result.error = "error", not_approved(held)
     if result.status == "error" and not acted and usage.outage is not None and usage.outage.state() is not None:
         # Claude was down and nothing happened: not today's attempt, try again once it is back. A job that had already
         # called a tool may have acted, so running it again could do things twice.

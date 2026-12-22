@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 from oni.engine.base import Engine, TurnRequest
-from oni.events import Event
+from oni.events import Acts, Event, acts
 from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
@@ -57,15 +57,16 @@ class TurnRun:
             return "done", ""
         return "failed", "the turn ended without a result"
 
-    def tools(self) -> list[str]:
-        return [str(e.data.get("name", "")) for e in self.events if e.type == "tool_use"]
+    def acts(self) -> Acts:
+        return acts((e.type, e.data) for e in self.events)
 
     async def stream(self, start: int = 0) -> AsyncIterator[Event]:
         """Yield buffered events from ``start``, then follow live until the run ends."""
         i = start
         while True:
             async with self._cond:
-                await self._cond.wait_for(lambda: i < len(self.events) or self.finished)
+                while i >= len(self.events) and not self.finished:
+                    await self._cond.wait()
                 batch = self.events[i:]
                 done = self.finished and i + len(batch) >= len(self.events)
             for event in batch:

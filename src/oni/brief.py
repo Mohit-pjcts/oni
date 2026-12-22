@@ -20,7 +20,8 @@ from typing import Any
 from oni.config import get_settings
 from oni.db import connect
 from oni.jobs import JobResult, run_job
-from oni.notify import Notifier, tell
+from oni.notify import Notifier, Outbox
+from oni.outage import redact
 from oni.scheduler import HKT
 from oni.threads import ThreadStore
 from oni.turns import TurnManager
@@ -84,6 +85,7 @@ class BriefService:
                  notifier: Notifier | None = None, path=None) -> None:
         self._db = connect(path or get_settings().db_path("brief.sqlite"))
         self._db.executescript(SCHEMA)
+        self.outbox = Outbox(self._db)  # only bad news: a brief itself is worth nothing a day late
         self.threads, self.turns, self.usage = threads, turns, usage
         self.notifier = notifier or Notifier()
 
@@ -137,27 +139,35 @@ class BriefService:
         if result.deferred:
             return result  # nothing recorded, so the next tick retries
         if result.status != "done":  # record the failure so a persistent error is not retried every minute
-            self._store(now, "", False, f"failed: {result.error}", result)
-            s = self.settings()
-            if not force and not in_quiet_hours(now.hour, s["quiet_start"], s["quiet_end"]):
-                await tell(self.notifier, f"Today's brief failed: {(result.error or 'unknown error')[:200]}")
+            with self._db.transaction():
+                self._store(now, "", False, f"failed: {result.error}", result)
+                if not force and not self._quiet(now):
+                    self.outbox.add(f"The {now.strftime('%a %d %b')} brief failed: {redact(result.error or 'unknown error')}")
+            await self._deliver(now)
             return result
         text = result.text.strip()
         if not text or text.upper() == "NOTHING":
             self._store(now, "", True, "nothing worth saying", result)
             return result
         sig = _sig(text)
-        s = self.settings()
         last = self._db.execute("SELECT sig FROM brief_history WHERE delivered=1 AND text!='' ORDER BY id DESC LIMIT 1").fetchone()
         if last and last["sig"] == sig:
             self._store(now, text, False, "identical to the last delivered brief", result)
-        elif in_quiet_hours(now.hour, s["quiet_start"], s["quiet_end"]):
+        elif self._quiet(now):
             self._store(now, text, False, "quiet hours: saved, not sent", result)
         else:
             sent = await asyncio.to_thread(self.notifier.notify, text)
             ok = sent.startswith("Notified")
             self._store(now, text, ok, "" if ok else sent, result)
         return result
+
+    def _quiet(self, now: datetime) -> bool:
+        s = self.settings()
+        return in_quiet_hours(now.hour, s["quiet_start"], s["quiet_end"])
+
+    async def _deliver(self, now: datetime) -> None:
+        if not self._quiet(now):
+            await self.outbox.deliver(self.notifier)
 
     def _store(self, now: datetime, text: str, delivered: bool, note: str, result: JobResult) -> None:
         self._db.execute(
@@ -166,7 +176,8 @@ class BriefService:
         )
 
     async def run_if_due(self, now: datetime | None = None) -> bool:
-        now = now or datetime.now(HKT)
+        now = (now or datetime.now(HKT)).astimezone(HKT)
+        await self._deliver(now)
         if not self.due(now):
             return False
         result = await self.run(now=now)

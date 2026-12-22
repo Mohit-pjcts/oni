@@ -13,8 +13,11 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import fields
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 
 class Result:
@@ -25,7 +28,7 @@ class Result:
         self.lastrowid = lastrowid
         self.rowcount = rowcount  # rows an UPDATE/DELETE changed: how a store knows it won a race
 
-    def fetchone(self) -> sqlite3.Row | None:
+    def fetchone(self) -> Any:  # a Row or None; Any like sqlite3's own, because an aggregate always has a row
         return self._rows[0] if self._rows else None
 
     def fetchall(self) -> list[sqlite3.Row]:
@@ -56,8 +59,12 @@ class Db:
 
     @contextmanager
     def transaction(self) -> Iterator[Db]:
-        """Several statements as one: a crash in the middle leaves none of them behind."""
+        """Several statements as one: a crash in the middle leaves none of them behind. Inside another one it simply
+        belongs to that one."""
         with self._lock:
+            if self._conn.in_transaction:
+                yield self
+                return
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield self
@@ -83,3 +90,10 @@ class Db:
 def connect(path: Path) -> Db:
     """Open (creating if needed) a WAL-mode, thread-safe SQLite database."""
     return Db(path)
+
+
+def load(cls: type[T], row: sqlite3.Row) -> T:
+    """A row as a dataclass, ignoring columns it does not know: the server and oni-tools are separate processes, so one may
+    be older than the version that last migrated the file."""
+    known = {f.name for f in fields(cls)}  # type: ignore[arg-type]
+    return cls(**{k: v for k, v in dict(row).items() if k in known})

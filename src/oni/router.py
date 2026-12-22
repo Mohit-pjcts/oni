@@ -45,6 +45,7 @@ STRONG = 0.85  # an alias match, or a learned example this close: move even out 
 CONFIDENT = 0.72  # route without asking the model
 MAYBE = 0.66  # below this nothing fits: no Space, no model call
 CLOSE_MARGIN = 0.04  # top two this close: let the model decide
+ASK_TIMEOUT_S = 10.0  # a message is only recorded once it is routed, and with no network the CLI retries for minutes
 EXAMPLE_HALF_LIFE_DAYS = 90.0
 EXAMPLE_FLOOR = 0.85  # an old example still counts for at least 85% of its similarity
 SUGGEST_MIN_WORDS = 8
@@ -98,10 +99,12 @@ def _compact(s: str) -> str:
 
 class SpaceRouter:
     def __init__(self, spaces: SpaceRegistry, threads: ThreadStore, path: Path, embedder: Embedder | None = None,
-                 ask: Ask = quick.ask, now: Callable[[], float] = time.time) -> None:
+                 ask: Ask = quick.ask, now: Callable[[], float] = time.time,
+                 model_down: Callable[[], bool] = lambda: False) -> None:
         self.spaces, self.threads = spaces, threads
         self.embedder = embedder or NullEmbedder()
         self._ask = ask
+        self.model_down = model_down
         self._now = now
         self._db = connect(path)
         self._db.executescript(SCHEMA)
@@ -265,7 +268,7 @@ class SpaceRouter:
         if best >= CONFIDENT and not close:
             return Route(best_id, how, best)
         candidates = [sid for sid, (sc, _) in ranked[:4] if sc >= MAYBE]
-        if not candidates:
+        if not candidates or self.model_down():
             return Route(NO_SPACE, "none", best)
         return await self._ask_model(text, candidates, best)
 
@@ -273,7 +276,11 @@ class SpaceRouter:
         listed = [s for s in self.spaces.list(include_archived=False) if s.id in candidates]
         menu = "\n".join(f"- {s.id}: {s.description}" for s in listed)
         try:
-            answer = quick.parse_json(await self._ask(MODEL_SYSTEM, f"Spaces:\n{menu}\n\nMessage:\n{text[:2000]}")) or {}
+            asked = self._ask(MODEL_SYSTEM, f"Spaces:\n{menu}\n\nMessage:\n{text[:2000]}")
+            answer = quick.parse_json(await asyncio.wait_for(asked, ASK_TIMEOUT_S)) or {}
+        except TimeoutError:
+            log.warning("router model call timed out")
+            answer = {}
         except Exception:
             log.exception("router model call failed")
             answer = {}

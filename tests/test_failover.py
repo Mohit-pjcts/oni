@@ -166,3 +166,59 @@ async def test_every_allowlisted_tool_exists_on_the_tool_server(tmp_path, monkey
     ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
     registered = {t.name for t in await build_server(ctx).list_tools()}
     assert set(SAFE_TOOLS) <= registered, set(SAFE_TOOLS) - registered
+
+
+async def codex_run(*events):
+    store = ThreadStore()
+    tid = store.create("t").id
+    events = await collect(CodexEngine(store, runner=codex_stream(*events)), TurnRequest(tid, "hi"))
+    return [e.type for e in events], events[-1].data, [m.role for m in store.messages(tid)]
+
+
+SAID = {"type": "item.completed", "item": {"id": "a", "type": "agent_message", "text": "Let me look."}}
+
+
+async def test_codex_dying_after_partial_text_is_an_error_and_the_text_is_not_a_reply():
+    types, last, roles = await codex_run(SAID, {"type": "error", "message": "codex timed out after 900s"})
+    assert types == ["turn_started", "text", "error"] and "timed out" in last["message"] and roles == ["user"]
+
+
+async def test_codex_that_says_nothing_is_an_error():
+    types, last, roles = await codex_run()
+    assert types == ["turn_started", "error"] and "without an answer" in last["message"] and roles == ["user"]
+
+
+async def test_a_dropped_connection_codex_recovered_from_is_not_a_failure():
+    types, last, roles = await codex_run({"type": "error", "message": "Reconnecting... 1/5"}, SAID, {"type": "turn.completed", "usage": {}})
+    assert types == ["turn_started", "text", "result"] and last["is_error"] is False and roles == ["user", "assistant"]
+
+
+async def test_a_codex_process_that_exits_with_an_error_code_is_an_error(tmp_path, monkeypatch):
+    fake = tmp_path / "bin" / "codex"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nprintf '%s\\n' '" + json.dumps(SAID) + "'\nexit 7\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    store = ThreadStore()
+    tid = store.create("t").id
+    events = await collect(CodexEngine(store), TurnRequest(tid, "hi"))
+    assert [e.type for e in events] == ["turn_started", "text", "error"] and "7" in events[-1].data["message"]
+
+
+async def test_a_codex_turn_mohit_stopped_is_cancelled_not_a_crash(tmp_path, monkeypatch):
+    import asyncio
+
+    fake = tmp_path / "bin" / "codex"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nprintf '%s\\n' '" + json.dumps(SAID) + "'\nexec sleep 30\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:/usr/bin:/bin")
+    store = ThreadStore()
+    tid, engine = store.create("t").id, CodexEngine(store)
+    events = []
+    async for e in engine.run_turn(TurnRequest(tid, "hi")):
+        events.append(e)
+        if e.type == "text":
+            assert await engine.stop(tid)
+    assert events[-1].type == "error" and events[-1].data["kind"] == "cancelled"
+    await asyncio.sleep(0)

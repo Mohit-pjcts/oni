@@ -73,6 +73,7 @@ class CodexEngine:
         self.settings = settings or get_settings()
         self._runner = runner or self._spawn
         self._procs: dict[str, asyncio.subprocess.Process] = {}
+        self._stopping: set[str] = set()  # threads whose running turn Mohit stopped
 
     @staticmethod
     def available() -> bool:
@@ -109,6 +110,8 @@ class CodexEngine:
                     for event in parse_jsonl(raw.decode("utf-8", "replace")):
                         yield event
                 await proc.wait()
+            if proc.returncode:
+                yield {"type": "error", "message": f"codex stopped with exit code {proc.returncode}"}
         except TimeoutError:
             proc.kill()
             yield {"type": "error", "message": f"codex timed out after {TURN_TIMEOUT_S}s"}
@@ -139,6 +142,8 @@ class CodexEngine:
         calls: dict[str, tuple[str, Any]] = {}  # tool_use id -> (name, input), until its result arrives
         codex_thread: str | None = None
         failed: str | None = None
+        completed = False
+        self._stopping.discard(thread.id)
         async for ev in self._runner(self.build_args(prompt, scratch, request.model), scratch, thread.id):
             kind, item = ev.get("type"), ev.get("item") or {}
             if kind == "thread.started":
@@ -162,16 +167,21 @@ class CodexEngine:
             elif kind == "item.completed" and item.get("type") == "command_execution":
                 yield Event("tool_result", {"id": item["id"], "ok": item.get("exit_code") == 0,
                                             "preview": str(item.get("aggregated_output", ""))[:400]})
-            elif kind in ("error", "turn.failed"):
-                failed = ev.get("message") or (ev.get("error") or {}).get("message") or "codex failed"
+            elif kind == "turn.completed":  # errors before it were ones codex recovered from (a dropped connection)
+                completed, failed = True, None
+            elif kind in ("error", "turn.failed") and not completed:
+                failed = failed or ev.get("message") or (ev.get("error") or {}).get("message") or "codex failed"
 
-        final = texts[-1] if texts else ""
-        if failed and not final:
-            yield Event("error", {"message": failed, "kind": "engine"})
+        if thread.id in self._stopping:
+            self._stopping.discard(thread.id)
+            yield Event("error", {"message": "stopped", "kind": "cancelled"})
             return
-        if final:
-            self.threads.append(thread.id, "assistant", final, engine=self.name, channel=request.channel,
-                                turn_id=request.turn_id, reply_to=request.user_message_id)
+        final = texts[-1] if texts else ""
+        if failed or not final:  # half an answer is no answer: it stays visible as text events, but is not a reply
+            yield Event("error", {"message": failed or "codex stopped without an answer", "kind": "engine"})
+            return
+        self.threads.append(thread.id, "assistant", final, engine=self.name, channel=request.channel,
+                            turn_id=request.turn_id, reply_to=request.user_message_id)
         self.threads.set_session(thread.id, self.name, codex_thread)
         yield Event("result", {"text": final, "session_id": codex_thread, "is_error": False, "cost_usd": None, "turns": len(texts)})
 
@@ -181,5 +191,6 @@ class CodexEngine:
             self.approvals.deny_all(thread_id)
         if proc is None or proc.returncode is not None:
             return False
+        self._stopping.add(thread_id)
         proc.kill()
         return True

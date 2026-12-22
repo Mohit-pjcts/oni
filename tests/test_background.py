@@ -113,6 +113,16 @@ class Phone:
         return "Notified Mohit." if self.ok else "Error: no handle"
 
 
+class FlakyPhone(Phone):
+    """Records only what really went out."""
+
+    def __init__(self):
+        super().__init__(ok=False)
+
+    def notify(self, text):
+        return super().notify(text) if self.ok else "Error: Messages is not running"
+
+
 def rig(tmp_path, engine, usage=None):
     threads = ThreadStore(tmp_path / "t.sqlite")
     return threads, TurnManager(engine), usage or UsageTracker()
@@ -169,8 +179,37 @@ async def test_failed_run_is_recorded_and_counts_as_attempted_today(tmp_path):
     threads, turns, usage = rig(tmp_path, RecordingEngine(fail=True))
     store = AutomationStore(tmp_path / "a.sqlite")
     a = store.create("Bad", "x", hour=1)
-    await AutomationRunner(store, threads, turns, usage, Phone()).run(a)
+    await AutomationRunner(store, threads, turns, usage, Phone(), clock=lambda: at(5)).run(a)
     assert store.runs(a.id)[0]["status"] == "error" and store.due(at(5)) == []
+
+
+async def test_a_run_dated_by_a_wrong_clock_does_not_silence_the_days_before_it(tmp_path):
+    threads, turns, usage = rig(tmp_path, RecordingEngine())
+    store = AutomationStore(tmp_path / "a.sqlite")
+    a = store.create("Nine", "x", hour=9)
+    runner = AutomationRunner(store, threads, turns, usage, Phone())
+    await runner.run(a, now=datetime(2027, 6, 1, 9, 5, tzinfo=HKT))
+    assert [x.id for x in store.due(at(10))] == [a.id]
+
+
+async def test_a_failure_message_that_did_not_go_out_is_sent_later(tmp_path):
+    phone = FlakyPhone()
+    threads, turns, usage = rig(tmp_path, RecordingEngine(fail=True))
+    store = AutomationStore(tmp_path / "a.sqlite")
+    store.create("Bad", "x", hour=9)
+    runner = AutomationRunner(store, threads, turns, usage, phone)
+    svc = brief_for(tmp_path, RecordingEngine(fail=True), phone)
+    svc.update(enabled=True, hour=8)
+    await runner.run_due(at(9))
+    await svc.run_if_due(at(9))
+    assert phone.sent == []
+    phone.ok = True
+    await svc.run_if_due(at(23))
+    assert phone.sent == []  # the brief's quiet hours hold for its bad news too
+    for _ in range(2):
+        await AutomationRunner(AutomationStore(tmp_path / "a.sqlite"), threads, turns, usage, phone).run_due(at(10))
+        await svc.run_if_due(at(10))
+    assert len(phone.sent) == 2 and "Automation 'Bad'" in phone.sent[0] and "brief failed" in phone.sent[1]
 
 
 async def test_a_run_belongs_to_the_day_it_started_on_also_after_midnight(tmp_path):

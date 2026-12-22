@@ -75,13 +75,14 @@ class ApprovalBroker:
                 },
             )
         )
+        timed_out = False
         try:
             approved = await asyncio.wait_for(approval.future, timeout=self._timeout_s)
         except TimeoutError:
-            approved = False
+            approved, timed_out = False, True
         finally:
             self._pending.pop(approval.id, None)
-        await emit(Event("approval_resolved", {"id": approval.id, "approved": approved}))
+        await emit(Event("approval_resolved", {"id": approval.id, "approved": approved, "timed_out": timed_out}))
         return approved
 
     def resolve(self, approval_id: str, approved: bool) -> bool:
