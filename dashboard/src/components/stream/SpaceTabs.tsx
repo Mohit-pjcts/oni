@@ -111,7 +111,7 @@ export function SpaceTabs({ spaces, none, active, onSelect, onCreate, onArchive,
           <Menu label={`${spaceLabel(active)} options`} items={options(active)} trigger={(t) => <button type="button" className="tab-options" aria-label={`${spaceLabel(active)} options`} title="Keep, close or archive" {...t}><ChevronDown aria-hidden /></button>} />
         )}
         {folded.length > 0 && (
-          <Menu label="More Spaces" items={folded.map((id) => { const t = tab(id); return { key: id, label: `${t.label}${t.running ? ", working" : ""}${t.tainted ? ", being careful" : ""}`, icon: <FolderOpen aria-hidden />, onSelect: () => onSelect(id) }; })}
+          <Menu label="More Spaces" items={folded.map((id) => { const t = tab(id); return { key: id, label: `${t.label}${t.running ? ", working" : ""}${t.tainted ? ", email permissions suspended" : ""}`, icon: <FolderOpen aria-hidden />, onSelect: () => onSelect(id) }; })}
                 trigger={(t) => <button type="button" className="tab" data-testid="more-spaces" {...t}>{folded.some((id) => byId.get(id)?.running) && <i className="live-dot" />}<span>{folded.length} more</span></button>} />
         )}
         <div className="tab-ghosts" aria-hidden>{[everything, ...open.map(tab)].map((t) => <span key={t.id} data-ghost className="tab"><TabFace {...t} /></span>)}</div>
@@ -128,7 +128,7 @@ function TabFace({ label, running, queued, tainted }: Face) {
     {running && <i className="live-dot" role="img" aria-label="working" />}
     <span>{label}</span>
     {queued > 0 && <small title={`${queued} waiting`}>+{queued}</small>}
-    {tainted && <TriangleAlert aria-label="being careful" className="text-caution" />}
+    {tainted && <TriangleAlert aria-label="email permissions suspended" className="text-caution" />}
   </>;
 }
 

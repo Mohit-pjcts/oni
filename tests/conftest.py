@@ -20,6 +20,7 @@ def isolated_state(tmp_path, monkeypatch):
     for var in ("ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "RUNPOD_API_KEY", "GMAIL_MCP_SERVER_PATH",
                 "GOOGLE_CALENDAR_MCP_SERVER_PATH", "GOOGLE_CALENDAR_MCP_CREDENTIALS", "ONI_NOTIFY_HANDLE"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("oni.engine.gate.calendar_event_has_guests", lambda _: None)
     if sandbox.missing():  # Linux, as in CI. Oni runs no shell command there; the tests of everything around the sandbox still can.
         monkeypatch.setattr(sandbox, "missing", lambda: None)
         monkeypatch.setattr(sandbox, "program", lambda command, mac=False: command)

@@ -1,9 +1,9 @@
-"""Unattended automations (v1 Phase 24), a deliberate, narrow exception to "sends always ask".
+"""Unattended automations (v1 Phase 24), with standing permissions for email.
 
 An automation is a goal prompt run daily (or on demand) with NO human present, optionally pre-approved to
 perform specific send actions. Constraints, all enforced in code rather than by prompt:
 
-* Pre-approval is only for ``send_imessage`` / ``send_email`` (:data:`oni.policy.PRE_APPROVABLE`), and only
+* Only ``send_email`` uses pre-approval. Legacy text permissions remain readable (:data:`oni.policy.PRE_APPROVABLE`), and only
   to the exact recipients listed on the automation (see :class:`oni.policy.PreApproval`).
 * It applies only while the turn is CLEAN. If the automation reads an email or web page first, the turn is
   tainted and the send asks like any other; with nobody there, that approval times out and is denied.

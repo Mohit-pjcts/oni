@@ -1,14 +1,4 @@
-"""Taint gate policy (PLAN decision 7). Pure functions, no SDK imports.
-
-Model: Oni runs with maximum capability. The defence against prompt injection is not a
-blanket prompt on every action but two layers:
-
-1. **Quarantine** (`engine/claude.py`): web content is read only by tool-less subagents.
-2. **Taint gate** (here): if raw untrusted content still reaches the *main* agent, the turn
-   is *tainted*, and from then on outbound or irreversible actions need a click.
-
-Messages and email always ask, tainted or not. Vault reads never taint (Mohit's call).
-"""
+"""Shared tool policy. Outside text revokes standing email permissions for the session."""
 
 from __future__ import annotations
 
@@ -19,11 +9,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from oni import protected
 from oni.config import get_settings
-from oni.protected import OUTPUT_DIRS
 from oni.shell_words import programs
 
 if TYPE_CHECKING:
     from oni.spaces import TrustedSources
+
+OUTPUT_DIRS = protected.OUTPUT_DIRS
 
 # --- what counts as untrusted content -------------------------------------------------
 
@@ -42,6 +33,8 @@ UNTRUSTED_ONI_TOOLS = (
     "download_attachment",
     "read_imessages",
     "read_whatsapp",
+    "list_chats",
+    "read_chat",
     "fetch_web",
     "browse_",
 )
@@ -57,44 +50,33 @@ EMAIL_TOOLS = ("read_email", "search_email", "get_thread", "list_inbox_threads",
 
 ONI_PREFIX = "mcp__oni__"
 
-# Shell programs that talk to the network. Their output is untrusted; running them with
-# tainted context is also an exfiltration route. ``git clone`` counts, because it brings a stranger's files; Mohit's own
+# Shell programs that talk to the network. Their output is untrusted. ``git clone`` counts, because it brings a stranger's files; Mohit's own
 # fetches and pushes do not.
 NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", "sftp", "http", "https", "telnet", "nscurl", "aria2c",
                     "git clone"}
-# Programs that act through other apps, and so could send, click or start something as Mohit. The sandbox refuses them
-# until he has approved the command.
-MAC_BINARIES = {"osascript", "open", "shortcuts", "automator", "osacompile"}
-# Oni's own switches for approving, untainting and trusting are Mohit's to press. The sandbox closes Oni's ports to every
-# command; this only says so in plain words to a model that tries.
+# Explicit attempts to click Oni's own switches are refused; the shell also blocks direct access to its ports.
 _OWN_SWITCHES = re.compile(r"(?:localhost|127\.|\[?::1\]?|0\.0\.0\.0|:8765)[^\n]*/(?:approvals|trusted\b|spaces/[^\s]*untaint)", re.IGNORECASE)
+_OWN_GUI = re.compile(r"\b(?:oni(?:'s)? (?:dashboard|approval|card)|approve in oni|oni.{0,40}approve|approve.{0,40}oni)\b", re.IGNORECASE)
+_APPROVE = re.compile(r"\b(?:click|press|tap|approve|accept|resolve|grant|trust|untaint)\b", re.IGNORECASE)
 
-# --- what counts as outbound / irreversible -------------------------------------------
+# Recognise clear email sends in shell scripts and Stage goals. This is a guard against mistakes,
+# not a parser for arbitrary programs or an enforcement boundary for apps started outside the sandbox.
+_EMAIL_ACTION = re.compile(r"\b(?:send|forward|reply|deliver)\b", re.IGNORECASE)
+_EMAIL_APP = re.compile(r"\b(?:gmail|outlook|mail\.app|apple mail|smtp|sendmail|e-?mail (?:app|client))\b|application [\"']Mail[\"']", re.IGNORECASE)
+_EMAIL_DIRECT = re.compile(r"\b(?:send|forward|deliver)\s+(?:(?:an?|the|this|that|my|our|new|another)\s+){0,3}(?:e-?mail|mail)\b|\breply\s+to\s+(?:(?:an?|the|this|that|my)\s+){0,2}(?:e-?mail|mail)\b", re.IGNORECASE)
+_SEND_MAIL_PROGRAMS = {"mail", "mailx", "sendmail", "msmtp", "mutt", "s-nail", "swaks"}
 
-# Always ask, even in a clean turn (Mohit's stated exception).
-# Entries ending in "_" match as prefixes; all others must match the whole tool name, so
-# `run_shortcut` never catches `run_shortcut_on_phone` (ungated by Mohit's request, v1 STEPS 112).
-# These carry over v1's standing confirmation rule: anything that sends to another person or changes
-# Gmail / Google Calendar / Apple Calendar / Shortcuts always needs a click.
-ALWAYS_ASK_ONI = (
-    "send_email", "send_imessage", "send_message", "post_",
-    "gmail_modify_labels", "gmail_create_filter", "gmail_delete_filter",
+ALWAYS_ASK_ONI = ("send_email", "iphone_confirm")
+# An existing Apple Calendar event may already have attendees. Calendar.app does not expose a
+# send-notifications switch in its scripting interface, so edits and deletions may notify them.
+POSSIBLE_GUEST_EMAIL = ("calendar_update_event", "calendar_delete_event")
+
+# Failed sends and paid calls must never be silently repeated by a takeover, regardless of approval.
+HARD_TO_UNDO_ONI = ALWAYS_ASK_ONI + POSSIBLE_GUEST_EMAIL + (
+    "send_imessage", "send_message", "post_", "gmail_create_filter",
     "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event",
-    "calendar_create_event", "calendar_update_event", "run_shortcut",
-    "iphone_confirm",  # the one hard stop kept from v1: the iPhone's final order/pay tap
-)
-
-# Ask only when the turn is tainted: money, deletion, anything leaving the machine.
-TAINTED_ASK_ONI = (
-    "runpod_",
-    "elevenlabs_speech",
-    "elevenlabs_sound_effect",
-    "elevenlabs_music",
-    "elevenlabs_dub",
-    "codex_image",
-    "codex_run",
-    "delete_vault_note",
-    "run_claude_code",
+    "runpod_", "elevenlabs_speech", "elevenlabs_sound_effect", "elevenlabs_music", "elevenlabs_dub",
+    "codex_image", "codex_run", "delete_vault_note", "run_claude_code",
 )
 
 WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -110,11 +92,10 @@ class Decision:
     kind: Kind
     reason: str = ""
     voice_approvable: bool = False
-    taint_only: bool = False  # asks only because the session is tainted; an Untaint click releases it
-    mac: bool = False  # a shell command that, once approved, may control other apps
+    taint_only: bool = False  # a standing email permission was suspended by an untrusted read
 
 
-# The only actions an unattended automation may be pre-approved for (v1 Phase 24: messaging-shaped only).
+# Keep loading legacy iMessage permissions for saved automations; texts now run freely.
 PRE_APPROVABLE = ("send_imessage", "send_email")
 
 # Required argument names of the pre-approvable sends. The model often guesses these on a first call (the
@@ -153,12 +134,6 @@ def _norm_recipient(value: Any) -> str:
     return re.sub(r"\s+", "", str(value)).lower()
 
 
-def _is_self_handle(recipient: Any) -> bool:
-    """True when `recipient` is exactly Mohit's own ONI_NOTIFY_HANDLE (never true if that is unset)."""
-    handle = get_settings().notify_handle
-    return bool(handle and recipient and _norm_recipient(recipient) == _norm_recipient(handle))
-
-
 @dataclass
 class TurnState:
     """Per-turn mutable state shared by the taint hook and the permission callback."""
@@ -193,7 +168,7 @@ def _bare(tool_name: str) -> str:
 
 def hard_to_undo(tool_name: str) -> bool:
     """A call that reaches other people or costs money: a second one is never harmless."""
-    return tool_name.startswith(ONI_PREFIX) and _matches(_bare(tool_name), ALWAYS_ASK_ONI + TAINTED_ASK_ONI)
+    return tool_name.startswith(ONI_PREFIX) and _matches(_bare(tool_name), HARD_TO_UNDO_ONI)
 
 
 def uses_network(command: str) -> bool:
@@ -249,18 +224,6 @@ def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: An
     return None
 
 
-def _is_scratch(path: str, cwd: str | None = None) -> bool:
-    roots = [(get_settings().data_dir / "scratch"), *OUTPUT_DIRS]
-    target = protected.real(path, cwd)
-    for root in roots:
-        try:
-            target.relative_to(root.expanduser().resolve())
-            return True
-        except (ValueError, OSError):
-            continue
-    return False
-
-
 # Every argument a tool might take a note or a file from. All are looked at: a call that names a harmless file in one and
 # the protected note in another must not get past.
 _TARGET_KEYS = ("file_path", "notebook_path", "note", "title", "path")
@@ -294,8 +257,29 @@ def changes_trusted_note(tool_name: str, tool_input: dict[str, Any], cwd: str | 
     return writes and any(is_trusted_note(str(tool_input[k]), cwd) for k in _TARGET_KEYS if tool_input.get(k))
 
 
-def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) -> Decision:
-    """Gate decision for one tool call, given the turn's taint state."""
+def _stage_goals(bare: str, tool_input: dict[str, Any]) -> list[tuple[str, str]]:
+    if bare == "backstage":
+        tasks = tool_input.get("tasks") or []
+        if not isinstance(tasks, list):
+            return []
+        return [(str(t.get("app") or ""), str(t.get("goal") or "")) for t in tasks if isinstance(t, dict)]
+    if bare == "iphone":
+        return [("", str(tool_input.get("goal") or ""))]
+    if bare == "form_press":
+        return [("", str(tool_input.get("button") or ""))]
+    return []
+
+
+def _email_goal(app: str, goal: str) -> bool:
+    """Match an explicit send through an email app or a goal naming an email send."""
+    return bool(_EMAIL_DIRECT.search(goal) or (
+        (app.strip().lower() in {"mail", "email"} or _EMAIL_APP.search(f"{app} {goal}"))
+        and _EMAIL_ACTION.search(goal)
+    ))
+
+
+def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState, *, apple_guests: bool | None = None) -> Decision:
+    """Gate decision for one tool call, given the session's taint state."""
     tool_input = tool_input or {}
     bare = _bare(tool_name)
     is_oni = tool_name.startswith(ONI_PREFIX)
@@ -310,39 +294,45 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
         return Decision("deny" if rule[0] == "deny" else "ask", rule[1])
     if tool_name in READ_BUILTINS and path and (why := protected.reading(path, state.cwd)):
         return Decision("deny", why)
+
     command = str(tool_input.get("command", "")) if tool_name == "Bash" else ""
-    if _OWN_SWITCHES.search(command) and uses_network(command):
-        return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot make them")
-    if acts := programs(command) & MAC_BINARIES:
-        return Decision("ask", f"{' and '.join(sorted(acts))} can act through other apps: send, click or start something as you", mac=True)
+    goals = _stage_goals(bare, tool_input) if is_oni else []
+    # Reading a file containing an approval URL does not press a switch.
+    gui = _OWN_GUI.search(command) and _APPROVE.search(command)
+    control = uses_network(command) or programs(command) & {"open", "osascript", "shortcuts"}
+    if (control and (_OWN_SWITCHES.search(command) or gui)) or any(
+        _OWN_GUI.search(f"{app} {goal}") and _APPROVE.search(goal) for app, goal in goals
+    ):
+        return Decision("deny", "Oni cannot click your approval or trust controls")
+    if command and (programs(command) & _SEND_MAIL_PROGRAMS
+                    or re.search(r"\bsmtp(?:lib|s?://)|\bsendmail\s*\(", command, re.IGNORECASE)
+                    or (programs(command) & {"osascript", "shortcuts", "open", "curl", "wget"} and _email_goal("", command))):
+        return Decision("ask", "This shell command sends email")
+    if any(_email_goal(app, goal) for app, goal in goals):
+        return Decision("ask", "This Stage task sends email")
 
     if is_oni and bare in SEND_ARGS:
         missing = [a for a in SEND_ARGS[bare] if not tool_input.get(a)]
         if missing:
             return Decision("deny", f"{bare} needs the arguments {', '.join(SEND_ARGS[bare])} (missing: {', '.join(missing)}). Call it again with those names.")
 
-    # A standing pre-approval covers exactly its tool and recipients, and only on a CLEAN turn: once
-    # untrusted content has been read, a send could be injection-driven, so it asks like any other.
-    if (is_oni and not state.tainted
-            and any(p.covers(bare, tool_input) for p in state.pre_approved)):
-        return Decision("allow")
+    if is_oni and bare == "send_email":
+        if any(p.covers(bare, tool_input) for p in state.pre_approved):
+            if not state.tainted:
+                return Decision("allow")
+            return Decision("ask", "Standing email permission suspended after reading untrusted content", taint_only=True)
+        return Decision("ask", "Sending email needs your approval")
 
-    # An iMessage to Mohit's own notify handle goes to nobody else, so it never asks (his call, 2026-12-15),
-    # tainted or not.
-    if is_oni and bare == "send_imessage" and _is_self_handle(tool_input.get("recipient")):
-        return Decision("allow")
+    if is_oni and bare == "iphone_confirm":
+        return Decision("ask", "The final order or payment needs your approval")
+    if is_oni and bare == "send_message" and _email_goal(str(tool_input.get("app", "")), "send"):
+        return Decision("ask", "Sending email needs your approval")
+    if is_oni and bare == "gmail_create_filter" and tool_input.get("forward_to"):
+        return Decision("ask", "Forwarding future email needs your approval")
+    if is_oni and ((bare in POSSIBLE_GUEST_EMAIL and apple_guests is not False)
+                   or (bare == "google_calendar_create_event" and tool_input.get("attendees"))
+                   or (bare in ("google_calendar_update_event", "google_calendar_delete_event")
+                   and tool_input.get("notify_guests"))):
+        return Decision("ask", "This Calendar change may email guests")
 
-    if is_oni and _matches(bare, ALWAYS_ASK_ONI):
-        return Decision("ask", f"{bare} sends something to another person", voice_approvable=False)
-
-    if not state.tainted:
-        return Decision("allow")
-
-    why = "this session read untrusted content (" + "; ".join(state.taint_reasons) + ")"
-    if is_oni and _matches(bare, TAINTED_ASK_ONI):
-        return Decision("ask", f"{why}, so {bare} needs your click", taint_only=True)
-    if tool_name in WRITE_BUILTINS and path and not _is_scratch(path, state.cwd):
-        return Decision("ask", f"{why}, so writing {path} needs your click", taint_only=True)
-    if tool_name == "Bash":
-        return Decision("ask", f"{why}, so running a shell command needs your click", taint_only=True)
     return Decision("allow")

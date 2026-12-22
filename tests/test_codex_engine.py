@@ -25,7 +25,7 @@ from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
 from oni.engine.toolbox import EVERYDAY, Toolbox
 from oni.events import Event
-from oni.policy import ALWAYS_ASK_ONI, ONI_PREFIX, TAINTED_ASK_ONI, PreApproval, _matches
+from oni.policy import ALWAYS_ASK_ONI, ONI_PREFIX, PreApproval
 from oni.threads import ThreadStore
 from oni.tools.server import build_server
 from oni.usage import UsageTracker
@@ -35,6 +35,8 @@ from .fakes import factory, result
 from .helpers import make_ctx
 
 SEND = tool("send_imessage", "recipient", "message")
+EMAIL = tool("send_email", "to", "subject", "body")
+EMAIL_TEXT = {"to": "a@b.c", "subject": "test", "body": "hi"}
 READ_CHAT = tool("read_imessages", "contact")
 TEXT = {"recipient": "+85200000000", "message": "hi"}
 
@@ -183,45 +185,42 @@ async def test_a_real_child_has_no_key_and_none_of_mohits_own_extras(tmp_path, m
 
 async def test_a_send_waits_for_the_click_and_a_decline_never_runs() -> None:
     async def script(s: Session) -> None:
-        s.answer = await s.call("send_imessage", TEXT)
+        s.answer = await s.call("send_email", EMAIL_TEXT)
         s.say("ok")
 
-    rig = Rig(script, SEND)
+    rig = Rig(script, EMAIL)
     events = await turn(rig, answers=(False,))
     assert rig.tools.calls == [] and "declined" in rig.codex.sessions[0].answer
     card = of(events, "approval_request")[0]
-    assert card["tool"] == "mcp__oni__send_imessage" and card["input"] == TEXT and card["voice_approvable"] is False
-    rig = Rig(script, SEND)
+    assert card["tool"] == "mcp__oni__send_email" and card["input"] == EMAIL_TEXT and card["voice_approvable"] is False
+    rig = Rig(script, EMAIL)
     await turn(rig, answers=(True,))
-    assert rig.tools.calls == [("send_imessage", TEXT)]
+    assert rig.tools.calls == [("send_email", EMAIL_TEXT)]
 
 
 @pytest.mark.parametrize("wrapped", [
-    ("call_tool", {"name": "delete_things", "arguments": {"id": "1"}}),
-    ("call_tool", {"name": "mcp__oni__delete_things", "arguments": '{"id": "1"}'}),
-    ("call_tool", '{"name": " delete_things ", "arguments": {"id": "1"}}'),
-    ("mcp__oni__delete_things", {"id": "1"}),
+    ("call_tool", {"name": "send_email", "arguments": EMAIL_TEXT}),
+    ("call_tool", {"name": "mcp__oni__send_email", "arguments": json.dumps(EMAIL_TEXT)}),
+    ("mcp__oni__send_email", EMAIL_TEXT),
 ])
-async def test_the_caller_cannot_carry_a_call_past_the_gate(wrapped, monkeypatch) -> None:
-    monkeypatch.setattr("oni.policy.ALWAYS_ASK_ONI", (*ALWAYS_ASK_ONI, "delete_things"))
-
+async def test_the_caller_cannot_carry_a_call_past_the_gate(wrapped) -> None:
     async def script(s: Session) -> None:
         s.answer = await s.call(*wrapped)
         s.say("ok")
 
-    rig = Rig(script, tool("delete_things", "id"), SEND)
+    rig = Rig(script, EMAIL)
     events = await turn(rig, answers=(False,))
     for seen in (of(events, "tool_use")[0]["name"], of(events, "approval_request")[0]["tool"]):
-        assert seen == "mcp__oni__delete_things"  # never the wrapper
-    assert of(events, "tool_use")[0]["input"] == {"id": "1"} and rig.tools.calls == []
+        assert seen == "mcp__oni__send_email"
+    assert of(events, "tool_use")[0]["input"] == EMAIL_TEXT and rig.tools.calls == []
 
 
 @pytest.mark.parametrize("call", [
-    ("call_tool", {"name": "call_tool", "arguments": {"name": "send_imessage", "arguments": TEXT}}),
+    ("call_tool", {"name": "call_tool", "arguments": {"name": "send_email", "arguments": EMAIL_TEXT}}),
     ("call_tool", {"name": "Bash", "arguments": {"command": "echo hi"}}),
     ("call_tool", {"name": "Agent", "arguments": {"prompt": "x"}}),
-    ("call_tool", {"name": "list_media", "arguments": {}, "tool": "send_imessage"}),
-    ("call_tool", {"name": ["send_imessage"], "arguments": TEXT}), ("call_tool", {}), ("call_tool", "nonsense"), ("call_tool", [1]),
+    ("call_tool", {"name": "list_media", "arguments": {}, "tool": "send_email"}),
+    ("call_tool", {"name": ["send_email"], "arguments": EMAIL_TEXT}), ("call_tool", {}), ("call_tool", "nonsense"), ("call_tool", [1]),
     ("WebFetch", {"url": "https://x.test"}), ("shell", {"command": "ls"}), ("", {}),
 ])
 async def test_a_call_that_is_not_a_tool_runs_nothing(call) -> None:
@@ -229,7 +228,7 @@ async def test_a_call_that_is_not_a_tool_runs_nothing(call) -> None:
         s.answer = await s.call(*call)
         s.say("ok")
 
-    rig = Rig(script, SEND, tool("list_media"))
+    rig = Rig(script, EMAIL, tool("list_media"))
     events = await turn(rig)
     assert rig.tools.calls == [] and of(events, "tool_use") == [] and rig.codex.sessions[0].last["success"] is False
 
@@ -285,16 +284,15 @@ async def test_both_engines_decide_every_gated_tool_the_same_way(tmp_path, monke
     """Over the real tool server's names, so a new send tool is covered the day it is added."""
     ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
     names = {t.name for t in await build_server(ctx).list_tools()}
-    gated = sorted(n for n in names if _matches(n, ALWAYS_ASK_ONI) or _matches(n, TAINTED_ASK_ONI))
-    assert len(gated) > 20
+    gated = sorted(n for n in names if n in ALWAYS_ASK_ONI)
+    assert set(gated) == set(ALWAYS_ASK_ONI)
     monkeypatch.setattr("oni.engine.gate.final_screen_input", lambda data: asyncio.sleep(0, {"run_id": "p1", "seq": 2}))
     full = {"recipient": "+85200000000", "message": "hi", "to": "a@x.test", "subject": "s", "body": "b", "run_id": "p1"}
     for name in gated:
         for taint in (False, True):
             claude, codex = await decisions(ONI_PREFIX + name, full, taint)
             assert claude == codex, (name, taint)
-            if taint or _matches(name, ALWAYS_ASK_ONI):
-                assert claude[0][0][0] == "ask", (name, taint)
+            assert claude[0][0][0] == "ask", (name, taint)
 
 
 @pytest.mark.parametrize("taint", [False, True])
@@ -304,7 +302,7 @@ async def test_both_engines_decide_every_gated_tool_the_same_way(tmp_path, monke
     ("Edit", {"file_path": "/private/tmp/oni-test-outside/x.md", "old_string": "a", "new_string": "b"}),
 ])
 async def test_both_engines_decide_a_builtin_the_same_way(name, data, taint, monkeypatch) -> None:
-    async def run(self, name, args, mac):  # only the decision matters here
+    async def run(self, name, args):  # only the decision matters here
         return Output("ok")
 
     monkeypatch.setattr("oni.engine.builtins.Builtins.run", run)
@@ -313,51 +311,51 @@ async def test_both_engines_decide_a_builtin_the_same_way(name, data, taint, mon
     assert claude == codex
 
 
-async def test_untrusted_text_taints_the_session_and_untaint_releases_the_card() -> None:
+async def test_untrusted_text_taints_the_session_and_untaint_releases_the_email_card() -> None:
     async def script(s: Session) -> None:
         await s.call("read_imessages", {"contact": "+85299999999"})
-        s.answer = await s.call("Bash", {"command": "echo ran"})
+        s.answer = await s.call("send_email", EMAIL_TEXT)
         s.say("ok")
 
-    rig = Rig(script, READ_CHAT)
+    rig = Rig(script, READ_CHAT, EMAIL)
     thread = rig.threads.create("t")
     kinds = []
-    async for e in rig.engine.run_turn(TurnRequest(thread.id, "x")):
+    async for e in rig.engine.run_turn(TurnRequest(thread.id, "x", pre_approved=(PreApproval("send_email", (EMAIL_TEXT["to"],)),))):
         kinds.append(e.type)
         if e.type == "taint":
-            assert rig.threads.get(thread.id).taint_reasons  # kept for the next turn, on either engine
+            assert rig.threads.get(thread.id).taint_reasons
         if e.type == "approval_request":
             assert "untrusted" in e.data["reason"] and rig.engine.untaint(thread.id) == 1
-    assert kinds.index("taint") < kinds.index("tool_result") and rig.codex.sessions[0].answer == "ran"
+    assert kinds.index("taint") < kinds.index("tool_result") and rig.tools.calls[-1] == ("send_email", EMAIL_TEXT)
     assert not rig.threads.get(thread.id).taint_reasons
 
 
-async def test_taint_from_an_earlier_turn_still_asks() -> None:
+async def test_taint_from_an_earlier_turn_still_allows_bash() -> None:
     async def script(s: Session) -> None:
         await s.call("Bash", {"command": "echo ran"})
         s.say("ok")
 
-    assert "approval_request" in types(await turn(Rig(script), taint="a page was read", answers=(False,)))
+    assert "approval_request" not in types(await turn(Rig(script), taint="a page was read"))
 
 
 async def test_a_standing_pre_approval_works_and_taint_cancels_it() -> None:
     async def script(s: Session) -> None:
-        await s.call("send_imessage", TEXT)
+        await s.call("send_email", EMAIL_TEXT)
         s.say("ok")
 
-    allowed = (PreApproval("send_imessage", (TEXT["recipient"],)),)
-    rig = Rig(script, SEND)
+    allowed = (PreApproval("send_email", (EMAIL_TEXT["to"],)),)
+    rig = Rig(script, EMAIL)
     assert "approval_request" not in types(await turn(rig, pre_approved=allowed)) and len(rig.tools.calls) == 1
-    rig = Rig(script, SEND)
+    rig = Rig(script, EMAIL)
     assert "approval_request" in types(await turn(rig, pre_approved=allowed, taint="x", answers=(False,))) and rig.tools.calls == []
 
 
 async def test_an_approval_nobody_gives_does_not_run() -> None:
     async def script(s: Session) -> None:
-        await s.call("send_imessage", TEXT)
+        await s.call("send_email", EMAIL_TEXT)
         s.say("ok")
 
-    rig = Rig(script, SEND, approvals=ApprovalBroker(timeout_s=0.02))
+    rig = Rig(script, EMAIL, approvals=ApprovalBroker(timeout_s=0.02))
     thread = rig.threads.create("t")
     events = [e async for e in rig.engine.run_turn(TurnRequest(thread.id, "x"))]
     assert of(events, "approval_resolved")[0]["timed_out"] is True and rig.tools.calls == [] and events[-1].type == "result"
@@ -365,17 +363,17 @@ async def test_an_approval_nobody_gives_does_not_run() -> None:
 
 async def test_nothing_else_runs_while_mohit_is_being_asked() -> None:
     async def script(s: Session) -> None:
-        await asyncio.gather(s.call("send_imessage", TEXT), s.call("search_vault", {"query": "x"}))
+        await asyncio.gather(s.call("send_email", EMAIL_TEXT), s.call("search_vault", {"query": "x"}))
         s.say("ok")
 
-    rig = Rig(script, SEND, tool("search_vault", "query"))
+    rig = Rig(script, EMAIL, tool("search_vault", "query"))
     thread = rig.threads.create("t")
     async for e in rig.engine.run_turn(TurnRequest(thread.id, "x")):
         if e.type == "approval_request":
             await asyncio.sleep(0.05)
             assert rig.tools.calls == []
             rig.approvals.resolve(e.data["id"], True)
-    assert [c[0] for c in rig.tools.calls] == ["send_imessage", "search_vault"]
+    assert [c[0] for c in rig.tools.calls] == ["send_email", "search_vault"]
 
 
 async def test_the_final_screen_is_pinned_like_with_claude(monkeypatch) -> None:
@@ -470,9 +468,9 @@ async def test_a_killed_process_ends_the_turn_at_once() -> None:
 async def test_a_process_killed_while_a_card_is_open_runs_nothing() -> None:
     async def script(s: Session) -> None:
         asyncio.get_running_loop().call_later(0.05, s.die)
-        await s.call("send_imessage", TEXT)
+        await s.call("send_email", EMAIL_TEXT)
 
-    rig = Rig(script, SEND)
+    rig = Rig(script, EMAIL)
     thread = rig.threads.create("t")
     events = [e async for e in rig.engine.run_turn(TurnRequest(thread.id, "x"))]
     assert events[-1].type == "error" and rig.tools.calls == [] and rig.approvals.pending() == []
@@ -522,10 +520,10 @@ async def test_a_quiet_codex_is_given_up_on_but_not_while_mohit_decides(monkeypa
     monkeypatch.setattr(app_server, "QUIET_S", 0.05)
 
     async def waits(s: Session) -> None:
-        await s.call("send_imessage", TEXT)
+        await s.call("send_email", EMAIL_TEXT)
         s.say("ok")
 
-    rig = Rig(waits, SEND, approvals=ApprovalBroker(timeout_s=0.3))
+    rig = Rig(waits, EMAIL, approvals=ApprovalBroker(timeout_s=0.3))
     thread = rig.threads.create("t")
     assert [e async for e in rig.engine.run_turn(TurnRequest(thread.id, "x"))][-1].type == "result"
     events = await turn(Rig(lambda s: asyncio.sleep(60)))
@@ -537,10 +535,10 @@ async def test_a_quiet_codex_is_given_up_on_but_not_while_mohit_decides(monkeypa
 
 async def test_stop_while_a_card_is_open_never_runs_the_call() -> None:
     async def script(s: Session) -> None:
-        await s.call("send_imessage", TEXT)
+        await s.call("send_email", EMAIL_TEXT)
         s.say("sent!")
 
-    rig = Rig(script, SEND)
+    rig = Rig(script, EMAIL)
     thread = rig.threads.create("t")
     events = []
     async for e in rig.engine.run_turn(TurnRequest(thread.id, "x")):
@@ -684,7 +682,7 @@ async def test_a_write_that_cannot_work_is_not_a_question(tmp_path) -> None:
     rig = Rig(script)
     events = await turn(rig, taint="a page was read", answers=(True,))  # one card, for the one that can work
     assert [a.startswith("Error") for a in rig.codex.sessions[0].answers] == [True, True, True, False] and path.read_text() == "y"
-    assert len(of(events, "approval_request")) == 1
+    assert len(of(events, "approval_request")) == 0
 
 
 async def test_a_failed_read_of_a_strangers_text_taints_all_the_same() -> None:

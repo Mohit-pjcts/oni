@@ -4,9 +4,8 @@ Every action is a fixed AppleScript, or an ``open``/``shortcuts`` CLI call, run 
 Model-supplied data (a reminder title, a shortcut name) is passed as osascript's own positional ``argv``, never interpolated
 into script source.
 
-Approval is ``oni.policy``'s job, not the tools': ``send_imessage``, ``calendar_create_event``, ``calendar_update_event`` and
-``run_shortcut`` always ask, on a card with these tools' exact arguments. Ungated by Mohit's explicit choice:
-``open_url_in_brave``, Apple ``calendar_delete_event`` and ``compose_whatsapp`` (it only opens a pre-filled draft).
+Approval is handled by ``oni.policy``: changes to Calendar events with guests may email them and therefore ask.
+Other Mac actions run freely. WhatsApp composition opens a pre-filled draft.
 
 UNVERIFIED against the live apps unless noted in STEPS.md: Messages/Photos/Contacts need a one-time macOS Automation click.
 """

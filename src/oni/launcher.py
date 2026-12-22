@@ -19,7 +19,14 @@ from typing import Any
 
 from oni.config import engine_env, get_settings
 from oni.engine import sandbox
-from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
+from oni.policy import (
+    ONI_PREFIX,
+    POSSIBLE_GUEST_EMAIL,
+    UNTRUSTED_BUILTINS,
+    TurnState,
+    decide,
+    taint_reason,
+)
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 
@@ -62,9 +69,12 @@ def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
         return _pre_output("deny", why)
     state = load_state(payload.get("session_id", "default"))
     state.cwd = payload.get("cwd")
-    decision = decide(tool, payload.get("tool_input"), state)
-    if decision.mac:  # one approved command cannot be let out of the sandbox from here, so do not ask for nothing
-        return _pre_output("deny", f"{decision.reason}. The terminal cannot do that: use the oni tools for apps, or ask Mohit to run it.")
+    tool_input = payload.get("tool_input") or {}
+    apple_guests = None
+    if tool.removeprefix(ONI_PREFIX) in POSSIBLE_GUEST_EMAIL:
+        from oni.tools.mac_tools.calendar import calendar_event_has_guests
+        apple_guests = calendar_event_has_guests(str(tool_input.get("event_id") or ""))
+    decision = decide(tool, tool_input, state, apple_guests=apple_guests)
     if decision.kind in ("ask", "deny"):
         return _pre_output(decision.kind, decision.reason)
     return _pre_output("allow")

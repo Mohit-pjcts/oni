@@ -3,8 +3,7 @@
 oni-tools is an MCP *client* of those two stdio servers and re-exposes a curated, renamed surface.
 That allowlist is the enforcement point: raw write tools (`delete_email`, `batch_*`, `report_phishing`,
 `manage-accounts`, ...) are never registered, so the model cannot reach them. The write wrappers keep
-v1's exact capabilities and are named so `oni.policy.ALWAYS_ASK_ONI` always gates them (an approval card
-shows the verbatim arguments). Email reads taint the turn (policy.UNTRUSTED_ONI_TOOLS).
+v1's capabilities. The gate asks before email sends, forwarding filters and Calendar guest notifications. Email reads taint the turn (policy.UNTRUSTED_ONI_TOOLS).
 
 Carried over from v1's interceptors: list/search results are capped at 10 (a Gmail default of 50 full
 threads is a context and cost problem); download tools get their `savePath` forced into Oni's scratch
@@ -166,7 +165,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         """List the Gmail filters (standing rules) that exist."""
         return await gmail("list_filters", {})
 
-    # ---- Gmail writes (always need a click; text-only, never voice-approvable) -----------------------
+    # ---- Gmail writes -----------------------
 
     @server.tool()
     async def send_email(to: list[str], subject: str, body: str, cc: list[str] | None = None,
@@ -180,7 +179,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     @server.tool()
     async def gmail_modify_labels(message_id: str, add_label_ids: list[str] | None = None,
                                   remove_label_ids: list[str] | None = None) -> str:
-        """Add/remove labels on one email. To archive, remove the label 'INBOX'. Needs approval."""
+        """Add/remove labels on one email. To archive, remove the label 'INBOX'."""
         return await gmail("modify_email", {"messageId": message_id, "addLabelIds": add_label_ids or [],
                                             "removeLabelIds": remove_label_ids or []})
 
@@ -188,7 +187,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     async def gmail_create_filter(criteria: dict, add_label_ids: list[str] | None = None,
                                   remove_label_ids: list[str] | None = None, forward_to: str | None = None) -> str:
         """Create a Gmail filter: a STANDING rule that keeps acting on future mail (forwarding sends mail
-        elsewhere). `criteria` keys: from, to, subject, query, negatedQuery, hasAttachment, size. Needs approval."""
+        elsewhere). `criteria` keys: from, to, subject, query, negatedQuery, hasAttachment, size. A forwarding filter needs approval."""
         action: dict[str, Any] = {}
         if add_label_ids:
             action["addLabelIds"] = add_label_ids
@@ -202,7 +201,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     @server.tool()
     async def gmail_delete_filter(filter_id: str) -> str:
-        """Delete a Gmail filter by id (from list_email_filters). Needs approval."""
+        """Delete a Gmail filter by id (from list_email_filters)."""
         return await gmail("delete_filter", {"filterId": filter_id})
 
     # ---- Google Calendar reads -----------------------------------------------------------------------
@@ -247,25 +246,26 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         """The current date and time (use this rather than guessing today's date)."""
         return await cal("get-current-time", {"timeZone": time_zone} if time_zone else {})
 
-    # ---- Google Calendar writes (always need a click) ------------------------------------------------
+    # ---- Google Calendar writes (email notifications need a click) ------------------------------------------------
 
     @server.tool()
     async def google_calendar_create_event(title: str, start: str, end: str, time_zone: str,
                                            calendar_id: str = "primary", location: str = "", description: str = "",
                                            attendees: list[dict] | None = None) -> str:
         """Create a Google Calendar event. start/end are ISO 8601 in `time_zone` (IANA). `attendees` is
-        [{"email": "..."}]; guests are only notified if the approved call includes them. Needs approval."""
+        [{"email": "..."}]; invitations are emailed only with Mohit's approval."""
         return await cal("create-event", {"calendarId": calendar_id, "summary": title, "start": start, "end": end,
                                           "timeZone": time_zone, "location": location, "description": description,
-                                          "attendees": attendees or []})
+                                          "attendees": attendees or [], "sendUpdates": "all" if attendees else "none"})
 
     @server.tool()
     async def google_calendar_update_event(event_id: str, calendar_id: str = "primary", title: str | None = None,
                                            start: str | None = None, end: str | None = None,
                                            time_zone: str | None = None, location: str | None = None,
-                                           description: str | None = None, attendees: list[dict] | None = None) -> str:
+                                           description: str | None = None, attendees: list[dict] | None = None,
+                                           notify_guests: bool = False) -> str:
         """Update a Google Calendar event. Pass only the fields to change. Read the event first with
-        google_calendar_get_event so Mohit can see what is being changed. Needs approval."""
+        google_calendar_get_event. Set notify_guests=true to email guests with Mohit's approval."""
         args: dict[str, Any] = {"calendarId": calendar_id, "eventId": event_id}
         for key, val in (("summary", title), ("start", start), ("end", end), ("timeZone", time_zone),
                          ("location", location), ("description", description), ("attendees", attendees)):
@@ -273,9 +273,10 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
                 args[key] = val
         if len(args) == 2:
             return "Error: nothing to update; pass at least one field."
-        return await cal("update-event", args)
+        return await cal("update-event", {**args, "sendUpdates": "all" if notify_guests else "none"})
 
     @server.tool()
-    async def google_calendar_delete_event(event_id: str, calendar_id: str = "primary") -> str:
-        """Delete a Google Calendar event. Read it first with google_calendar_get_event. Needs approval."""
-        return await cal("delete-event", {"calendarId": calendar_id, "eventId": event_id})
+    async def google_calendar_delete_event(event_id: str, calendar_id: str = "primary", notify_guests: bool = False) -> str:
+        """Delete a Google Calendar event. Read it first with google_calendar_get_event. Set notify_guests=true to email guests with Mohit's approval."""
+        return await cal("delete-event", {"calendarId": calendar_id, "eventId": event_id,
+                                          "sendUpdates": "all" if notify_guests else "none"})

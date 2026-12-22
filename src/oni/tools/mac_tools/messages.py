@@ -38,7 +38,7 @@ def send_imessage(
     recipient: str,
     message: str,
 ) -> str:
-    """Send an iMessage via Messages.app. Mohit is asked to approve this, with the exact details shown, before it runs. There is no way to read past
+    """Send an iMessage via Messages.app. There is no way to read past
     message content with this tool — only sending is supported (see this
     module's own docstring for why).
 

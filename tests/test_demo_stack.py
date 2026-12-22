@@ -155,7 +155,7 @@ async def test_approvals_wait_and_an_answer_finishes_the_turn(demo):
         await until(lambda: len(broker.pending()) == 3)
         waiting = (await http.get("/approvals")).json()
         waiting = waiting if isinstance(waiting, list) else waiting["approvals"]
-        send = next(a for a in waiting if a["tool"].endswith("send_imessage"))
+        send = next(a for a in waiting if a["tool"].endswith("send_email") and a["input"].get("subject") == "Alfama")
         broker.resolve(send["id"], True)
         await until(lambda: any(m.content == APPROVAL.reply for m, _ in _stream(app)))
 

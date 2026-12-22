@@ -147,6 +147,28 @@ end run
 """
 
 
+def calendar_event_has_guests(event_id: str) -> bool | None:
+    """Return whether a current event has attendees; an unreadable event is unknown."""
+    raw = run_osascript("""
+on run argv
+    set theId to item 1 of argv
+    tell application "Calendar"
+        repeat with cal in calendars
+            set theEvents to (every event of cal whose id is theId)
+            if (count of theEvents) > 0 then
+                return count of attendees of item 1 of theEvents
+            end if
+        end repeat
+    end tell
+    return "NOTFOUND"
+end run
+""", [event_id], empty_ok=True)
+    try:
+        return int(raw) > 0
+    except (ValueError, TypeError):
+        return None
+
+
 def _calendar_get_event(event_id: str) -> dict | None:
     """Read back an event's REAL current content by id. Returns None if the
     event can't be found or the response can't be parsed; callers must then
@@ -229,7 +251,7 @@ def calendar_create_event(
     notes: str = "",
 ) -> str:
     """Create an event on Apple Calendar (Calendar.app — NOT Google
-    Calendar). Mohit is asked to approve this, with the exact details shown, before it runs.
+    Calendar).
 
     Args:
         title: Event title.
@@ -270,7 +292,7 @@ def calendar_update_event(
     notes: str | None = None,
 ) -> str:
     """Update an existing Apple Calendar event by id (from
-    calendar_list_events). Mohit is asked to approve this, with the exact details shown, before it runs. Only pass the
+    calendar_list_events). Changes to events with attendees ask for approval. Only pass the
     fields you want to change; all others stay as they are.
 
     Args:
@@ -326,13 +348,8 @@ def calendar_update_event(
 
 
 def calendar_delete_event(event_id: str) -> str:
-    """Delete an existing Apple Calendar event by id (from
-    calendar_list_events). UNGATED — deletes immediately, no confirmation —
-    at the user's own explicit request (2026-08-25), the same category of
-    deliberate weakening as open_url_in_brave's Phase 13 decision and
-    run_shortcut_on_phone's Phase 21 one. Still reads the event back first
-    purely to report what was deleted / refuse cleanly if the id no longer
-    resolves, not as a confirmation step.
+    """Delete an existing Apple Calendar event by id (from calendar_list_events).
+    Deleting an event with attendees may notify them and needs approval.
 
     Args:
         event_id: Id of the event to delete (from calendar_list_events).

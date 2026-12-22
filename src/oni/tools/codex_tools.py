@@ -7,7 +7,7 @@ images land in ``~/.codex/generated_images/<thread_id>/*.png``; the final answer
 Codex can never bill an API key. Codex keeps its own sandbox (Oni's cannot go around it, macOS allows no sandbox in a
 sandbox), so these calls leave out Mohit's Codex config, whose MCP servers and hooks would run outside that sandbox, and
 never get the right to write where a protected file lies (:mod:`oni.protected`). Usage counts against the ChatGPT plan, not dollars, so these
-tools are not ledger-metered, but they are still gated on tainted turns (policy.TAINTED_ASK_ONI).
+tools are not ledger-metered.
 """
 
 from __future__ import annotations

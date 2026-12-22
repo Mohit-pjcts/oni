@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -51,10 +50,10 @@ def test_an_ordinary_command_is_neither_network_nor_a_question(command) -> None:
 
 
 @pytest.mark.parametrize("command", ["osascript -e 'beep'", "ls; open https://x.test/?q=1", "sh -c 'shortcuts run Lights'", "echo $(osascript a.scpt)"])
-def test_a_command_that_acts_through_another_app_asks_whatever_the_session_read(command) -> None:
+def test_a_command_that_acts_through_another_app_runs_whatever_the_session_read(command) -> None:
     for tainted in (False, True):
         decision = decide("Bash", {"command": command}, TurnState("t", tainted=tainted))
-        assert decision.kind == "ask" and decision.mac and not decision.taint_only  # so Untaint does not release it
+        assert decision.kind == "allow"
 
 
 def test_no_shell_text_is_too_strange_to_read() -> None:
@@ -117,8 +116,8 @@ def test_a_file_tool_cannot_write_oni_s_records_or_read_its_keys(tmp_path, monke
     assert decide("Read", {"file_path": str(data / "threads.sqlite")}, inside).kind == "allow"
 
 
-def test_a_file_tool_asks_before_it_changes_what_oni_or_the_mac_runs() -> None:
-    for path in (policy.__file__, str(Path.home() / ".zshrc"), str(Path.home() / "Library/LaunchAgents/x.plist")):
+def test_a_file_tool_asks_before_it_changes_what_oni_runs() -> None:
+    for path in (policy.__file__,):
         decision = decide("Edit", {"file_path": path}, TurnState("t"))
         assert decision.kind == "ask" and not decision.taint_only, path
 
@@ -128,4 +127,4 @@ def test_a_relative_path_means_the_turn_s_folder(note, tmp_path) -> None:
     assert decide("Edit", {"file_path": f"../{TRUSTED_NOTE}"}, state).kind == "ask"
     scratch = get_settings().data_dir / "scratch"
     assert decide("Write", {"file_path": "a.md"}, TurnState("t", tainted=True, cwd=str(scratch))).kind == "allow"
-    assert decide("Write", {"file_path": "a.md"}, TurnState("t", tainted=True, cwd=str(tmp_path))).kind == "ask"
+    assert decide("Write", {"file_path": "a.md"}, TurnState("t", tainted=True, cwd=str(tmp_path))).kind == "allow"

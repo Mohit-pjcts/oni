@@ -55,7 +55,7 @@ def create_shortcut() -> str:
 
 
 def run_shortcut(name: str) -> str:
-    """Run a named macOS Shortcut. Mohit is asked to approve this, with the exact details shown, before it runs.
+    """Run a named macOS Shortcut.
 
     Args:
         name: The exact name of the Shortcut to run, as it appears in the

@@ -159,29 +159,30 @@ async def test_taint_carries_into_the_next_message_of_the_same_process_and_untai
     s = threads.session_for("Kites")
     await say(engine, s.id, "read")
     events = await say(engine, s.id, "write")
-    assert "approval_request" in kinds(events)  # its own turn's queue got the card
+    assert "approval_request" not in kinds(events)
     engine.untaint(s.id)
     await say(engine, s.id, "write again")
     assert started() == 1
     assert [(p, t, type(v)) for p, t, v in states] == [
-        ("read", False, PermissionResultAllow), ("write", True, PermissionResultDeny), ("write again", False, PermissionResultAllow)]
+        ("read", False, PermissionResultAllow), ("write", True, PermissionResultAllow), ("write again", False, PermissionResultAllow)]
     await engine.close()
 
 
-async def test_untaint_while_a_reused_process_waits_for_a_click_releases_it():
+async def test_clearing_taint_does_not_release_an_ordinary_email_card():
     async def script(options, client):
         if client.prompt == "read":
             await read_the_web(options)
         else:
-            client.verdict = await options.can_use_tool(WRITE, OUTSIDE, Agentless())
+            client.verdict = await options.can_use_tool(MAIL, {"to": ["a@b.c"], "subject": "s", "body": "b"}, Agentless())
         yield result(session_of(client))
 
     engine, threads = make(script)
     s = threads.session_for("Kites")
     await say(engine, s.id, "read")
-    async for event in engine.run_turn(TurnRequest(s.id, "write")):
+    async for event in engine.run_turn(TurnRequest(s.id, "email")):
         if event.type == "approval_request":
-            assert engine.untaint(s.id) == 1
+            assert engine.untaint(s.id) == 0
+            engine.approvals.resolve(event.data["id"], True)
     assert started() == 1 and isinstance(FakeClient.last.verdict, PermissionResultAllow)
     await engine.close()
 
@@ -412,8 +413,8 @@ async def test_the_turn_that_takes_a_ready_process_brings_its_own_taint_and_card
     await engine.warm(TurnRequest(NEW, "", **NEW_ONE))
     s = threads.session_for("Kites")
     threads.add_taint(s.id, "a page from a stranger")  # tainted before it was ever answered: a message moved here, say
-    assert "approval_request" in kinds(await say(engine, s.id, "one", **NEW_ONE))
-    assert seen == [(True, PermissionResultDeny)] and started() == 1
+    assert "approval_request" not in kinds(await say(engine, s.id, "one", **NEW_ONE))
+    assert seen == [(True, PermissionResultAllow)] and started() == 1
     await engine.warm(TurnRequest(NEW, "", space="Tea"))
     other, s = s, threads.session_for("Tea")
     await say(engine, s.id, "two", space="Tea")

@@ -29,14 +29,14 @@ def state(**kw):
     return TurnState("t", **kw)
 
 
-def test_pre_approval_covers_exact_recipient_only_on_a_clean_turn():
+def test_legacy_imessage_approval_no_longer_restricts_messages():
     pre = (PreApproval("send_imessage", ("+852 0000 4567",)),)
     assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state(pre_approved=pre)).kind == "allow"
-    assert decide(SEND, {"recipient": "+85299999999", "message": "hi"}, state(pre_approved=pre)).kind == "ask"
-    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "ask"  # no pre-approval
+    assert decide(SEND, {"recipient": "+85299999999", "message": "hi"}, state(pre_approved=pre)).kind == "allow"
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "allow"  # no pre-approval
     tainted = state(pre_approved=pre)
     tainted.mark("read_email returned text written by someone else")
-    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, tainted).kind == "ask"  # injection route closed
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, tainted).kind == "allow"
 
 
 def test_pre_approval_for_email_needs_every_recipient_covered_and_never_other_tools():
@@ -45,7 +45,7 @@ def test_pre_approval_for_email_needs_every_recipient_covered_and_never_other_to
     assert decide(MAIL, ok, state(pre_approved=pre)).kind == "allow"
     assert decide(MAIL, ok | {"cc": ["other@x.com"]}, state(pre_approved=pre)).kind == "ask"
     assert decide(MAIL, ok | {"bcc": ["other@x.com"]}, state(pre_approved=pre)).kind == "ask"
-    assert decide("mcp__oni__gmail_modify_labels", {}, state(pre_approved=pre)).kind == "ask"
+    assert decide("mcp__oni__gmail_modify_labels", {}, state(pre_approved=pre)).kind == "allow"
     assert PreApproval("run_shortcut", ("x",)).covers("run_shortcut", {}) is False  # not a pre-approvable tool
     assert PreApproval("send_email", ()).covers("send_email", ok) is False
 
@@ -357,7 +357,7 @@ def test_malformed_send_is_refused_with_the_right_argument_names_not_asked():
     d = decide(SEND, {"to": "+85200004567", "text": "hi"}, state())
     assert d.kind == "deny" and "recipient" in d.reason and "message" in d.reason
     assert decide(MAIL, {"to": ["a@b.c"], "subject": "s"}, state()).kind == "deny"  # body missing
-    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "ask"  # well-formed still asks
+    assert decide(SEND, {"recipient": "+85200004567", "message": "hi"}, state()).kind == "allow"  # valid messages run freely
 
 
 async def test_allowlisted_turn_gets_no_builtin_tools():

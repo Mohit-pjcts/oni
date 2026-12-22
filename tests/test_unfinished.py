@@ -24,9 +24,9 @@ from oni.policy import PreApproval
 from .fake_codex import Rig, Session, limit_after, pair, run, tool
 from .fakes import FakeClient, result
 
-SEND = "mcp__oni__send_imessage"
-IM = tool("send_imessage", "recipient", "message")
-A, B = {"recipient": "+85200000001", "message": "to A"}, {"recipient": "+85200000002", "message": "to B"}
+SEND = "mcp__oni__send_email"
+IM = tool("send_email", "to", "subject", "body")
+A, B = {"to": "a@b.c", "subject": "Test", "body": "to A"}, {"to": "c@d.e", "subject": "Test", "body": "to B"}
 
 
 async def out_of_plan(options, client):
@@ -44,7 +44,7 @@ def answer(key: str, text: str, error: bool = False) -> UserMessage:
 
 def sends(data: dict):
     async def script(s: Session) -> None:
-        s.answer = await s.call("send_imessage", data)
+        s.answer = await s.call("send_email", data)
         s.say("ok")
     return script
 
@@ -68,19 +68,19 @@ def two_sends(at_once: bool):
 
 
 @pytest.mark.parametrize("at_once", [True, False])
-@pytest.mark.parametrize("standing", [(), (PreApproval("send_imessage", (B["recipient"],)),)])
+@pytest.mark.parametrize("standing", [(), (PreApproval("send_email", (B["to"],)),)])
 async def test_a_no_to_one_message_is_not_pinned_on_the_other(at_once, standing) -> None:
     engine, codex = pair(two_sends(at_once), sends(B), IM)
     asked = []
     async for event in engine.run_turn(TurnRequest(codex.threads.create("t").id, "text both", pre_approved=standing)):
         if event.type == "approval_request":
-            asked.append(event.data["input"]["recipient"])
+            asked.append(event.data["input"]["to"])
             codex.approvals.resolve(event.data["id"], event.data["input"] == B)
     session = codex.codex.sessions[0]
     assert codex.tools.calls == [] and "already made this exact call" in session.answer  # B went out once, by Claude
     told = session.prompt.split("Do not make them again:\n")[1]
     assert "it did not run" in told.split("\n2. ")[0] and "it worked" in told.split("\n2. ")[1]
-    assert asked.count(B["recipient"]) == (0 if standing else 1)
+    assert asked.count(B["to"]) == (0 if standing else 1)
 
 
 @pytest.mark.parametrize(("text", "is_error"), [("Error: Messages got an error: not signed in", False), ("MCP request timed out", True),
@@ -93,7 +93,7 @@ async def test_an_error_is_not_handed_over_as_a_success_or_as_nothing(text, is_e
         async for message in out_of_plan(options, client):
             yield message
 
-    standing = (PreApproval("send_imessage", (A["recipient"],)),)
+    standing = (PreApproval("send_email", (A["to"],)),)
     engine, codex = pair(script, sends(A), IM)
     events = await run(engine, codex, clicks=[False], pre_approved=standing)
     cards = [e.data for e in events if e.type == "approval_request"]
@@ -101,20 +101,20 @@ async def test_an_error_is_not_handed_over_as_a_success_or_as_nothing(text, is_e
     assert len(cards) == 1 and "may have gone through" in cards[0]["reason"]  # the standing yes was used up by the first try
     engine, codex = pair(script, sends(A), IM)
     await run(engine, codex, clicks=[True], pre_approved=standing)
-    assert codex.tools.calls == [("send_imessage", A)]  # a fresh yes is Mohit's to give
+    assert codex.tools.calls == [("send_email", A)]  # a fresh yes is Mohit's to give
 
 
 async def test_a_call_that_never_started_may_simply_be_made() -> None:
     async def script(options, client):
-        yield AssistantMessage(content=[use("a", {"recipient": 5}), use("b", B)], model="m")
-        yield answer("a", "<tool_use_error>InputValidationError: recipient must be a string</tool_use_error>", True)
+        yield AssistantMessage(content=[use("a", {"to": 5}), use("b", B)], model="m")
+        yield answer("a", "<tool_use_error>InputValidationError: to must be a string</tool_use_error>", True)
         yield answer("b", "<tool_use_error>Error: No such tool available: x</tool_use_error>", True)
         async for message in out_of_plan(options, client):
             yield message
 
     engine, codex = pair(script, sends(B), IM)
     await run(engine, codex, clicks=[True])
-    assert codex.codex.sessions[0].prompt.count("it did not run") == 2 and codex.tools.calls == [("send_imessage", B)]
+    assert codex.codex.sessions[0].prompt.count("it did not run") == 2 and codex.tools.calls == [("send_email", B)]
 
 
 def test_a_card_belongs_to_its_call_also_without_an_id() -> None:
@@ -139,14 +139,14 @@ async def hi(options, client):
 
 
 async def dies(s: Session) -> None:
-    await s.call("send_imessage", A)
+    await s.call("send_email", A)
     s.die()
     await asyncio.sleep(30)
 
 
 async def is_stopped(s: Session) -> None:
     s.say("I am sending it now.")
-    await s.call("send_imessage", A)
+    await s.call("send_email", A)
     await asyncio.sleep(30)
 
 
@@ -163,13 +163,13 @@ async def test_the_next_turn_knows_what_a_cut_off_codex_turn_did(ending, next_en
             codex.approvals.resolve(event.data["id"], True)
         if event.type == "tool_result" and ending is is_stopped:
             assert await engine.stop(thread)
-    assert event.type == "error" and codex.tools.calls == [("send_imessage", A)]
+    assert event.type == "error" and codex.tools.calls == [("send_email", A)]
     blocked(codex, next_engine == "codex")
     codex.codex.script = lambda s: asyncio.sleep(0, s.say("yes"))
     async for _ in engine.run_turn(TurnRequest(thread, "did that work?")):
         pass
     prompt = FakeClient.last.prompt if next_engine == "claude" else codex.codex.sessions[-1].prompt
-    assert "send_imessage" in prompt and A["recipient"] in prompt and "it worked" in prompt and "text A that I am late" in prompt
+    assert "send_email" in prompt and A["to"] in prompt and "it worked" in prompt and "text A that I am late" in prompt
     if next_engine == "claude":
         assert FakeClient.last.options.resume is None  # its old session knows nothing of this
     assert not codex.threads.get(thread).carryover  # told once
@@ -203,13 +203,13 @@ async def test_what_was_carried_reaches_the_second_engine_once() -> None:
         if event.type == "approval_request":
             codex.approvals.resolve(event.data["id"], True)
     prompt = codex.codex.sessions[0].prompt
-    assert prompt.count("a kite plan") == 1 and prompt.count(A["recipient"]) == 1 and not codex.threads.get(thread).carryover
+    assert prompt.count("a kite plan") == 1 and prompt.count(A["to"]) == 1 and not codex.threads.get(thread).carryover
 
 
 async def test_a_card_is_taken_off_when_its_turn_dies() -> None:
     async def script(s: Session) -> None:
         asyncio.get_running_loop().call_later(0.05, s.die)
-        await s.call("send_imessage", A)
+        await s.call("send_email", A)
 
     rig = Rig(script, IM)
     events = [e async for e in rig.engine.run_turn(TurnRequest(rig.threads.create("t").id, "x"))]

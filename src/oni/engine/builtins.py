@@ -149,11 +149,11 @@ class Builtins:
 
     # ---- running ------------------------------------------------------------------------------------------------
 
-    async def run(self, name: str, args: dict[str, Any], mac: bool = False) -> Output:
-        """Run a settled call the gate let through. ``mac``: Mohit approved this command controlling other apps."""
+    async def run(self, name: str, args: dict[str, Any]) -> Output:
+        """Run a settled call the gate let through."""
         try:
             if name == "Bash":
-                return await self._bash(args, mac)
+                return await self._bash(args)
             if name == "Grep":
                 return await self._grep(args)
             if name in ("Read", "Write", "Edit"):
@@ -170,12 +170,12 @@ class Builtins:
             self._stop.set()
             raise
 
-    async def _bash(self, args: dict[str, Any], mac: bool) -> Output:
+    async def _bash(self, args: dict[str, Any]) -> Output:
         if why := sandbox.missing():
             return Output(why, ok=False)
         timeout = min(max(int(args.get("timeout") or DEFAULT_TIMEOUT_MS), 1), MAX_TIMEOUT_MS) / 1000
         script = f"unset {' '.join((*BILLING_KEYS, *CODEX_BILLING_KEYS))}\n{args['command']}"  # a login shell's profile may set them again
-        code, out = await self._process([self.shell_prefix, script] if self.shell_prefix else sandbox.command(script, mac), timeout)
+        code, out = await self._process([self.shell_prefix, script] if self.shell_prefix else sandbox.command(script), timeout)
         text = cut(out.rstrip()) or "(no output)"
         if code is None:
             text += f"\n\n[stopped after {timeout:g} seconds]"

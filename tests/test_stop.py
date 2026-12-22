@@ -123,9 +123,9 @@ async def test_a_claude_that_ignores_the_interrupt_is_ended_and_may_do_nothing_m
 async def test_a_yes_that_comes_with_the_stop_does_not_count() -> None:
     """Mohit clicks Approve and Stop in the same moment: the card is answered, and the call must still not run."""
     async def sends(s) -> None:
-        s.answer = await s.call("send_imessage", {"recipient": "+85200000000", "message": "hi"})
+        s.answer = await s.call("send_email", {"to": "test@example.org", "subject": "Test", "body": "hi"})
 
-    rig = Rig(sends, tool("send_imessage", "recipient", "message"))
+    rig = Rig(sends, tool("send_email", "to", "subject", "body"))
     async for event in rig.engine.run_turn(TurnRequest(rig.threads.create("t").id, "x")):
         if event.type == "approval_request":
             rig.approvals.resolve(event.data["id"], True)

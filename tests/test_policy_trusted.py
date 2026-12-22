@@ -41,10 +41,10 @@ def test_space_output_folder_counts_like_scratch(tmp_path: Path, monkeypatch) ->
     tainted = TurnState("t", tainted=True, taint_reasons=["web"])
     assert decide("Write", {"file_path": str(out / "notes.md")}, tainted).kind == "allow"
     d = decide("Write", {"file_path": str(tmp_path / "MATH9100" / "lecture.pdf")}, tainted)
-    assert d.kind == "ask" and d.taint_only
-    assert decide("Write", {"file_path": str(out / ".." / "escape.md")}, tainted).kind == "ask"
+    assert d.kind == "allow"
+    assert decide("Write", {"file_path": str(out / ".." / "escape.md")}, tainted).kind == "allow"
     send = decide("mcp__oni__send_imessage", {"recipient": "a", "message": "b"}, tainted)
-    assert send.kind == "ask" and not send.taint_only  # sends always ask, Untaint never releases them
+    assert send.kind == "allow"
 
 
 def test_trusted_note_edit_always_asks():

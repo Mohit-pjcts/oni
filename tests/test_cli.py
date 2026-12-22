@@ -80,8 +80,8 @@ def test_hook_taint_flow_persists_across_calls():
         "hookSpecificOutput"]["permissionDecision"] == "allow"
     handle_post({"session_id": sid, "tool_name": "Bash", "tool_input": {"command": "curl https://x.test"}})
     after = handle_pre({"session_id": sid, "tool_name": "Bash", "tool_input": {"command": "ls"}})
-    assert after["hookSpecificOutput"]["permissionDecision"] == "ask"
-    assert "untrusted" in after["hookSpecificOutput"]["permissionDecisionReason"]
+    assert after["hookSpecificOutput"]["permissionDecision"] == "allow"
+    assert load_state(sid).tainted
     # a different session is unaffected
     other = handle_pre({"session_id": "other", "tool_name": "Bash", "tool_input": {"command": "ls"}})
     assert other["hookSpecificOutput"]["permissionDecision"] == "allow"
@@ -114,7 +114,7 @@ def test_the_terminal_has_the_same_sandbox_and_no_keys(monkeypatch):
     assert changes["CLAUDE_CODE_SHELL_PREFIX"].endswith("/shell/launch") and changes["RUNPOD_API_KEY"] == "" == changes["ANTHROPIC_API_KEY"]
     assert any(".env" in rule for rule in settings["permissions"]["deny"]) and "PostToolUseFailure" in settings["hooks"]
     ask = {"session_id": "mac", "tool_name": "Bash", "tool_input": {"command": "osascript -e 'beep'"}}
-    assert handle_pre(ask)["hookSpecificOutput"]["permissionDecision"] == "deny"  # it could not work, so it is no question
+    assert handle_pre(ask)["hookSpecificOutput"]["permissionDecision"] == "allow"
 
 
 def test_the_terminal_runs_no_command_without_the_sandbox(monkeypatch):

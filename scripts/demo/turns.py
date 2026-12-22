@@ -57,12 +57,16 @@ Why 0.95 is off:
 
 Source: `Courses/STAT2310/M-M-1 Queue.md`.""")
 
+TEXT = Script([
+    call("send_imessage", {"recipient": "+44 7700 900118", "message": "Yes to the flat."}, "Sent."),
+], "Sent the text.")
+
 APPROVAL = Script([
     think("They want Ines told. Find the plan first, then draft it; the send will ask."),
     search("Lisbon last morning plan", "Projects/Lisbon Trip/Lisbon Itinerary.md: …a slow last morning…"),
     call("contacts_search", {"query": "Ines"}, "Ines Duarte|mobile:+44 7700 900118", 0.6),
-    ask("send_imessage", {"recipient": "+44 7700 900118", "message": "Yes to the Alfama flat. Can you book it today? I'll send my half tonight."},
-        "Sent to Ines Duarte.", "send_imessage sends something to another person"),
+    ask("send_email", {"to": ["ines@example.org"], "subject": "Alfama", "body": "Yes to the Alfama flat. Can you book it today? I'll send my half tonight."},
+        "Sent to Ines Duarte.", "Sending email needs your approval"),
 ], "Sent to Ines: yes to the Alfama flat, and you'll pay your half tonight. I added that as a reminder for 20:00.")
 
 WEB = Script([
@@ -132,9 +136,9 @@ SCENES = {
     "tainted": Script([
         call("read_email", {"message_id": "msg-104"}, "From: bookings@pier.example.net\nSubject: Pier 4\nPlease confirm by replying with your boat length.", 0.8),
         taint("read_email", "read_email returned text written by someone else"),
-        ask("schedule_delete", {"event_id": "study:KELPIE:harbour-test"}, "Deleted.", "this session read untrusted content (read_email returned text "
-            "written by someone else), so schedule_delete needs your click", taint_only=True),
-    ], "Moved the harbour test off the calendar."),
+        ask("send_email", {"to": ["bookings@pier.example.net"], "subject": "Pier 4", "body": "Please release the booking."},
+            "Sent.", "Outside text suspended standing email permission", taint_only=True),
+    ], "Asked the pier to release the booking."),
     "job-send": Script([
         call("read_vault_note", {"note": "Long Run Log"}, "[Areas/Ridge 50/Long Run Log.md]\n24 km with 1100 m of climb", 0.5),
         ask("send_email", {"to": ["priya@example.org"], "subject": "This week's training", "body": "41 km and 1,650 m of climb this week.\n\nThe last descent still hurts."},
@@ -181,8 +185,8 @@ HISTORY: list[tuple[float, str, str, str, Script]] = [  # (days ago + clock time
         "About four hundred and eighty each, and the flat is the largest part.")),
     (4 + 0.08, "dashboard", "Kelpie", "Text Theo that the harbour test moves to Saturday", Script([
         call("contacts_search", {"query": "Theo"}, "Theo Marsh|mobile:+44 7700 900107", 0.6),
-        ask("send_imessage", {"recipient": "+44 7700 900107", "message": "Harbour test moves to Saturday, 08:30 at Pier 4. Can you still tend the line?"},
-            "Sent to Theo Marsh.", "send_imessage sends something to another person")],
+        call("send_imessage", {"recipient": "+44 7700 900107", "message": "Harbour test moves to Saturday, 08:30 at Pier 4. Can you still tend the line?"},
+            "Sent to Theo Marsh.")],
         "Sent. I told Theo Saturday, 08:30 at Pier 4, and asked whether he can still tend the line.")),
     (4 + 0.30, "dashboard", "STAT2310", "Simulate the M/M/1 queue and compare it with the formula, with code", RICH),
     (4 + 0.31, "dashboard", "Kelpie", "And what still blocks the test?", Script([

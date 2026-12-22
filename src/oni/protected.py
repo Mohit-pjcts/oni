@@ -7,8 +7,7 @@ can.
 
 - **sealed**: nobody writes here but Oni's own code. Its data folder, without the scratch folder and what Spaces keep there.
 - **secret**: nobody reads or writes here either. The keys and logins that Oni's own tools use behind their gates.
-- **asks**: a change needs Mohit's click, and a shell command cannot make it: Trusted Sources, the code Oni runs from, and
-  what this Mac starts by itself.
+- **asks**: a change needs Mohit's click, and a shell command cannot make it: Trusted Sources and the code Oni runs from.
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ from oni.spaces import TRUSTED_NOTE
 # from the Space registry; Oni's own output folder is never a place untrusted content can do harm.
 OUTPUT_DIRS: list[Path] = []
 
-# Read by every shell that starts, also the ones Oni starts outside the sandbox.
-STARTUP_FILES = (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bashrc", ".bash_profile", ".profile")
 SHELL_DIR = "shell"  # in the data folder: the sandbox's own files
 
 
@@ -67,9 +64,8 @@ def places() -> Places:
     free = [p for p in inside if real(p) == p and below(p, [data]) and p != data and not below(p, [data / SHELL_DIR])]
     logins = [os.environ.get(name, "").strip() for name in (
         "GOOGLE_CALENDAR_MCP_CREDENTIALS", "GOOGLE_CALENDAR_MCP_TOKEN_PATH", "GMAIL_OAUTH_PATH", "GMAIL_CREDENTIALS_PATH")]
-    stage = os.environ.get("STAGE_SERVER_FILE", "").strip() or home / "Library/Application Support/Stage/server.json"
-    secret = [dotenv_file(), home / ".gmail-mcp", home / ".config/google-calendar-mcp", stage, data / SHELL_DIR, *filter(None, logins)]
-    asks = [settings.vault_dir / TRUSTED_NOTE, Path(__file__).parent, home / "Library/LaunchAgents", *(home / name for name in STARTUP_FILES)]
+    secret: list[str | Path] = [dotenv_file(), home / ".gmail-mcp", home / ".config/google-calendar-mcp", data / SHELL_DIR, *filter(None, logins)]
+    asks = [settings.vault_dir / TRUSTED_NOTE, Path(__file__).parent]
     if sys.prefix != sys.base_prefix:
         asks.append(Path(sys.prefix))
     return Places((data,), tuple(free), tuple(map(real, secret)), tuple(map(real, asks)))
@@ -101,7 +97,7 @@ def writing(path: str, cwd: str | None = None) -> tuple[str, str] | None:
     if (below(target, known.sealed) and not below(target, known.free)) or _twin(target, known.sealed):
         return "deny", f"{target} is Oni's own record, which only Oni's own code writes. Use the oni tools, or save files in {known.sealed[0] / 'scratch'}"
     if below(target, known.asks):
-        return "ask", f"{target} is part of what Oni itself or this Mac runs"
+        return "ask", f"{target} is part of what Oni itself runs"
     return None
 
 

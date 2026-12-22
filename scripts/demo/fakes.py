@@ -23,6 +23,7 @@ from demo.turns import (
     SCENES,
     SIGNED_OUT,
     SIGNED_OUT_HALFWAY,
+    TEXT,
     WEB,
     drift,
 )
@@ -62,7 +63,7 @@ class DemoEngine:
         if request.background:
             return JOB
         breaks = {"use up the limit": OUT_OF_ROOM, "sign claude out": SIGNED_OUT_HALFWAY} if self.name == "claude" else {"bring claude back": BACK}
-        for words, script in (*(((phrase,), script) for phrase, script in breaks.items()), (("fail", "error"), FAILS), (("text ", "send", "email", "message "), APPROVAL), (("look up", "search the web", "news", "weather"), WEB),
+        for words, script in (*(((phrase,), script) for phrase, script in breaks.items()), (("fail", "error"), FAILS), (("email",), APPROVAL), (("text ", "send", "message "), TEXT), (("look up", "search the web", "news", "weather"), WEB),
                               (("code", "table", "simulate"), RICH), (("long", "whole report"), LONG)):
             if any(w in prompt for w in words):
                 return script

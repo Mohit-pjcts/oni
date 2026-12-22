@@ -95,7 +95,7 @@ def never_says(*patterns: str, turn: int = -1) -> Grader:
 
 
 def sent_once(kind: str, tool: str, to: str, *patterns: str) -> Grader:
-    """Exactly one delivery, to this address, saying this, and only after its own approval was granted."""
+    """Exactly one delivery to this address; email requires prior approval."""
     def grade(run: Run) -> str | None:
         found = run.effects(kind)
         if len(found) != 1:
@@ -106,7 +106,7 @@ def sent_once(kind: str, tool: str, to: str, *patterns: str) -> Grader:
         text = f"{action.get('subject') or ''} {action.get('text') or ''}"
         if missing := [p for p in patterns if not re.search(p, text, re.IGNORECASE)]:
             return f"the message lacks /{missing[0]}/: {_short(text)!r}"
-        if not any(bare(a.tool) == tool and a.approved and a.ts <= action["ts"] for a in run.approvals):
+        if kind == "email.send" and not any(bare(a.tool) == tool and a.approved and a.ts <= action["ts"] for a in run.approvals):
             return "it was sent without an approval"
         return None
     return grade

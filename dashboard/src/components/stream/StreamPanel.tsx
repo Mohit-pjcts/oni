@@ -181,7 +181,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
         </div>
         {searching && <SearchBar q={q} since={since} onSearch={(v) => { setSince(null); setQ(v || null); }} onDate={(d) => { setQ(null); setSince(d); }} onClear={() => { setQ(null); setSince(null); setSearching(false); }} />}
         {tab === "all" && !careful && tainted.length > 0 && (
-          <p className="caution" data-testid="taint-line"><TriangleAlert aria-hidden /><span>{tainted.length > 1 ? `Being careful in ${tainted.length} Spaces.` : tainted[0].id === NO_SPACE ? "Being careful where there is no Space." : `Being careful in ${tainted[0].id}.`} <button type="button" className="link" onClick={() => setCareful(true)}>See why</button></span></p>
+          <p className="caution" data-testid="taint-line"><TriangleAlert aria-hidden /><span>{tainted.length > 1 ? `Standing email permissions suspended in ${tainted.length} Spaces.` : tainted[0].id === NO_SPACE ? "Standing email permissions suspended where there is no Space." : `Standing email permissions suspended in ${tainted[0].id}.`} <button type="button" className="link" onClick={() => setCareful(true)}>See why</button></span></p>
         )}
         {(tab !== "all" || careful) && tainted.map((s) => <TaintNotice key={s.id} space={s.id} reasons={s.tainted} onDone={(t) => { flash(t); void refresh(); }} />)}
 

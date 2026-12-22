@@ -1,7 +1,7 @@
 """Codex as a full second engine, on the ChatGPT plan, for when Claude cannot answer (:mod:`oni.engine.failover`).
 
 Codex thinks; Oni does. Every tool Codex has is one Oni handed it, so every call comes back here and passes the same gate
-as Claude's (:mod:`oni.engine.gate`): sends wait for Mohit's click, a tainted session asks, the web is only for the
+as Claude's (:mod:`oni.engine.gate`): email sends wait for Mohit's click, standing email permissions require a trusted session, the web is only for the
 researcher. Codex's own shell, plugins and MCP servers are off (:mod:`oni.engine.app_server`).
 
 A turn is one throwaway Codex session. Oni's transcript is the memory, replayed into each turn, so moving between the
@@ -139,7 +139,7 @@ class _Turn:
         if not ruling.allowed:
             return Output(ruling.message, ok=False), False
         try:
-            return await self._run(call_id, name, data if ruling.input is None else ruling.input, ruling.mac), True
+            return await self._run(call_id, name, data if ruling.input is None else ruling.input), True
         except Exception as exc:
             log.exception("%s failed", name)
             return Output(f"Error: {str(exc) or type(exc).__name__}. It may have run all the same: check before you try again.", ok=False), True
@@ -155,9 +155,9 @@ class _Turn:
         failed = next((call for call in same if call.outcome == "failed" and hard_to_undo(name)), None)
         return None, None if failed is None else f"Claude already tried exactly this and it reported an error ({failed.said[:200]}). It may have gone through all the same."
 
-    async def _run(self, call_id: str, name: str, data: dict[str, Any], mac: bool) -> Output:
+    async def _run(self, call_id: str, name: str, data: dict[str, Any]) -> Output:
         if name in BUILTINS:
-            return await self.builtins.run(name, data, mac)
+            return await self.builtins.run(name, data)
         if name == "ToolSearch":
             return Output(self.box.find(data["query"]))
         if name == RESEARCH:

@@ -31,8 +31,8 @@ from .fake_codex import Session
 from .fakes import factory, login_failure, result
 from .helpers import HangingEngine, Phone, until
 
-SEND = "mcp__oni__send_imessage"
-TEXT = {"recipient": "+85200000000", "message": "hi"}
+SEND = "mcp__oni__send_email"
+TEXT = {"to": "a@b.c", "subject": "Test", "body": "hi"}
 
 
 class Rig:
@@ -78,7 +78,7 @@ def sends(broker: ApprovalBroker, *messages: str):
     """A Claude engine that tries to send each message, one after another, and then ends its turn normally."""
     async def script(options, client):
         for n, message in enumerate(messages):
-            call = TEXT | {"message": message}
+            call = TEXT | {"body": message}
             yield AssistantMessage(content=[ToolUseBlock(id=str(n), name=SEND, input=call)], model="m")
             await options.can_use_tool(SEND, call, ToolPermissionContext())
         yield AssistantMessage(content=[TextBlock(text="That is all I could do.")], model="m")
@@ -100,9 +100,9 @@ async def answer(broker: ApprovalBroker, *approved: bool) -> None:
 async def test_a_scheduled_send_nobody_approved_is_failed_and_told() -> None:
     rig = Rig(sends(ApprovalBroker(timeout_s=0.05), "hi"))
     got = await rig.ended(await rig.fire())
-    assert got.status == "failed" and "send_imessage" in got.note and "approv" in got.note
+    assert got.status == "failed" and "send_email" in got.note and "approv" in got.note
     assert "already called" not in got.note  # it was held back, so it never ran
-    assert len(rig.phone.sent) == 1 and "send_imessage" in rig.phone.sent[0]
+    assert len(rig.phone.sent) == 1 and "send_email" in rig.phone.sent[0]
 
 
 async def test_a_repeating_send_nobody_approved_does_not_show_as_done() -> None:
@@ -117,7 +117,7 @@ async def test_a_send_mohit_declined_is_recorded_without_a_message() -> None:
     task = await rig.fire()
     await answer(broker, False)
     got = await rig.ended(task)
-    assert got.status == "cancelled" and "declined: send_imessage" in got.note and rig.phone.sent == []
+    assert got.status == "cancelled" and "declined: send_email" in got.note and rig.phone.sent == []
 
 
 async def test_declining_one_wording_and_approving_the_next_is_done() -> None:
@@ -140,7 +140,7 @@ async def test_an_automation_whose_send_nobody_approved_is_an_error() -> None:
     rig = Rig(sends(ApprovalBroker(timeout_s=0.05), "hi"))
     a = rig.automations.create("Ping", "text Sam")  # nothing pre-approved
     r = await rig.automation_runner.run(a)
-    assert r.status == "error" and "send_imessage" in r.error and rig.automations.runs(a.id)[0]["status"] == "error"
+    assert r.status == "error" and "send_email" in r.error and rig.automations.runs(a.id)[0]["status"] == "error"
     assert len(rig.phone.sent) == 1 and "failed" in rig.phone.sent[0]
 
 
@@ -221,7 +221,7 @@ async def test_an_unapproved_send_is_still_failed_when_a_restart_follows() -> No
     again = Rig()
     await again.recover()
     got = await again.ended(task)
-    assert got.status == "failed" and "send_imessage" in got.note and len(again.phone.sent) == 1
+    assert got.status == "failed" and "send_email" in got.note and len(again.phone.sent) == 1
 
 
 async def test_a_task_cut_off_by_a_restart_names_the_tools_it_had_called() -> None:

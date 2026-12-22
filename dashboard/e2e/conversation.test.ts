@@ -25,13 +25,13 @@ describe("the conversation", () => {
     await page.context().close();
   });
 
-  it("asks before it sends a message, and does what you answer", async () => {
+  it("asks before it sends an email, and does what you answer", async () => {
     const { page } = await visit(chrome(), stack().url);
     for (const [button, outcome] of [["Don't send", /declined|didn't|not sent|won't|haven't/i], ["Send", /sent/i]] as const) {
-      await say(page, "text the crew that I'm on my way");
+      await say(page, "email the crew that I'm on my way");
       const gate = page.getByTestId("inline-approval").getByTestId("interrupt-gate");
       await gate.waitFor();
-      expect(await gate.textContent()).toContain("Ines Duarte");  // a number alone does not say who will read it
+      expect(await gate.textContent()).toContain("ines@example.org");
       await gate.getByRole("button", { name: new RegExp(`^${button}`) }).click();
       await gate.waitFor({ state: "detached" });
       await expect.poll(() => settled(page).textContent(), { timeout: 15_000 }).toMatch(outcome);
@@ -42,7 +42,7 @@ describe("the conversation", () => {
 
   it("keeps a question in reach on every other page", async () => {
     const { page } = await visit(chrome(), stack().url);
-    await say(page, "text the crew that I'm late");
+    await say(page, "email the crew that I'm late");
     await page.getByTestId("inline-approval").waitFor();
     await page.getByTestId("nav-rail-board").click();
     await page.getByTestId("foreign-approvals").getByRole("button", { name: "Look at it" }).click();

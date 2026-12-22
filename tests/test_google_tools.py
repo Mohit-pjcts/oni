@@ -68,7 +68,11 @@ async def test_filter_and_calendar_update_validation(setup):
     assert bridge.calls[-1][2]["action"] == {"removeLabelIds": ["INBOX"], "forward": "a@b.co"}
     assert "nothing to update" in await call(server, "google_calendar_update_event", event_id="e")
     await call(server, "google_calendar_update_event", event_id="e", title="New", location="")
-    assert bridge.calls[-1][2] == {"calendarId": "primary", "eventId": "e", "summary": "New", "location": ""}
+    assert bridge.calls[-1][2] == {"calendarId": "primary", "eventId": "e", "summary": "New", "location": "", "sendUpdates": "none"}
+    await call(server, "google_calendar_delete_event", event_id="e", notify_guests=True)
+    assert bridge.calls[-1][2]["sendUpdates"] == "all"
+    await call(server, "google_calendar_delete_event", event_id="e")
+    assert bridge.calls[-1][2]["sendUpdates"] == "none"
 
 
 async def test_missing_configuration_is_a_clear_error(tmp_path, monkeypatch):
@@ -86,10 +90,10 @@ def test_email_reads_taint_and_writes_always_ask():
         assert taint_reason(f"mcp__oni__{tool}", {}), tool
     assert taint_reason("mcp__oni__list_email_labels", {}) is None
     assert taint_reason("mcp__oni__google_calendar_events", {}) is None
-    for tool in ("send_email", "gmail_modify_labels", "gmail_create_filter", "gmail_delete_filter",
-                 "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event"):
-        d = decide(f"mcp__oni__{tool}", {"to": ["a@b.c"], "subject": "s", "body": "b"}, TurnState("t"))
-        assert d.kind == "ask" and not d.voice_approvable, tool
+    for tool in ("gmail_modify_labels", "gmail_delete_filter", "google_calendar_create_event",
+                 "google_calendar_update_event", "google_calendar_delete_event"):
+        assert decide(f"mcp__oni__{tool}", {}, TurnState("t")).kind == "allow"
+    assert decide("mcp__oni__gmail_create_filter", {"forward_to": "a@b.co"}, TurnState("t")).kind == "ask"
 
 
 def test_scratch_helper_creates_directory():

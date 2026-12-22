@@ -29,6 +29,7 @@ const DOES: Record<string, string> = {
   list_board_tasks: "check your board", add_board_task: "add $title! to your board", update_board_task: "update a task on your board", move_board_task: "move a task on your board", delete_board_task: "delete a task from your board",
   schedule_list: "check your calendar", schedule_add: "add $title! to your calendar", schedule_update: "change an event in your calendar", schedule_delete: "remove an event from your calendar",
   schedule_task: "schedule a task", list_scheduled_tasks: "check the scheduled tasks", cancel_scheduled_task: "cancel a scheduled task",
+  list_chats: "list chats in $app!", read_chat: "read a chat in $app!", send_message: "send a message in $app!",
   backstage: "work in $app! in the background", stage_status: "check the background work", stop_backstage: "stop the background work", backstage_look: "look at a window", backstage_screenshot: "take a picture of a window",
   onstage: "look at your screen", iphone: "use your iPhone", iphone_confirm: "press the last button on your iPhone", stop_iphone: "stop using your iPhone",
   form_open: "open the form on $site!", form_read: "read the form", form_fill: "fill in the form", form_press: "press a button on the form", form_login: "sign in to the site",
@@ -136,9 +137,9 @@ export function question(name: string, input: unknown): { title: string; yes: st
 
 /** Why Oni is asking, in human words. */
 export function whyAsked(reason: string, taintOnly: boolean): string {
-  if (taintOnly) return "Oni would normally just do this. It is asking because it has read something here from a source you haven't marked as trusted.";
-  if (/sends something to another person/.test(reason)) return "Anything that goes to another person waits for you.";
-  if (/untrusted content/.test(reason)) return `Oni read ${untrusted(reason)} here, so it checks with you before it changes anything.`;
+  if (taintOnly) return "Oni has a standing email permission for this recipient, but it read content from an untrusted source.";
+  if (/sends something to another person/.test(reason)) return "An email waits for your approval.";
+  if (/untrusted content/.test(reason)) return `Oni read ${untrusted(reason)} here, so it checks with you before sending email.`;
   return clip(reason.replace(/^\w+ /, (w) => (w.includes("_") ? "This " : w)), 220);
 }
 

@@ -13,7 +13,7 @@ export function TaintNotice({ space, reasons, onDone }: { space: string; reasons
   const unique = [...new Map(trusts.map((t) => [`${t.kind}:${t.value}`, t])).values()];
   const untaint = async () => {
     setBusy(true);
-    try { const r = await streamApi.untaint(space); onDone(`${spaceLabel(space)} is back to normal${r.released ? `, and ${r.released} waiting ${r.released === 1 ? "action went" : "actions went"} ahead` : ""}`); }
+    try { const r = await streamApi.untaint(space); onDone(`${spaceLabel(space)} can use standing email permissions again${r.released ? `, and ${r.released} waiting ${r.released === 1 ? "email went" : "emails went"} ahead` : ""}`); }
     catch (e) { onDone((e as Error).message); } finally { setBusy(false); }
   };
   const trust = async (kind: "site" | "sender", value: string) => {
@@ -25,9 +25,9 @@ export function TaintNotice({ space, reasons, onDone }: { space: string; reasons
   return (
     <div className="caution" data-testid="taint-bar">
       <TriangleAlert aria-hidden />
-      <p title={reasons.join("\n")}><strong>{space === NO_SPACE ? "Careful in messages with no Space." : `Careful in ${space}.`}</strong> Oni read {read}, so it asks before it changes or deletes anything.</p>
+      <p title={reasons.join("\n")}><strong>{space === NO_SPACE ? "Untrusted reads outside a Space." : `Untrusted reads in ${space}.`}</strong> Oni read {read}, so standing email permissions are suspended.</p>
       <div>
-        <button type="button" className="link" disabled={busy} title="Let Oni work normally in this Space again" onClick={() => void untaint()}>It's fine this time</button>
+        <button type="button" className="link" disabled={busy} title="Restore standing email permissions for this Space" onClick={() => void untaint()}>Restore email permissions</button>
         {unique.map((t) => <button key={`${t.kind}:${t.value}`} type="button" className="link" disabled={busy} onClick={() => void trust(t.kind, t.value)}>Always trust {t.value}</button>)}
       </div>
     </div>

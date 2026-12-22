@@ -1158,3 +1158,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   start by themselves after a restart of the Mac, as before.
 - Going back: stop both, restore the backup, check out `0e410ba`, `uv sync`, build the dashboard. Whatever Oni saved since is lost.
 - That message took the 5-hour window to 70%, so the rest of the conversation test waits for the reset at 04:00.
+
+## 61. Reserve approvals for email and protected actions (2026-12-23)
+
+- The owner wants fewer interruptions during desktop and chat work. Both engines and the launcher now let chat, apps,
+  shell commands and capped work proceed. Outside reads suspend standing email permissions. Guest mail, forwarding,
+  the final payment and changes to the trust boundary still ask. App launches weaken the sandbox, as ADR 0013 describes.
+- Changed the demo, evaluation fixtures and stop-race check to exercise approval with email. The combined isolated run
+  passed 981 backend tests, including the real macOS sandbox tests, and the dashboard passed 86 unit and 32 browser tests.

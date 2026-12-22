@@ -13,7 +13,7 @@ for a click); ``error`` (Claude signed out, no Codex, providers unreadable); ``o
 503). And three where Claude is out and the real failover engine decides: ``codex`` (login expired, Codex answers), ``limit``
 (usage limit reached, Codex answers) and ``neither`` (Codex is at its own limit too).
 
-In any scenario, what you type picks the turn: "text ..." asks for approval, "look up ..." reads the web and taints,
+In any scenario, what you type picks the turn: "email ..." asks for approval, "look up ..." reads the web and taints,
 "code" or "table" shows rich Markdown, "fail" ends in an error, "long" runs for minutes, anything else searches the Vault.
 "use up the limit" and "sign Claude out" make Claude stop half way, so Codex takes over; "bring Claude back" ends that.
 A message of eight words or more about a "choir" gets the offer to make a Space.
@@ -132,8 +132,8 @@ async def open_scene(app: Any, scenario: str) -> None:
                                    ("OCEN2104", "And list what Kofi still has to check", "report")):
             await stream.submit(text, pinned=space, prompt=f"demo:{scene}")
     elif scenario == "approval":
-        await stream.submit("Tell Ines yes to the Alfama flat", pinned="Lisbon Trip", prompt="demo:send")
-        await stream.submit("Clear Saturday, the pier wrote back", pinned="Kelpie", prompt="demo:tainted")
+        await stream.submit("Email Ines yes to the Alfama flat", pinned="Lisbon Trip", prompt="demo:send")
+        await stream.submit("Email the pier to release the booking", pinned="Kelpie", prompt="demo:tainted")
         job = threads.create("Automation: Sunday training summary", kind="automation")
         turns.start(TurnRequest(job.id, "demo:job-send", background=True))
 

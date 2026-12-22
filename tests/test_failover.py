@@ -103,17 +103,17 @@ async def test_failed_claude_turn_leaves_no_error_text_in_the_transcript():
 
 # ---- Claude stops in the middle, Codex goes on (both real engines, over scripted ends) -----------------------------
 
-TEXT = {"recipient": "+85200000000", "message": "running late"}
-SEND = "mcp__oni__send_imessage"
+TEXT = {"to": "a@b.c", "subject": "Test", "body": "running late"}
+SEND = "mcp__oni__send_email"
 
 
 @pytest.mark.parametrize("kind", ["rate_limit", "login"])
 async def test_a_send_claude_made_is_not_made_again(kind):
     async def goes_on(s):
-        s.answer = await s.call("send_imessage", TEXT)
+        s.answer = await s.call("send_email", TEXT)
         s.say("They know.")
 
-    engine, codex = pair(limit_after((SEND, TEXT, "Sent."), kind=kind), goes_on, tool("send_imessage", "recipient", "message"))
+    engine, codex = pair(limit_after((SEND, TEXT, "Sent."), kind=kind), goes_on, tool("send_email", "to", "subject", "body"))
     events = await run(engine, codex, clicks=[True])
     assert codex.tools.calls == [] and len([e for e in events if e.type == "approval_request"]) == 1
     s = codex.codex.sessions[0]
@@ -123,11 +123,11 @@ async def test_a_send_claude_made_is_not_made_again(kind):
 
 async def test_a_send_that_may_have_gone_out_is_called_unknown_and_a_standing_yes_is_used_up():
     async def goes_on(s):
-        await s.call("send_imessage", TEXT | {"message": "I'm late!"})
+        await s.call("send_email", TEXT | {"body": "I'm late!"})
         s.say("ok")
 
-    engine, codex = pair(limit_after((SEND, TEXT, None)), goes_on, tool("send_imessage", "recipient", "message"))
-    events = await run(engine, codex, clicks=[False], pre_approved=(PreApproval("send_imessage", (TEXT["recipient"],)),))
+    engine, codex = pair(limit_after((SEND, TEXT, None)), goes_on, tool("send_email", "to", "subject", "body"))
+    events = await run(engine, codex, clicks=[False], pre_approved=(PreApproval("send_email", (TEXT["to"],)),))
     assert "may or may not have run" in codex.codex.sessions[0].prompt
     assert len([e for e in events if e.type == "approval_request"]) == 1 and codex.tools.calls == []  # other words: Mohit is asked
 
@@ -166,21 +166,22 @@ async def test_taint_goes_along_to_the_second_engine():
 
     engine, codex = pair(reads, goes_on)
     events = await run(engine, codex, clicks=[False])
-    assert [e.data["tool"] for e in events if e.type == "approval_request"] == ["Bash"]
+    assert [e.data["tool"] for e in events if e.type == "approval_request"] == []
+    assert codex.threads.list()[0].taint_reasons
 
 
 async def test_untaint_reaches_the_engine_that_is_running():
     async def waits(s):
-        s.answer = await s.call("Bash", {"command": "echo ran"})
+        s.answer = await s.call("send_email", TEXT)
         s.say("ok")
 
-    engine, codex = pair(limit_after(), waits)
+    engine, codex = pair(limit_after(), waits, tool("send_email", "to", "subject", "body"))
     thread = codex.threads.create("t")
     codex.threads.add_taint(thread.id, "a page")
-    async for e in engine.run_turn(TurnRequest(thread.id, "x")):
+    async for e in engine.run_turn(TurnRequest(thread.id, "x", pre_approved=(PreApproval("send_email", (TEXT["to"],)),))):
         if e.type == "approval_request":
             assert engine.untaint(thread.id) == 1
-    assert codex.codex.sessions[0].answer == "ran"
+    assert codex.tools.calls == [("send_email", TEXT)]
 
 
 async def test_when_both_are_out_it_says_so_once_with_the_time():

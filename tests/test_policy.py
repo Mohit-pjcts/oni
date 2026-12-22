@@ -32,22 +32,24 @@ def test_clean_turn_runs_unguarded():
     assert decide("mcp__oni__runpod_run", {}, s).kind == "allow"
 
 
-def test_sends_always_ask_even_when_clean():
+def test_email_asks_even_when_clean():
     s = TurnState("t")
     d = decide("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, s)
     assert d.kind == "ask"
     assert d.voice_approvable is False
-    assert decide("mcp__oni__send_imessage", {"recipient": "+85200004567", "message": "hi"}, s).kind == "ask"
+    assert decide("mcp__oni__send_imessage", {"recipient": "+85200004567", "message": "hi"}, s).kind == "allow"
 
 
-def test_tainted_turn_gates_spend_shell_and_outside_writes():
+def test_tainted_turn_allows_spend_shell_and_outside_writes():
     s = TurnState("t")
     assert s.mark("WebFetch returned raw web content") is True
-    assert s.mark("again") is False  # only the first taint is "new"
-    assert decide("mcp__oni__runpod_run", {}, s).kind == "ask"
-    assert decide("mcp__oni__codex_image", {}, s).kind == "ask"
-    assert decide("Bash", {"command": "echo hi"}, s).kind == "ask"
-    assert decide("Write", {"file_path": "/Users/x/notes.txt"}, s).kind == "ask"
+    assert s.mark("again") is False
+    for tool in ("runpod_run", "codex_image", "elevenlabs_speech", "send_message", "backstage", "run_shortcut"):
+        assert decide("mcp__oni__" + tool, {}, s).kind == "allow"
+    for tool in ("list_chats", "read_chat"):
+        assert taint_reason("mcp__oni__" + tool, {})
+    assert decide("Bash", {"command": "echo hi"}, s).kind == "allow"
+    assert decide("Write", {"file_path": "/Users/x/notes.txt"}, s).kind == "allow"
 
 
 def test_tainted_writes_inside_scratch_are_allowed():
@@ -67,11 +69,14 @@ def test_vault_and_benign_tools_stay_allowed_when_tainted():
     assert decide("mcp__oni__notify_me", {}, s).kind == "allow"
 
 
-def test_taint_reasons_are_reported_in_the_ask():
-    s = TurnState("t")
+def test_taint_suspends_standing_email_permission():
+    s = TurnState("t", pre_approved=(policy.PreApproval("send_email", ("a@b.c",)),))
+    data = {"to": ["a@b.c"], "subject": "s", "body": "b"}
+    assert decide("mcp__oni__send_email", data, s).kind == "allow"
     s.mark("WebFetch returned raw web content")
-    d = decide("mcp__oni__runpod_run", {}, s)
-    assert "WebFetch" in d.reason
+    d = decide("mcp__oni__send_email", data, s)
+    assert d.kind == "ask" and d.taint_only
+    assert not decide("mcp__oni__send_email", data | {"cc": ["c@d.e"]}, s).taint_only
 
 
 def test_shell_binary_parsing_handles_pipes_and_subshells():
@@ -80,40 +85,28 @@ def test_shell_binary_parsing_handles_pipes_and_subshells():
     assert not policy.uses_network("grep curl notes.txt")
 
 
-def test_exact_names_do_not_catch_longer_tool_names():
-    # run_shortcut always asks, but run_shortcut_on_phone was made ungated at Mohit's request (v1 STEPS 112)
-    clean = TurnState("t")
-    assert decide("mcp__oni__run_shortcut", {}, clean).kind == "ask"
-    assert decide("mcp__oni__run_shortcut_on_phone", {}, clean).kind == "allow"
-    assert decide("mcp__oni__compose_whatsapp", {}, clean).kind == "allow"  # opens a draft; the human taps Send
-
-
-def test_v1_standing_confirmation_rule_always_asks():
-    clean = TurnState("t")
-    for tool in ("send_email", "send_imessage", "calendar_create_event", "calendar_update_event",
-                 "google_calendar_delete_event", "gmail_create_filter", "gmail_modify_labels"):
-        d = decide(f"mcp__oni__{tool}", {"to": ["a@b.c"], "subject": "s", "body": "b", "recipient": "+85200004567", "message": "hi"}, clean)
-        assert d.kind == "ask" and d.voice_approvable is False, tool
-    assert decide("mcp__oni__calendar_delete_event", {}, clean).kind == "allow"  # Apple delete: ungated by request
-
-
-def test_elevenlabs_spending_tools_are_gated_on_tainted_turns_only():
-    clean, dirty = TurnState("t"), TurnState("t")
-    dirty.mark("fetched a page")
-    for tool in ("elevenlabs_speech", "elevenlabs_sound_effect", "elevenlabs_music"):
-        assert decide(f"mcp__oni__{tool}", {}, clean).kind == "allow", tool
-        assert decide(f"mcp__oni__{tool}", {}, dirty).kind == "ask", tool
-    assert decide("mcp__oni__elevenlabs_credits", {}, dirty).kind == "allow"  # read-only
-
-
-def test_imessage_to_own_handle_never_asks(monkeypatch):
-    from types import SimpleNamespace
-
-    from oni import policy
-
-    monkeypatch.setattr(policy, "get_settings", lambda: SimpleNamespace(notify_handle="+85212345678", data_dir=None))
-    for tainted in (False, True):
-        st = policy.TurnState(thread_id="t", tainted=tainted)
-        own = policy.decide("mcp__oni__send_imessage", {"recipient": "+852 1234 5678", "message": "hi"}, st)
-        other = policy.decide("mcp__oni__send_imessage", {"recipient": "+85299999999", "message": "hi"}, st)
-        assert own.kind == "allow" and other.kind == "ask"
+def test_email_routes_ask_and_ordinary_actions_run():
+    for dirty in (False, True):
+        s = TurnState("t", tainted=dirty)
+        for tool, data in [
+            ("gmail_create_filter", {"forward_to": "a@b.c"}),
+            ("google_calendar_create_event", {"attendees": [{"email": "a@b.c"}]}),
+            ("google_calendar_update_event", {"notify_guests": True}),
+            ("google_calendar_delete_event", {"notify_guests": True}),
+            ("backstage", {"tasks": [{"app": "Brave", "goal": "Send an email via Gmail"}]}),
+            ("backstage", {"tasks": [{"app": "Mail", "goal": "Click Send"}]}),
+            ("iphone", {"goal": "Reply to the email in Outlook"}),
+            ("iphone_confirm", {}),
+        ]:
+            assert decide("mcp__oni__" + tool, data, s).kind == "ask", tool
+        for tool in ("run_shortcut", "run_shortcut_on_phone", "compose_whatsapp", "gmail_create_filter",
+                     "gmail_modify_labels", "gmail_delete_filter", "calendar_create_event",
+                     "google_calendar_create_event", "google_calendar_update_event", "google_calendar_delete_event"):
+            assert decide("mcp__oni__" + tool, {}, s).kind == "allow", tool
+        for tool in ("calendar_update_event", "calendar_delete_event"):
+            assert decide("mcp__oni__" + tool, {}, s, apple_guests=True).kind == "ask"
+            assert decide("mcp__oni__" + tool, {}, s, apple_guests=False).kind == "allow"
+        for command in ("sendmail a@b.c", "osascript -e 'tell application \"Mail\" to send message 1'", "curl smtp://host"):
+            assert decide("Bash", {"command": command}, s).kind == "ask", command
+        assert decide("mcp__oni__backstage", {"tasks": [{"app": "Brave", "goal": "Send an Instagram DM saying my email is a@b.c"}]}, s).kind == "allow"
+        assert decide("mcp__oni__backstage", {"tasks": [{"app": "Oni", "goal": "Click Approve"}]}, s).kind == "deny"

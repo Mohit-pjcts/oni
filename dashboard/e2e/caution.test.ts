@@ -18,7 +18,7 @@ describe("a Space that read something from a stranger", () => {
     });
     for (let round = 0; round < 2; round++) {
       await say(page, "look up slack water for Saturday");
-      await caution(page).getByRole("button", { name: "It's fine this time" }).click({ timeout: 20_000 });
+      await caution(page).getByRole("button", { name: "Restore email permissions" }).click({ timeout: 20_000 });
       await caution(page).waitFor({ state: "detached" });
       await page.locator(".turn-status").waitFor({ state: "detached", timeout: 20_000 });
     }

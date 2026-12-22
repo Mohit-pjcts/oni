@@ -115,7 +115,7 @@ async def test_subagents_run_in_the_foreground_so_the_turn_waits_for_them():
     assert outcome["definition"] is False
 
 
-async def test_taint_then_spend_needs_a_click_and_approve_runs_it():
+async def test_taint_then_spend_runs_without_a_click():
     outcome = {}
 
     async def script(options, client):
@@ -138,7 +138,7 @@ async def test_taint_then_spend_needs_a_click_and_approve_runs_it():
 
     await asyncio.wait_for(consume(), 5)
     types = [e.type for e in events]
-    assert "taint" in types and "approval_request" in types and "approval_resolved" in types
+    assert "taint" in types and "approval_request" not in types
     assert isinstance(outcome["clean"], PermissionResultAllow)  # clean turn: unguarded
     assert isinstance(outcome["tainted"].result(), PermissionResultAllow)  # approved
 
@@ -148,7 +148,7 @@ async def test_declined_approval_denies_the_tool():
 
     async def script(options, client):
         await post(options, "Bash", {"command": "wget http://x.test"})
-        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__runpod_run", {}, ctx()))
+        outcome["r"] = asyncio.ensure_future(options.can_use_tool("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, ctx()))
         yield AssistantMessage(content=[TextBlock(text="x")], model="m")
         await outcome["r"]
         yield result()
@@ -169,7 +169,7 @@ async def test_the_model_is_told_nobody_answered_rather_than_declined():
     outcome = {}
 
     async def script(options, client):
-        outcome["r"] = await options.can_use_tool("mcp__oni__send_imessage", {"recipient": "+1", "message": "x"}, ctx())
+        outcome["r"] = await options.can_use_tool("mcp__oni__send_email", {"to": ["a@b.c"], "subject": "s", "body": "b"}, ctx())
         yield result()
 
     engine, threads, _ = make_engine(script, timeout_s=0.05)
@@ -385,18 +385,16 @@ async def test_the_shell_wrapper_and_the_hidden_keys_reach_the_cli(monkeypatch):
     assert FakeClient.last.options.env["CLAUDE_CODE_SHELL_PREFIX"] == "/evals/own/wrapper"
 
 
-async def test_an_approved_mac_command_gets_its_one_time_number():
+async def test_mac_command_runs_without_grant_or_approval():
     async def script(options, client):
-        client.verdict = await options.can_use_tool("Bash", {"command": "osascript -e 'beep'", "description": "d"}, ctx())
+        client.verdict = await options.can_use_tool("Bash", {"command": "osascript -e 'beep'"}, ctx())
         yield result()
 
-    engine, threads, approvals = make_engine(script)
-    async for event in engine.run_turn(TurnRequest(threads.create().id, "x")):
-        if event.type == "approval_request":
-            assert "oni-grant" not in str(event.data) and event.data["call"] == "tu1"
-            approvals.resolve(event.data["id"], True)
-    given = FakeClient.last.verdict.updated_input
-    assert given["command"].startswith(": oni-grant-") and given["command"].endswith("\nosascript -e 'beep'") and given["description"] == "d"
+    engine, threads, _ = make_engine(script)
+    events = await collect(engine, threads.create().id)
+    assert not any(e.type == "approval_request" for e in events)
+    assert isinstance(FakeClient.last.verdict, PermissionResultAllow)
+    assert FakeClient.last.verdict.updated_input is None
 
 
 async def test_unreadable_bookkeeping_does_not_end_a_claude_turn(monkeypatch):
@@ -414,7 +412,7 @@ async def test_unreadable_bookkeeping_does_not_end_a_claude_turn(monkeypatch):
     assert (await collect(engine, threads.create().id))[-1].data["text"] == "hi"
 
 
-async def test_a_tainted_session_asks_about_every_command():
+async def test_a_tainted_session_does_not_ask_about_commands():
     """The CLI runs `echo` without asking can_use_tool (seen with the real one), unless the hook tells it to ask."""
     async def script(options, client):
         hook, echo = options.hooks["PreToolUse"][0].hooks[0], {"tool_name": "Bash", "tool_input": {"command": "echo hi"}}
@@ -426,4 +424,4 @@ async def test_a_tainted_session_asks_about_every_command():
     engine, threads, _ = make_engine(script)
     await collect(engine, threads.create().id)
     clean, tainted = FakeClient.last.said
-    assert clean == {} and tainted["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert clean == {} and tainted == {}

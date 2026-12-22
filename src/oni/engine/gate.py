@@ -7,6 +7,7 @@ Claude and be missing for Codex.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -15,6 +16,8 @@ from oni.approvals import Answer, ApprovalBroker
 from oni.engine import sandbox
 from oni.events import Event
 from oni.policy import (
+    ONI_PREFIX,
+    POSSIBLE_GUEST_EMAIL,
     UNTRUSTED_BUILTINS,
     Decision,
     TurnState,
@@ -23,6 +26,7 @@ from oni.policy import (
     taint_reason,
 )
 from oni.threads import ThreadStore
+from oni.tools.mac_tools.calendar import calendar_event_has_guests
 from oni.tools.stage_tools import final_screen_input
 from oni.trusted import TrustedLedger
 
@@ -39,7 +43,6 @@ class Ruling:
     allowed: bool
     message: str = ""  # why not, for the model
     input: dict[str, Any] | None = None  # None: as the model gave it
-    mac: bool = False  # Mohit approved this shell command controlling other apps
 
 
 class Gate:
@@ -76,9 +79,14 @@ class Gate:
         of the engine's own."""
         if why := self.refuses(tool, tool_input, agent):
             return Ruling(False, why)
-        decision = decide(tool, tool_input, self.state)
+        apple_guests = None
+        if tool.removeprefix(ONI_PREFIX) in POSSIBLE_GUEST_EMAIL:
+            apple_guests = await asyncio.to_thread(calendar_event_has_guests, str(tool_input.get("event_id") or ""))
+        if self.state.stopped:
+            return Ruling(False, Answer.STOPPED.value)
+        decision = decide(tool, tool_input, self.state, apple_guests=apple_guests)
         if ask:
-            decision = Decision("ask", f"{ask} {decision.reason}".strip(), mac=decision.mac)
+            decision = Decision("ask", f"{ask} {decision.reason}".strip(), taint_only=decision.taint_only)
         if decision.kind == "allow":
             return Ruling(True)
         if tool.endswith("iphone_confirm"):
@@ -99,7 +107,7 @@ class Gate:
         )
         if self.state.stopped:  # approved and stopped in the same moment: Stop wins
             return Ruling(False, Answer.STOPPED.value)
-        return Ruling(True, input=tool_input, mac=decision.mac) if answer else Ruling(False, answer.value)
+        return Ruling(True, input=tool_input) if answer else Ruling(False, answer.value)
 
     async def after(self, tool: str, tool_input: dict[str, Any] | None, response: Any, agent: str | None = None, ok: bool = True) -> None:
         """Taint the session if this result is raw untrusted content. Call before the model sees the result, also when the
