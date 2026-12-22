@@ -816,10 +816,13 @@ final class Listener {
     session += 1
     let id = session
     text = ""
+    before = ""
+    latest = ""
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
     if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true } // nothing leaves the Mac
     request = req
+    if let recording { play(recording, into: req, session: id) } else {
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.channelCount > 0 else { return false }
@@ -827,11 +830,12 @@ final class Listener {
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in self?.request?.append(buf) }
     engine.prepare()
     do { try engine.start() } catch { return false }
+    }
     task = recognizer.recognitionTask(with: req) { [weak self] result, error in
       DispatchQueue.main.async {
         guard let self, self.session == id else { return }
         if let r = result {
-          self.text = r.bestTranscription.formattedString
+          self.text = self.joined(r.bestTranscription.formattedString)
           partial(self.text)
         }
         if error != nil || (result?.isFinal ?? false) { self.finish() }
@@ -840,12 +844,39 @@ final class Listener {
     return true
   }
 
+  /** testing (--hear file): a recorded voice instead of the microphone, at the speed it was spoken */
+  var recording: AVAudioFile?
+  var recordingEnded: (() -> Void)?
+  private func play(_ file: AVAudioFile, into req: SFSpeechAudioBufferRecognitionRequest, session id: Int) {
+    let frames = AVAudioFrameCount(file.processingFormat.sampleRate / 20)
+    Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] t in
+      guard let self, self.session == id else { t.invalidate(); return }
+      guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
+            (try? file.read(into: buf, frameCount: frames)) != nil, buf.frameLength > 0 else { t.invalidate(); self.recordingEnded?(); return }
+      req.append(buf)
+    }
+  }
+
+  private var before = "" // what was said before the recogniser started over
+  private var latest = ""
+
+  /** on-device recognition starts its text again from nothing after a pause: what came before the pause is kept in front of it */
+  private func joined(_ now: String) -> String {
+    let a = latest.lowercased().split(separator: " "), b = now.lowercased().split(separator: " ")
+    let same = zip(a, b).prefix { $0 == $1 }.count
+    if a.count >= 3, b.count <= a.count / 2, same == 0 { before = before.isEmpty ? latest : before + " " + latest }
+    latest = now
+    return before.isEmpty ? now : before + " " + now
+  }
+
   /** stop listening; `done` gets the final text (or what was heard so far, after at most 1.2 s) */
   func stop(_ done: @escaping (String) -> Void) {
     finished = done
     let id = session
-    engine.stop()
-    engine.inputNode.removeTap(onBus: 0)
+    if recording == nil {
+      engine.stop()
+      engine.inputNode.removeTap(onBus: 0)
+    }
     request?.endAudio()
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
       guard let self, self.session == id else { return }
@@ -1135,6 +1166,11 @@ final class App: NSObject, NSApplicationDelegate {
     link.onStatus = { [weak self] s in self?.statusLine.title = s }
     link.onMessage = { [weak self] m in self?.handle(m) }
     link.connect()
+    if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
+      listener.recording = try? AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+      listener.recordingEnded = { [weak self] in self?.stopListening() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.begin(); self?.startListening() }
+    }
 
     box.submit = { [weak self] t in self?.ask(t) }
     box.closed = { [weak self] in self?.previousApp?.activate(); if self?.buddy.view.state == "idle" { self?.buddy.set("idle") } }
@@ -1240,7 +1276,10 @@ final class App: NSObject, NSApplicationDelegate {
     silence() // the mic shouldn't hear the old answer
     buddy.home()
     idleAfter = nil
-    if listener.start(partial: { [weak self] t in self?.buddy.set("listening", t.isEmpty ? "Listening…" : t) }) {
+    if listener.start(partial: { [weak self] t in 
+      self?.buddy.set("listening", t.isEmpty ? "Listening…" : t)
+      if !t.isEmpty { self?.link.send(["type": "partial", "text": t]) } // the agents start while you are still speaking
+    }) {
       buddy.set("listening", "Listening…")
     } else {
       listening = false
@@ -1255,7 +1294,7 @@ final class App: NSObject, NSApplicationDelegate {
     buddy.set("thinking", "One moment")
     listener.stop { [weak self] text in
       guard let self else { return }
-      if text.trimmingCharacters(in: .whitespaces).isEmpty { self.buddy.set("idle"); return }
+      if text.trimmingCharacters(in: .whitespaces).isEmpty { self.link.send(["type": "unheard"]); self.buddy.set("idle"); return }
       self.ask(text)
     }
   }

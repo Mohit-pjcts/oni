@@ -18,6 +18,7 @@ const A = 101 + Math.floor(Math.random() * 800), B = 12 + Math.floor(Math.random
 const CASES: Case[] = [
   { name: "books", say: "open Safari and go to books.toscrape.com | then open the travel category | now go back and open the mystery category", check: (t) => /Mystery/.test(t) && /\b32\b/.test(t) },
   { name: "change", say: "open Safari and go to the-internet.herokuapp.com/checkboxes | tick the first checkbox | no wait untick both of them", check: (t) => (t.match(/checkbox "checkbox \d" \(off\)/g) ?? []).length === 2 },
+  { name: "search", say: "open Safari and go to wikipedia.org | then open the English one and search for Lion Rock", check: (t) => /# Lion Rock|Lion Rock - Wikipedia/.test(t) },
   { name: "sum", say: `open Calculator | and work out ${A} times ${B}`, check: (t) => t.replace(/,/g, "").includes(String(A * B)) },
 ];
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };

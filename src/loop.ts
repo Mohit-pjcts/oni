@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
@@ -247,6 +247,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   let pilotNote: string | undefined; // what the next call must know (a rejected answer, why the last plan failed)
   let pilotStrong = false; // the cheap model went round in circles: the better one gets the rest of this task
   let pilotBlocked = 0;
+  let pilotRead: AxElement[] | undefined; // the read its steps were chosen on
   let pilotMiss = 0; // reads in a row that did not show the next step's control
   const pilotEls = new WeakMap<PlanStep, AxElement>(); // the control each of its steps means
   const pilotBatches = new Map<string, number>(); // the same steps on the same screen: counted, so it never loops
@@ -496,12 +497,15 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     let print = fingerprint(o, task.goal);
     let woken = false;
     if (until && print !== printBefore && until(o)) return o;
+    // the read just taken already shows the next page, and the browser has stopped loading: another read says the same (0.7 s)
+    if (web && acted && print !== printBefore && pageReady(o) && !pageLoading(o)) return o;
     while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
       await sleep(web ? 200 : 120);
       const n = await driver.observe(agent, win, slowOpts);
       if (!n.elements.length) continue;
       const now = fingerprint(n, task.goal);
       const same = now === print;
+      if (process.env.STAGE_LIVE_LOG) console.log(`  settle +${Math.round(performance.now() - t)} read ${n.ms} ms, ${n.elements.length} elements, same ${same}, changed ${now !== printBefore}, loading ${pageLoading(n)}, ready ${pageReady(n)}`);
       print = now; o = n;
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
       const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
@@ -552,10 +556,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (live) {
       if (caughtUp) {
         update("listening");
+        const asked0 = performance.now();
         const more = await live.next(signal);
         if (signal.aborted) return finish("stopped", "stopped by the user");
         if (!more && !unlooked) return finish(null, "", liveSaid || (task.counts.actions ? "done" : "nothing to do was heard"));
-        first = await driver.observe(agent, win, slowOpts);
+        if (performance.now() - asked0 > 250) first = await driver.observe(agent, win, slowOpts); // (words were waiting: the read just taken will do)
         const asks = plainCommand(firstOrder(live.fresh).order, () => undefined);
         const there = asks?.do === "click" ? (n: Awaited<ReturnType<Driver["observe"]>>) => named(n, asks.name).length === 1 : undefined;
         if (printBefore !== undefined) { first = await settle(first, true, there); printBefore = undefined; settled = true; } // the last order's page has to be there first
@@ -585,6 +590,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         else if (plain.do === "click") {
           const hits = named(first, plain.name);
           if (hits.length === 1) { const st: PlanStep = { action: "click", target: hits[0]!.name }; pilotEls.set(st, hits[0]!.el); steps = [st]; carried = first; }
+        } else if (plain.do === "search") {
+          // free words may go on ("search for lion" … "rock"): only when the next order began, or the user has stopped
+          const url = BROWSERS.test(task.app) && (one.more || live.final || live.quietMs > 800) ? searchAddress(first.elements, plain.words) : undefined;
+          if (url) steps = [{ action: "open_url", text: url }];
         } else if (plain.do === "back") { if (BROWSERS.test(task.app)) steps = [{ action: "hotkey", text: "cmd+[" }]; }
         else steps = [{ action: plain.do }];
         if (steps) {
@@ -602,13 +611,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const print = fingerprint(o, task.goal);
     if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
     printBefore = undefined;
+    pilotRead = o.elements;
     const seen = live && PRIVATE_APPS.test(task.app) ? { text: "(this app's contents are not read)", refs: new Map(), names: new Map() } : outline(o, task.goal);
     if (fileOps) seen.text += `\n(contents of ${fileOps.root}, read from the file system:)\n${listTree(fileOps.root).join("\n")}`;
     update("thinking");
     pilotTurns++;
     let turn: PilotTurn;
     try {
-      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, history: prev, note: pilotNote, ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
+      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: prev, note: pilotNote, ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
       turn = await ask().catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
       return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
@@ -665,6 +675,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       return undefined;
     }
     const steps: PlanStep[] = [];
+    // typing puts the cursor in the field itself: a click on it first is a wasted read of the page
+    turn.steps = turn.steps.filter((x, i, all) => !(x.do === "click" && all[i + 1]?.do === "type" && all[i + 1]!.ref === x.ref && x.ref !== undefined));
+    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements);
     let already = 0;
     for (const s of turn.steps) {
       if (s.do === "compute") {
@@ -1362,7 +1375,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (own) {
       const was = pilotEls.get(own) ?? (own.action === "click" && own.target ? obs.elements.find((e) => e.token && e.role === "AXButton" && e.label === own.target) : undefined);
       if (!was && own.action === "click") { planPos++; continue; } // (a "Clear" that is not there: nothing to clear)
-      const el = was ? (obs.elements.includes(was) ? was : refind(obs.elements, was)) : undefined;
+      const el = was ? (obs.elements.includes(was) ? was : refind(obs.elements, was, pilotRead)) : undefined;
       if (was && !el?.token) {
         // not drawn yet, or gone because an earlier step changed the page: look a few times, then decide anew
         if (pilotMiss++ < 4) { step--; await sleep(200); continue; }
@@ -1660,7 +1673,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           const held = (e: AxElement) => obs.elements.find((x) => fieldKey(x) === fieldKey(e));
           const shows = (e?: AxElement) => norm(`${e?.value ?? ""} ${e?.label ?? ""}`).includes(head);
           const elsewhere = head.length >= 4
-            ? after.elements.find((e) => e.token && TEXT_INPUT.has(e.role) && fieldKey(e) && fieldKey(e) !== fieldKey(chosenEl) && shows(e) && !shows(held(e)))
+            ? after.elements.find((e) => e.token && TEXT_INPUT.has(e.role) && fieldKey(e) && fieldKey(e) !== fieldKey(chosenEl) && !(e.role === chosenEl?.role && e.label && e.label === chosenEl.label && !after.elements.some((x) => x.token && fieldKey(x) === fieldKey(chosenEl))) && shows(e) && !shows(held(e)))
             : undefined;
           if (elsewhere?.token) {
             const was = held(elsewhere);

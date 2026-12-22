@@ -46,12 +46,18 @@ export class LiveTalk {
   /** the agent has read everything up to here */
   markSeen(upTo = this.words.length) { this.seen = Math.min(upTo, this.words.length); }
 
+  /** how long the user has been quiet */
+  get quietMs() { return performance.now() - this.heardAt; }
+
   /** the unread words change or stop what was asked before: a plan made from the old words must not be finished */
   get changedMind() { return CHANGE_OF_MIND.test(this.fresh); }
 
   /** there is something new that can be acted on: whole words, not breaking off in the middle of an instruction, after a short pause */
   private get ready() {
     if (this.ended) return true;
+    // the next order has begun, so the one before it is complete: no pause is needed (people rarely pause between two)
+    const one = firstOrder(this.fresh);
+    if (one.more && !HANGING.test(one.order) && performance.now() - this.heardAt >= 60) return true;
     return !!this.fresh && !HANGING.test(this.fresh) && performance.now() - this.heardAt >= PAUSE_MS;
   }
 
@@ -88,6 +94,7 @@ export type Plain =
   | { do: "open_app"; app: string }
   | { do: "open_url"; url: string }
   | { do: "scroll_down" | "scroll_up" | "press_enter" | "press_escape" | "back" }
+  | { do: "search"; words: string }
   | { do: "click"; name: string };
 
 /** words that point at a place instead of naming a control: only the pilot can work those out */
@@ -117,6 +124,8 @@ export function plainCommand(words: string, app: (name: string) => string | unde
   if (/^(?:press|hit) (?:enter|return)$/i.test(w)) return { do: "press_enter" };
   if (/^(?:press|hit) escape$/i.test(w)) return { do: "press_escape" };
   if (/^go back(?: (?:a|one) page)?$/i.test(w)) return { do: "back" };
+  const search = w.match(/^search(?: this site| here)?(?: for)?\s+(?!(?:the web|google|online|on)\b)(.{2,80})$/i)?.[1];
+  if (search && !/\b(on|in) \w+$/i.test(search)) return { do: "search", words: search };
   const open = w.match(/^(?:open|open up|launch|start|switch to|go to|bring up|show me)\s+(?:the\s+)?(.+?)(?:\s+(?:app|website|site))?$/i)?.[1];
   if (open) {
     const found = app(open);

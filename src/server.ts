@@ -380,6 +380,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
    * anything else waits for the whole sentence and goes to Oni as before.
    */
   function hearing(text: string) {
+    if (process.env.STAGE_LIVE_LOG) console.log(`[heard +${((performance.now()) / 1000).toFixed(2)}] ${text.slice(-70)}`);
     if (speaking) {
       speaking.talk.hear(text);
       if (/^\W*stop\W*$/i.test(speaking.talk.fresh)) stop();
