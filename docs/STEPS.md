@@ -1206,3 +1206,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Kept the schedule and recurring jobs side by side on wide screens, stacked on phones. The timeline
   marks upcoming work and the run dialog describes standing email permissions. Checked both themes at
   1440 and 390 pixels with demo data. 86 unit and 31 browser tests passed. Three lint warnings remain.
+
+## 67. Verify the sandbox and live handover (2026-12-23)
+
+- Treat a send goal on Gmail's web domain as email. Running all tests in the actual checkout exposed a hook
+  that tried to read the sandboxed .env. Resolve the data path at launch and defer server configuration until
+  a client command needs it, so the hook can keep its records without granting access to secrets.
+- 973 Python tests passed, plus Ruff, mypy and Stage type checking. The copy matching the installed Stage
+  changes passed 291 tests. Restarted Oni while idle. Health and Stage responded, the served dashboard
+  matched the build and the retired watcher endpoint returned 404. Kept a disconnected private review copy
+  of the vault with the report and migration outside this repo.

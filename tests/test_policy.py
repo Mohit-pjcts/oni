@@ -96,6 +96,7 @@ def test_email_routes_ask_and_ordinary_actions_run():
             ("backstage", {"tasks": [{"app": "Brave", "goal": "Send an email via Gmail"}]}),
             ("backstage", {"tasks": [{"app": "Mail", "goal": "Click Send"}]}),
             ("iphone", {"goal": "Reply to the email in Outlook"}),
+            ("backstage", {"tasks": [{"app": "Brave", "goal": "Press send in mail.google.com"}]}),
             ("iphone_confirm", {}),
         ]:
             assert decide("mcp__oni__" + tool, data, s).kind == "ask", tool

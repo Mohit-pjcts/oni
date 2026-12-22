@@ -12,6 +12,7 @@ Not done yet: mirroring terminal turns into Oni Threads (the dashboard does not 
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -33,7 +34,8 @@ PROMPTS = Path(__file__).resolve().parent / "prompts"
 
 def _state_path(session_id: str) -> Path:
     safe = "".join(c for c in session_id if c.isalnum() or c in "-_") or "default"
-    d = get_settings().data_dir / "launch"
+    # Hooks inherit the resolved directory and need no access to the secret .env file.
+    d = Path(os.environ.get("ONI_DATA_DIR", "~/.oni")).expanduser().resolve() / "launch"
     d.mkdir(parents=True, exist_ok=True)
     return d / f"{safe}.json"
 
@@ -143,4 +145,4 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
     argv += extra_args or []
     # Billing-forcing keys must not reach the child, or it would bill the Console instead of the subscription.
     shell = {} if sandbox.missing() else {"CLAUDE_CODE_SHELL_PREFIX": sandbox.install("launch", (f"{hook} pre", f"{hook} post")), "SHELL": sandbox.SHELL}
-    return argv, engine_env() | shell
+    return argv, engine_env() | shell | {"ONI_DATA_DIR": str(s.data_dir)}

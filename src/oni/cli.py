@@ -94,10 +94,8 @@ async def show(url: str, what: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    s = get_settings()
-    default_url = f"http://{s.server_host}:{s.server_port}"
     p = argparse.ArgumentParser(prog="oni", description="Oni: your personal assistant.")
-    p.add_argument("--url", default=default_url, help=f"backend URL (default {default_url})")
+    p.add_argument("--url", help="Override the configured backend URL")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("chat", help="chat with Oni in the terminal (via the backend)")
     c.add_argument("--space", help="pin messages to a Space")
@@ -122,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
         # Remove (not blank) the billing-forcing keys so the child falls back to the subscription login.
         child_env = {k: v for k, v in (os.environ | changes).items() if v or k not in changes}
         os.execvpe(cmd[0], cmd, child_env)
+    if args.url is None:
+        s = get_settings()
+        args.url = f"http://{s.server_host}:{s.server_port}"
     if args.cmd == "chat":
         return asyncio.run(chat(args.url, args.space, args.model))
     return asyncio.run(show(args.url, args.cmd))

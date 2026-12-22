@@ -62,7 +62,7 @@ _APPROVE = re.compile(r"\b(?:click|press|tap|approve|accept|resolve|grant|trust|
 # Recognise clear email sends in shell scripts and Stage goals. This is a guard against mistakes,
 # not a parser for arbitrary programs or an enforcement boundary for apps started outside the sandbox.
 _EMAIL_ACTION = re.compile(r"\b(?:send|forward|reply|deliver)\b", re.IGNORECASE)
-_EMAIL_APP = re.compile(r"\b(?:gmail|outlook|mail\.app|apple mail|smtp|sendmail|e-?mail (?:app|client))\b|application [\"']Mail[\"']", re.IGNORECASE)
+_EMAIL_APP = re.compile(r"\b(?:gmail|mail\.google\.com|outlook|mail\.app|apple mail|smtp|sendmail|e-?mail (?:app|client))\b|application [\"']Mail[\"']", re.IGNORECASE)
 _EMAIL_DIRECT = re.compile(r"\b(?:send|forward|deliver)\s+(?:(?:an?|the|this|that|my|our|new|another)\s+){0,3}(?:e-?mail|mail)\b|\breply\s+to\s+(?:(?:an?|the|this|that|my)\s+){0,2}(?:e-?mail|mail)\b", re.IGNORECASE)
 _SEND_MAIL_PROGRAMS = {"mail", "mailx", "sendmail", "msmtp", "mutt", "s-nail", "swaks"}
 
