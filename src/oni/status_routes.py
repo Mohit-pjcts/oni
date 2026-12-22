@@ -25,13 +25,14 @@ def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonit
     @api.get("/health")
     async def health():
         snap = usage.snapshot
+        five_hour, seven_day = snap.current()
         down = outage.state()
         return {
             "status": "degraded" if down else "ok",
             "outage": down,
             "engine": engine.name,
             "active_turns": turns.active(),
-            "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,
+            "usage": {"five_hour": five_hour, "seven_day": seven_day, "seen_at": snap.seen_at or None,
                       "status": snap.status, "resets_at": snap.resets_at},
             "answering": "codex" if usage.codex_answers() else "claude",
             "claude_blocked": usage.claude_blocked(),  # login | rate_limit | None: why Claude would refuse a message now

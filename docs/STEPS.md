@@ -1315,3 +1315,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Now, Profile and Guide are marked `oni: true`, as the notes they replace were, so Oni can keep them current.
 - Live-verified through the running backend: a question about open items answered from the new Now note, a note read by its old path,
   and the keeper's first health note. Not yet seen live: a sync through the new layout, a write by Instinct, a scheduled summary.
+
+## 76. Usage survives a restart, and logs that merge (2026-12-23)
+
+- After every restart Oni knew nothing of the Claude windows until the next turn, so the rule that holds background work back at 70%
+  was blind. The last report is now kept in `usage.json`. Each window has its own reset time; a share from before the reset is no
+  longer shown or counted. The API also says when it was seen (`seen_at`), since other Claude sessions use the same windows.
+- The Vault sync was stuck 19 to 21 December on two sides adding to one log. Reproduced on throwaway clones: five files conflict.
+  With `merge=union` for the Write-back Log, Inbox, Working Logs and Journal, every line of both sides survives. Ordinary notes
+  still stop and ask: keeping both versions there could leave two contradicting facts. The keeper removes the second `updated`
+  line such a merge leaves. The rule itself is a `.gitattributes` in the Vault, not added yet: Mohit decides on Vault writes.
+- 1001 tests, Ruff and mypy pass.

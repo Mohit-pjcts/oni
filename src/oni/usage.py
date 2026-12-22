@@ -11,12 +11,18 @@ signed out.
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from oni.outage import OutageMonitor
+
+log = logging.getLogger(__name__)
 
 BACKGROUND_DEFER_ABOVE = 0.70
 NO_RESET_TIME_S = 15 * 60  # a limit that came without a reset time is tried again after this
@@ -29,10 +35,19 @@ class UsageSnapshot:
     status: str = "unknown"  # allowed | allowed_warning | rejected | unknown
     resets_at: int | None = None  # unix seconds, when the limiting window resets
     seen_at: float = 0.0
+    five_hour_resets_at: int | None = None  # each window's own reset
+    seven_day_resets_at: int | None = None
 
     @property
     def limited(self) -> bool:
         return self.status == "rejected"
+
+    def current(self) -> tuple[float | None, float | None]:
+        """What is known of both windows now. A share from before a window's reset says nothing about the new one."""
+        now = time.time()
+        five_reset = self.five_hour_resets_at or self.resets_at
+        return (None if five_reset and five_reset <= now else self.five_hour,
+                None if self.seven_day_resets_at and self.seven_day_resets_at <= now else self.seven_day)
 
 
 class CodexUsage:
@@ -112,24 +127,48 @@ class CodexUsage:
 class UsageTracker:
     """Holds the latest snapshot; updated by the engine as events stream by."""
 
-    def __init__(self) -> None:
-        self.snapshot = UsageSnapshot()
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path  # kept over a restart, or the 70% rule would be blind until the next turn
+        self.snapshot = self._restore()
         self.codex = CodexUsage()
         self.outage: OutageMonitor | None = None  # set by the server; the Claude engine reports into it
         self.stand_in = False  # set by the failover engine: Codex is there to take over
 
+    def _restore(self) -> UsageSnapshot:
+        if self._path is None or not self._path.exists():
+            return UsageSnapshot()
+        try:
+            saved = json.loads(self._path.read_text())
+            return UsageSnapshot(**{f.name: saved[f.name] for f in fields(UsageSnapshot) if f.name in saved})
+        except (OSError, ValueError, TypeError):
+            log.warning("the saved usage could not be read; starting without it")
+            return UsageSnapshot()
+
+    def _save(self) -> None:
+        if self._path is None:
+            return
+        try:
+            tmp = self._path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(asdict(self.snapshot)))
+            os.replace(tmp, self._path)
+        except OSError:
+            log.warning("the usage could not be saved")
+
     def update(self, info_raw: dict[str, Any]) -> UsageSnapshot:
         """Fold one rate-limit event's raw dict into the snapshot."""
         windows = info_raw.get("unifiedWindows") or {}
-        five = (windows.get("five_hour") or {}).get("utilization")
-        seven = (windows.get("seven_day") or {}).get("utilization")
+        five_window, seven_window = windows.get("five_hour") or {}, windows.get("seven_day") or {}
+        five, seven = five_window.get("utilization"), seven_window.get("utilization")
         self.snapshot = UsageSnapshot(
             five_hour=five if five is not None else self.snapshot.five_hour,
             seven_day=seven if seven is not None else self.snapshot.seven_day,
             status=str(info_raw.get("status", "unknown")),
             resets_at=info_raw.get("resetsAt"),
             seen_at=time.time(),
+            five_hour_resets_at=five_window.get("resetsAt") or self.snapshot.five_hour_resets_at,
+            seven_day_resets_at=seven_window.get("resetsAt") or self.snapshot.seven_day_resets_at,
         )
+        self._save()
         return self.snapshot
 
     def claude_blocked(self) -> str | None:
@@ -153,9 +192,7 @@ class UsageTracker:
             return True
         if self.claude_blocked():
             return True
-        s = self.snapshot
-        reset = s.resets_at is not None and s.resets_at <= time.time()  # that window is empty again, whatever was last seen
-        return any(v is not None and v >= BACKGROUND_DEFER_ABOVE for v in (None if reset else s.five_hour, s.seven_day))
+        return any(v is not None and v >= BACKGROUND_DEFER_ABOVE for v in self.snapshot.current())
 
     def should_defer_job(self) -> bool:
         """The same for a job Mohit asked for, which Codex can do while Claude cannot. Claude merely being busy (the 70%

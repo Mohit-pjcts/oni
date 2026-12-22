@@ -126,7 +126,7 @@ def create_app(
         router_embedder = SentenceEmbedder(MODEL_NAME, max_seq_length=256) if has_st and schedule_jobs else NullEmbedder()
     threads = threads or ThreadStore()
     approvals = approvals or ApprovalBroker()
-    usage = usage or UsageTracker()
+    usage = usage or UsageTracker(settings.data_dir / "usage.json")
     notifier = notifier or Notifier(settings)
     outage = usage.outage = OutageMonitor(notifier, quick.probe, stand_in=usage.codex_answers)
     if engine is None:

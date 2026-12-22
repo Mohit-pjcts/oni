@@ -533,7 +533,7 @@ The **Cost** tab reads four sources, independently, so one failing never blanks 
 
 | Card | Source |
 |---|---|
-| **Claude** | The 5-hour and 7-day window fractions the CLI reports with every turn (empty until the first turn after a restart) |
+| **Claude** | The 5-hour and 7-day window fractions the CLI reports with every turn (kept over a restart; empty once a window has reset, until the next turn) |
 | **Codex** | What Codex last told Oni's engine, or the newest `rate_limits` entry in its own session logs (`~/.codex/sessions`), whichever is newer |
 | **ElevenLabs** | `GET /v1/user/subscription`: `character_limit` minus `character_count` |
 | **RunPod** | This month's spend in Oni's ledger against the cap, plus the account balance (read-only GraphQL) |
@@ -723,7 +723,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 | A message went to the wrong Space | Click its chip and pick the right one; that teaches the router. |
 | Oni keeps asking to approve things | The session is tainted. Read the card for the reason, then **Restore email permissions** or **Always trust**. |
 | A send is blocked "needs your click" | Always-ask action: expected. Approve the card in the Stream. |
-| Claude card on Cost is empty | No turn has run since the backend restarted; send one. |
+| Claude card on Cost is empty | The window has reset and no turn has run since; send one. |
 | Codex card looks stale | It shows what Codex last reported; it updates when Codex runs again. |
 | Vault search finds nothing | Check `ONI_VAULT_DIR`; run `uv sync --extra semantic` for embeddings (BM25-only otherwise). |
 | iMessage send or Photos/Contacts fail | One-time macOS **Automation** permission; `read_imessages` needs **Full Disk Access**. |

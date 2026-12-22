@@ -2,7 +2,7 @@
 
 Plain code, no model. It moves a note that landed in the wrong place to its home and leaves its text alone. What needs a
 judgement (two notes with one title, a name two notes claim, a dead link) is listed in ``System/Vault Health.md``, which is
-rewritten only when the list changes. It never edits, merges or deletes a note, and does nothing in the older layout.
+rewritten only when the list changes. It never edits the text of a note, merges or deletes one, and does nothing in the older layout.
 
 Try it: ``python -m oni.vault.keeper <vault>`` reports, ``--tidy`` also moves.
 """
@@ -33,6 +33,7 @@ NOW_DAYS = 7  # "Now" is what every agent reads first: older than this it mislea
 SETTLE_S = 120.0  # a note touched this recently may still be being written
 _LINK = re.compile(r"\[\[([^\]|#^]+)")
 _CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.DOTALL)  # x[["a"]] in R is not a link
+_UPDATED = re.compile(r"^updated:.*\n", re.MULTILINE)
 _TYPE = re.compile(r"^type:\s*['\"]?([\w-]+)", re.MULTILINE)
 
 
@@ -60,9 +61,13 @@ def home(root: Path, rel: Path, text: str) -> Path | None:
     return OLD_FOLDERS[top] / rel if top in OLD_FOLDERS else None
 
 
+def _git_is_busy(root: Path) -> bool:
+    return any((root / ".git" / f).exists() for f in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "index.lock"))
+
+
 def tidy(root: Path, now: float | None = None) -> list[tuple[str, str]]:
     """Move misplaced notes home. Never over another note, nor while Git is in the middle of a merge."""
-    if not organized(root) or any((root / ".git" / f).exists() for f in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "index.lock")):
+    if not organized(root) or _git_is_busy(root):
         return []
     now = time.time() if now is None else now
     notes = _notes(root)
@@ -87,6 +92,26 @@ def tidy(root: Path, now: float | None = None) -> list[tuple[str, str]]:
             continue
         moved.append((str(rel), str(target)))
     return moved
+
+
+def one_date(root: Path) -> int:
+    """After Git kept both sides of a log its front matter can hold two ``updated`` lines: keep the newest."""
+    fixed = 0
+    for path in _notes(root):
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        body = strip_frontmatter(text)
+        head = text[: len(text) - len(body)]
+        lines = _UPDATED.findall(head)
+        if len(lines) < 2:
+            continue
+        newest = max(lines, key=lambda line: re.sub(r"[^\d-]", "", line.split(":", 1)[1]))
+        rest = _UPDATED.sub("", head)
+        path.write_text(rest[: rest.rindex("---")] + newest + "---\n" + body)
+        fixed += 1
+    return fixed
 
 
 def check(root: Path, today: date | None = None) -> dict[str, list[str]]:
@@ -163,6 +188,8 @@ def keep(root: Path, log_change: Callable[[str], None]) -> list[tuple[str, str]]
     """The hourly job: tidy, say so in the Write-back Log, and refresh the health note."""
     if not organized(root):
         return []
+    if not _git_is_busy(root):
+        one_date(root)
     moved = tidy(root)
     if moved:
         shown = "; ".join(f"{a} → {b}" for a, b in moved[:10]) + (f" and {len(moved) - 10} more" if len(moved) > 10 else "")

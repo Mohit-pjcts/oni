@@ -109,3 +109,10 @@ def test_an_old_now_note_is_flagged(root):
     note(root, "System/Now.md", kind="status", extra="updated: '2026-12-01'\n")
     assert keeper.check(root, date(2026, 12, 8)) == {}
     assert keeper.check(root, date(2026, 12, 9))["Out of date"] == ["System/Now.md, last updated 2026-12-01"]
+
+
+def test_two_dates_after_a_merge_become_the_newest(root):
+    path = root / "System/Inbox.md"
+    path.write_text("---\ntype: inbox\nupdated: '2026-12-25'\nupdated: 2026-12-24\ntags:\n- a\n---\nupdated: in the text\nupdated: twice\n")
+    keeper.keep(root, lambda _: None)
+    assert path.read_text() == "---\ntype: inbox\ntags:\n- a\nupdated: '2026-12-25'\n---\nupdated: in the text\nupdated: twice\n"

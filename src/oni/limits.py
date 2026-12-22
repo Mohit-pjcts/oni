@@ -33,7 +33,8 @@ CACHE_SECONDS = 60.0  # the remote reads (ElevenLabs, RunPod) are cached this lo
 
 def claude(snap: UsageSnapshot) -> dict[str, Any]:
     """The Claude subscription windows as last reported (they update whenever a turn runs)."""
-    return {"five_hour": snap.five_hour, "seven_day": snap.seven_day, "status": snap.status,
+    five_hour, seven_day = snap.current()
+    return {"five_hour": five_hour, "seven_day": seven_day, "status": snap.status,
             "resets_at": snap.resets_at, "seen_at": snap.seen_at or None}
 
 
