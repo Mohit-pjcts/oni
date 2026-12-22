@@ -7,7 +7,7 @@ import { TextBlock } from "./TextBlock";
  * encoded — is decoded first, so it reads as structure instead of one long
  * escaped line; any other string is returned untouched.
  */
-export function prettyJson(value: unknown): string {
+function prettyJson(value: unknown): string {
   let data = value;
   if (typeof data === "string") {
     try {

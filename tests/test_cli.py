@@ -12,7 +12,7 @@ from oni.events import Event
 from oni.launcher import build_command, handle_post, handle_pre, load_state
 from oni.server import create_app
 
-from .test_server import FakeEngine
+from .helpers import FakeEngine
 
 
 async def lines(text):

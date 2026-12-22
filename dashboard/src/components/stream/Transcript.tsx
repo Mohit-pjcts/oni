@@ -21,7 +21,7 @@ const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "Read", "NotebookEdit"
 /** A finished turn shows this many steps; the rest fold behind one line. */
 const SHOWN = 3;
 
-export interface ToolStep {
+interface ToolStep {
   kind: "tool"; id: string; name: string; input: unknown; agent: string | null; status: StepStatus; preview: string | null;
   stageRunId?: string | null; onstage?: OnstageEntry | null;
 }
@@ -116,7 +116,7 @@ function Detail({ step }: { step: ToolStep }) {
   );
 }
 
-export const ToolLine = memo(function ToolLine({ step, n, stop }: { step: ToolStep; n: number; stop: string }) {
+const ToolLine = memo(function ToolLine({ step, n, stop }: { step: ToolStep; n: number; stop: string }) {
   const [open, setOpen] = useState(false);
   const { text, gist } = say(step);
   return (

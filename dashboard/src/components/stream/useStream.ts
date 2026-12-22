@@ -4,7 +4,7 @@ import { streamApi, streamEvents, type SpaceInfo, type SpaceState, type StreamEv
 import { recall, remember } from "@/lib/remember";
 import { initialState, preview, reduce, type Filter, type LiveStep, type Outgoing } from "./model";
 
-export const PAGE = 40;
+const PAGE = 40;
 const OUTBOX = "oni-outbox";
 const SPACE_EVENTS = new Set(["message", "running", "reply", "refiled", "cancelled", "untainted", "rollover", "turn.taint", "turn.error"]);
 export const isSpaceEvent = (e: StreamEvent) => SPACE_EVENTS.has(e.type);

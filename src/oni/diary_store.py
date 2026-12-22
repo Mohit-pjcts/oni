@@ -43,8 +43,6 @@ def _vault():
 
 DIARY_SUBDIR = "Diary"
 
-_MAX_SNIPPET_CHARS = 200
-
 
 @dataclass
 class DiaryEntry:
@@ -108,19 +106,6 @@ def write_diary_entry(content: str, entry_date: date | None = None) -> DiaryEntr
     path.write_text(_render(entry_date, content, created=created, updated=updated))
     return DiaryEntry(
         entry_date=entry_date.isoformat(), content=content.rstrip("\n"), created_at=created, updated_at=updated
-    )
-
-
-def get_diary_entry(entry_date: date) -> DiaryEntry | None:
-    path = _path_for(entry_date)
-    if not path.exists():
-        return None
-    raw = path.read_text()
-    return DiaryEntry(
-        entry_date=entry_date.isoformat(),
-        content=_strip_frontmatter(raw).rstrip("\n"),
-        created_at=_frontmatter_field(raw, "created") or entry_date.isoformat(),
-        updated_at=_frontmatter_field(raw, "updated"),
     )
 
 

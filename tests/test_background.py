@@ -10,9 +10,13 @@ from oni.engine.failover import FailoverEngine
 from oni.events import Event
 from oni.policy import PreApproval, TurnState, decide
 from oni.scheduler import HKT, ticker
+from oni.server import create_app
 from oni.threads import ThreadStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
+
+from .fakes import make_engine
+from .helpers import FakeEngine, Phone, client
 
 SEND = "mcp__oni__send_imessage"
 MAIL = "mcp__oni__send_email"
@@ -106,25 +110,6 @@ class RecordingEngine:
         return False
 
 
-class Phone:
-    def __init__(self, ok=True):
-        self.sent, self.ok = [], ok
-
-    def notify(self, text):
-        self.sent.append(text)
-        return "Notified Mohit." if self.ok else "Error: no handle"
-
-
-class FlakyPhone(Phone):
-    """Records only what really went out."""
-
-    def __init__(self):
-        super().__init__(ok=False)
-
-    def notify(self, text):
-        return super().notify(text) if self.ok else "Error: Messages is not running"
-
-
 def rig(tmp_path, engine, usage=None):
     threads = ThreadStore(tmp_path / "t.sqlite")
     return threads, TurnManager(engine), usage or UsageTracker()
@@ -195,7 +180,7 @@ async def test_a_run_dated_by_a_wrong_clock_does_not_silence_the_days_before_it(
 
 
 async def test_a_failure_message_that_did_not_go_out_is_sent_later(tmp_path):
-    phone = FlakyPhone()
+    phone = Phone(ok=False)
     threads, turns, usage = rig(tmp_path, RecordingEngine(fail=True))
     store = AutomationStore(tmp_path / "a.sqlite")
     store.create("Bad", "x", hour=9)
@@ -351,13 +336,9 @@ async def test_ticker_survives_a_crashing_job():
 
 
 async def test_rest_automations_are_loopback_only_and_validate(tmp_path):
-    from oni.server import create_app
-
-    from .test_server import FakeEngine
-
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
     body = {"name": "Ping", "goal": "say hi", "pre_approved": [{"tool": "send_imessage", "recipients": ["+85291234567"]}]}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+    async with client(app) as c:
         created = (await c.post("/automations", json=body)).json()
         assert (await c.post("/automations", json=body | {"pre_approved": [{"tool": "run_shortcut", "recipients": ["x"]}]})).status_code == 422
         assert [a["id"] for a in (await c.get("/automations")).json()] == [created["id"]]
@@ -380,7 +361,6 @@ def test_malformed_send_is_refused_with_the_right_argument_names_not_asked():
 
 
 async def test_allowlisted_turn_gets_no_builtin_tools():
-    from .test_engine import make_engine
 
     engine, _, _ = make_engine(lambda *a: None)
     options = engine.build_options(state(allowlist=("search_vault",)), lambda e: None, None, "haiku")
@@ -390,7 +370,6 @@ async def test_allowlisted_turn_gets_no_builtin_tools():
 
 
 async def test_an_interactive_turn_gets_the_built_ins_oni_uses_and_no_question_card():
-    from .test_engine import make_engine
 
     engine, _, _ = make_engine(lambda *a: None)
     options = engine.build_options(state(), lambda e: None, None, "sonnet")

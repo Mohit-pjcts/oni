@@ -3,38 +3,10 @@ import json
 import pytest
 from starlette.testclient import TestClient
 
-from oni.config import get_settings
 from oni.media import MediaLibrary
-from oni.notify import Notifier
-from oni.spend import Ledger
-from oni.tools.context import ToolContext
 from oni.tools.server import ALWAYS_LOADED, build_server
-from oni.vault import Vault
-from oni.vault.embed import NullEmbedder
 
-
-def make_ctx(tmp_path, sender=None, handle="me@example.com", monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setenv("ONI_NOTIFY_HANDLE", handle)
-    settings = get_settings()
-    sent = []
-
-    def fake_sender(h, t):
-        sent.append((h, t))
-        return True, ""
-
-    return ToolContext(
-        settings=settings,
-        vault=Vault(settings.vault_dir, embedder=NullEmbedder()),
-        media=MediaLibrary(settings.media_dir),
-        ledger=Ledger(),
-        notifier=Notifier(settings, sender=sender or fake_sender),
-    ), sent
-
-
-async def call(server, tool, /, **args):
-    result = await server.call_tool(tool, args)
-    return "".join(getattr(c, "text", "") for c in result.content)
+from .helpers import call, make_ctx
 
 
 def test_media_library_saves_with_sidecar_and_never_overwrites(tmp_path):

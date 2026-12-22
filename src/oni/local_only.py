@@ -11,7 +11,7 @@ import re
 import socket
 from urllib.parse import urlparse
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 
 from oni.config import LOOPBACK_HOSTS
 
@@ -29,6 +29,9 @@ def require_local_client(request: Request) -> None:
     host = _host_only(request.headers.get("host", ""))
     if peer not in LOOPBACK_HOSTS or host not in LOOPBACK_HOSTS:
         raise HTTPException(status_code=403, detail="this endpoint is loopback-only")
+
+
+LOCAL = [Depends(require_local_client)]  # what a route that must stay on this Mac passes as ``dependencies``
 
 
 # Pages that may use the API from another origin: the Tauri app and the dashboard's dev server. Not every page on this Mac: a

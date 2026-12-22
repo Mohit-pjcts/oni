@@ -7,7 +7,7 @@ import type { Tone } from "./format";
 // end time) — Stage can be killed mid-run, and those runs are exactly the
 // ones worth looking at.
 
-export interface RunTally {
+interface RunTally {
   done: number;
   failed: number;
   total: number;
@@ -28,7 +28,7 @@ export function runTally(summary: StageRunSummary): RunTally {
   };
 }
 
-export interface RunOutcome {
+interface RunOutcome {
   label: "done" | "partial" | "failed" | "finished" | "unfinished";
   tone: Tone;
 }
@@ -92,7 +92,7 @@ export function sourceHint(source: string | null): string {
   return "Stage didn't record where this run came from";
 }
 
-export interface GroupedStageLines {
+interface GroupedStageLines {
   // run_start / run_end — summarized in the run header, shown raw under it.
   runLines: StageLogLine[];
   // Per task id, in file order: its steps, helper calls and task_end.

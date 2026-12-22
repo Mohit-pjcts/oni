@@ -3,8 +3,6 @@
 import asyncio
 from pathlib import Path
 
-import httpx
-
 from oni.activity import live_view, result_text, vault_touch
 from oni.agent_graph import build_agent_graph
 from oni.events import Event
@@ -14,7 +12,7 @@ from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
 from oni.vault_graph import VaultGraph
 
-from .test_server import FakeEngine
+from .helpers import TAILNET, FakeEngine, client
 
 
 def _vault(tmp_path: Path) -> Vault:
@@ -127,12 +125,12 @@ async def test_turn_manager_broadcasts_every_thread_to_watchers():
 
 async def test_graph_endpoints_serve_loopback_only(tmp_path):
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+    async with client(app) as c:
         r = await c.get("/agents/graph")
         assert r.status_code == 200 and r.json()["nodes"][0]["id"] == "oni"
         r = await c.get("/vault/graph")
         assert r.status_code == 200 and {"version", "nodes", "links"} <= set(r.json())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.5") as c:
+    async with client(app, TAILNET) as c:
         assert (await c.get("/vault/graph")).status_code == 403  # a tailnet Host header
         assert (await c.get("/agents/graph")).status_code == 403
         assert (await c.get("/live")).status_code == 403

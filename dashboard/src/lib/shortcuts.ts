@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { PLACES, type Tab } from "./places";
 
-export interface Shortcut { keys: string[]; what: string; always?: boolean }
+interface Shortcut { keys: string[]; what: string; always?: boolean }
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 /** What the shortcuts window lists. `always` ones work while you type; the rest are single keys and can be switched off. */

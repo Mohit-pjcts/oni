@@ -26,10 +26,9 @@ from oni.threads import ThreadStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
-from .fake_codex import Rig, tool
+from .fake_codex import Rig, pair, tool
 from .fakes import FakeClient, factory, result
-from .test_builtins import alive
-from .test_failover import pair
+from .helpers import alive
 
 ADD = "mcp__oni__add_board_task"
 

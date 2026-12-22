@@ -6,7 +6,7 @@ import { plainError } from "@/components/ui/State";
 import type { BoardPriority } from "@/lib/api";
 import { PRIORITY } from "./BoardCard";
 
-export interface TaskValue { title: string; description: string; priority: BoardPriority }
+interface TaskValue { title: string; description: string; priority: BoardPriority }
 
 export function TaskForm({ title, yes, initial, onSubmit, onClose }: { title: string; yes: string; initial: TaskValue; onSubmit: (v: TaskValue) => Promise<void>; onClose: () => void }) {
   const [value, setValue] = useState(initial), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);

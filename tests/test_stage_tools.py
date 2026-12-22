@@ -7,7 +7,7 @@ from oni.tools import stage_tools
 from oni.tools.server import build_server
 from oni.tools.stage_tools import StageUnavailable, final_screen_input, format_run, task_problem
 
-from .test_tools import call, make_ctx
+from .helpers import call, make_ctx
 
 JPEG = base64.b64encode(b"\xff\xd8fake").decode()
 
@@ -176,8 +176,7 @@ async def test_engine_shows_stage_state_on_the_card_and_runs_the_approved_input(
     from oni.engine import gate
     from oni.engine.base import TurnRequest
 
-    from .fakes import result
-    from .test_engine import make_engine
+    from .fakes import make_engine, result
 
     async def fake_final(tool_input):
         return {"run_id": "p1", "seq": 2, "button": "Place order", "details": "HK$88"}

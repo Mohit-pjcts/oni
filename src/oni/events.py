@@ -6,10 +6,9 @@ messages into these so clients never depend on the Claude SDK's types.
 
 from __future__ import annotations
 
-import json
 import time
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 EventType = Literal[
@@ -50,14 +49,6 @@ class Event:
     type: EventType
     data: dict[str, Any] = field(default_factory=dict)
     ts: float = field(default_factory=time.time)
-
-    def to_json(self) -> str:
-        return json.dumps(asdict(self), default=str)
-
-    @classmethod
-    def from_json(cls, raw: str) -> Event:
-        d = json.loads(raw)
-        return cls(type=d["type"], data=d.get("data", {}), ts=d.get("ts", time.time()))
 
 
 @dataclass

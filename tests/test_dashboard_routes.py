@@ -7,8 +7,6 @@ import time
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
-import httpx
-
 from oni.events import Event
 from oni.outage import OutageMonitor
 from oni.server import create_app
@@ -18,13 +16,7 @@ from oni.turns import TurnManager
 from oni.usage import UsageTracker
 from oni.writeback_sweep import QUIET_SECONDS, WritebackSweep, excerpt
 
-from .test_phone import PhoneEngine
-from .test_server import FakeEngine, client_for
-from .test_tools import call, make_ctx
-
-
-def remote(app):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.2")
+from .helpers import TAILNET, FakeEngine, ScriptedEngine, call, client, make_ctx
 
 
 # ---- Conversation trace ---------------------------------------------------------------------
@@ -49,9 +41,9 @@ def test_thread_trace_joins_tool_calls_with_results_and_finds_the_stage_run(tmp_
 
 async def test_history_trace_endpoint_is_loopback_only(tmp_path):
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         assert (await c.get("/history/trace", params={"thread_id": "x"})).status_code == 200
-    async with remote(app) as c:
+    async with client(app, TAILNET) as c:
         assert (await c.get("/history/trace", params={"thread_id": "x"})).status_code == 403
         assert (await c.get("/stage/runs")).status_code == 403
 
@@ -65,10 +57,10 @@ async def test_scheduled_tasks_are_listed_and_cancelled_on_this_mac_only():
     busy = store.add("check the glaze order", now + timedelta(minutes=1), "weekly")
     once = store.add("read out the timer", now + timedelta(minutes=2))
     assert store.claim(busy.id) and store.claim(once.id)
-    async with remote(app) as far:
+    async with client(app, TAILNET) as far:
         assert (await far.get("/tasks")).status_code == 403
         assert (await far.delete(f"/tasks/{soon.id}")).status_code == 403
-    async with client_for(app) as c:
+    async with client(app) as c:
         found = (await c.get("/tasks")).json()
         assert [t["id"] for t in found["pending"]] == [soon.id, later.id] and {t["id"] for t in found["running"]} == {busy.id, once.id}
         assert found["past"] == [] and found["pending"][0]["space"] == "Pottery"
@@ -87,7 +79,7 @@ async def test_scheduled_tasks_are_listed_and_cancelled_on_this_mac_only():
 # ---- Journal (Vault notes) --------------------------------------------------------------------
 async def test_journal_is_a_vault_note_per_day_and_never_oni_authored(tmp_path):
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         saved = (await c.post("/diary", json={"content": "slept badly", "date": "2026-12-10"})).json()
         assert saved["date"] == "2026-12-10"
         assert [e["content"] for e in (await c.get("/diary")).json()["entries"]] == ["slept badly"]
@@ -108,7 +100,7 @@ async def test_calendar_tool_edits_show_in_the_tab_and_manual_edits_show_to_oni(
     out = await call(server, "schedule_add", title="Study COMP2119", date=soon, kind="study", start_time="19:00", end_time="21:00")
     assert out.startswith("Added") and "study" in out
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         events = (await c.get("/calendar")).json()["events"]
         mine = [e for e in events if e["title"] == "Study COMP2119"]
         assert len(mine) == 1 and mine[0]["start_time"] == "19:00"
@@ -146,7 +138,7 @@ async def test_items_made_in_a_space_turn_are_tagged_with_it(tmp_path, monkeypat
     await in_space("schedule_add", title="Lab", date=soon, kind="class", course="COMP2119")
     assert "#" not in await call(server, "add_board_task", title="no space")  # no header: untagged
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         events = {e["title"]: e["course"] for e in (await c.get("/calendar")).json()["events"]}
         tasks = (await c.get("/board")).json()
     assert events["Past paper"] == "MATH2014" and events["Lab"] == "COMP2119"  # an explicit course is kept
@@ -156,7 +148,7 @@ async def test_items_made_in_a_space_turn_are_tagged_with_it(tmp_path, monkeypat
 # ---- Board: drag-and-drop order ---------------------------------------------------------------
 async def test_board_patch_places_a_card_at_a_position_in_its_column():
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         refs = [(await c.post("/board", json={"title": t})).json()["ref"] for t in ("a", "b", "c")]
         await c.patch(f"/board/{refs[2]}", json={"column": "todo", "position": 0})
         order = [t["title"] for t in (await c.get("/board")).json()]
@@ -170,7 +162,7 @@ async def test_cost_reports_every_provider_and_one_failure_stays_on_its_card(mon
     monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
     monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     app = create_app(engine=FakeEngine(), schedule_jobs=False, usage=usage)
-    async with client_for(app) as c:
+    async with client(app) as c:
         body = (await c.get("/cost")).json()
     assert body["claude"]["five_hour"] == 0.4 and body["claude"]["status"] == "allowed"
     assert "error" in body["elevenlabs"]  # no key: its card shows why, the rest still load
@@ -179,9 +171,9 @@ async def test_cost_reports_every_provider_and_one_failure_stays_on_its_card(mon
 
 
 async def test_uploads_are_checked_and_only_uploaded_files_reach_a_turn(tmp_path):
-    engine = PhoneEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})])
+    engine = ScriptedEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})])
     app = create_app(engine=engine, schedule_jobs=False)
-    async with client_for(app) as c:
+    async with client(app) as c:
         bad = await c.post("/uploads", files={"file": ("x.exe", b"MZ", "application/octet-stream")})
         assert bad.status_code == 415
         up = (await c.post("/uploads", files={"file": ("notes.md", b"# hi", "text/markdown")})).json()
@@ -198,7 +190,7 @@ async def test_background_threads_are_not_listed_as_chats():
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
     app.state.threads.create("Memory pass", kind="sweep")
     app.state.threads.create("real chat")
-    async with client_for(app) as c:
+    async with client(app) as c:
         assert [t["title"] for t in (await c.get("/threads")).json()] == ["real chat"]
 
 
@@ -206,7 +198,7 @@ async def test_background_threads_are_not_listed_as_chats():
 def sweep_fixture(tmp_path, calls):
     threads = ThreadStore(tmp_path / "th.sqlite")
     trace = TraceStore(tmp_path / "tr.sqlite")
-    engine = PhoneEngine(lambda r: [
+    engine = ScriptedEngine(lambda r: [
         *[Event("tool_use", {"id": str(i), "name": "mcp__oni__vault_writeback", "input": {"fact": f}}) for i, f in enumerate(calls)],
         Event("result", {"text": "saved", "is_error": False}),
     ])
@@ -248,7 +240,7 @@ async def test_a_quiet_conversation_is_found_behind_any_number_of_newer_job_thre
 async def test_a_pass_that_keeps_failing_backs_off_and_a_good_one_resets_it(tmp_path):
     threads, trace, now = ThreadStore(tmp_path / "t.sqlite"), TraceStore(tmp_path / "tr.sqlite"), [time.time() + 999]
     answer = [Event("error", {"kind": "engine", "message": "boom"})]
-    turns = TurnManager(PhoneEngine(lambda r: answer), trace)
+    turns = TurnManager(ScriptedEngine(lambda r: answer), trace)
 
     def sweeper():
         return WritebackSweep(threads, turns, UsageTracker(), trace, path=tmp_path / "sw.sqlite", clock=lambda: now[0])
@@ -301,7 +293,7 @@ async def test_one_conversation_that_always_breaks_the_engine_backs_off_and_rais
         usage.outage.failed("engine", "API Error: 500")
         return [Event("error", {"kind": "engine", "message": "API Error: 500"})]
 
-    sweep = WritebackSweep(threads, TurnManager(PhoneEngine(poison), trace), usage, trace, path=tmp_path / "sw.sqlite", clock=lambda: now[0])
+    sweep = WritebackSweep(threads, TurnManager(ScriptedEngine(poison), trace), usage, trace, path=tmp_path / "sw.sqlite", clock=lambda: now[0])
     threads.append(threads.create("chat").id, "user", "poison")
     for _ in range(24 * 60):
         await usage.outage.tick()
@@ -319,7 +311,7 @@ async def test_an_outage_does_not_count_against_a_conversation(tmp_path):
         usage.outage.failed("login", "expired")
         return [Event("error", {"kind": "login", "message": "expired"})]
 
-    sweep = WritebackSweep(threads, TurnManager(PhoneEngine(expired), trace), usage, trace, path=tmp_path / "sw.sqlite")
+    sweep = WritebackSweep(threads, TurnManager(ScriptedEngine(expired), trace), usage, trace, path=tmp_path / "sw.sqlite")
     t = threads.create("chat")
     threads.append(t.id, "user", "I moved to Lantau")
     assert (await sweep.sweep(t.id)).deferred and (await sweep.sweep(t.id)).deferred
@@ -343,7 +335,7 @@ async def test_existing_conversations_are_not_swept_on_first_start(tmp_path):
     t = threads.create("old")
     threads.append(t.id, "user", "old news")
     trace = TraceStore(tmp_path / "tr.sqlite")
-    sweep = WritebackSweep(threads, TurnManager(PhoneEngine(lambda r: []), trace), UsageTracker(), trace, path=tmp_path / "sw.sqlite")
+    sweep = WritebackSweep(threads, TurnManager(ScriptedEngine(lambda r: []), trace), UsageTracker(), trace, path=tmp_path / "sw.sqlite")
     assert sweep.due(now=time.time() + 999) == []
     threads.append(t.id, "user", "new decision")
     assert sweep.due(now=time.time() + 999) == [t.id]

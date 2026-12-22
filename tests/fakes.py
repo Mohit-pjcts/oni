@@ -1,4 +1,4 @@
-"""A scripted stand-in for ClaudeSDKClient so engine tests need no network or API."""
+"""A scripted stand-in for ClaudeSDKClient, so tests of the Claude engine need no network or API."""
 
 from __future__ import annotations
 
@@ -6,7 +6,15 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from typing import Any, ClassVar, Self
 
-from claude_agent_sdk import ResultMessage
+from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+
+from oni.approvals import ApprovalBroker
+from oni.engine.base import TurnRequest
+from oni.engine.claude import ClaudeEngine
+from oni.threads import ThreadStore
+from oni.usage import UsageTracker
+
+LOGIN_TEXT = "Failed to authenticate: OAuth session expired and could not be refreshed"  # the CLI's real words
 
 Script = Callable[[Any, "FakeClient"], AsyncIterator[Any]]
 
@@ -66,3 +74,19 @@ class FakeClient:
 
 def factory(script: Script) -> Callable[..., FakeClient]:
     return lambda options: FakeClient(script, options)
+
+
+def make_engine(script, timeout_s=5):
+    threads = ThreadStore()
+    approvals = ApprovalBroker(timeout_s=timeout_s)
+    engine = ClaudeEngine(threads, approvals, UsageTracker(), client_factory=factory(script))
+    return engine, threads, approvals
+
+
+async def collect(engine, thread_id, prompt="hi", **kw):
+    return [e async for e in engine.run_turn(TurnRequest(thread_id, prompt, **kw))]
+
+
+async def login_failure(options, client):
+    yield AssistantMessage(content=[TextBlock(text=LOGIN_TEXT)], model="<synthetic>", error="authentication_failed")
+    yield result(text=LOGIN_TEXT, is_error=True)

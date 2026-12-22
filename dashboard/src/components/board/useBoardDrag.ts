@@ -4,7 +4,7 @@ import type { BoardColumnId, BoardTask } from "@/lib/api";
 
 /** Where a card will land: a column, and its place among the cards already there (without the dragged one). */
 export interface DropTarget { column: BoardColumnId; index: number }
-export interface Drag { id: string; width: number; height: number; x: number; y: number; target: DropTarget | null }
+interface Drag { id: string; width: number; height: number; x: number; y: number; target: DropTarget | null }
 
 const THRESHOLD = 5;  // pixels before a press becomes a drag, so a click stays a click
 

@@ -1,17 +1,15 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 
-import httpx
 from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
 
 from oni.events import Event
-from oni.phone import PHONE_MARKER, PhoneStore, action_for, age_text, strip_marker
+from oni.phone import PHONE_MARKER, PhoneStore, action_for, age_text
 from oni.server import create_app
 from oni.tools.server import build_server
 
-from .fakes import result
-from .test_engine import collect, make_engine
-from .test_tools import call, make_ctx
+from .fakes import collect, make_engine, result
+from .helpers import TAILNET, ScriptedEngine, call, client, make_ctx
 
 
 def test_action_for_maps_only_the_three_phone_tools():
@@ -57,29 +55,10 @@ async def test_health_tool_through_mcp(tmp_path, monkeypatch):
     assert "Will open the 'Maps' app" in await call(server, "open_app_on_phone", name="Maps")
 
 
-class PhoneEngine:
-    name = "fake"
-
-    def __init__(self, script):
-        self.script, self.requests = script, []
-
-    async def run_turn(self, request):
-        self.requests.append(request)
-        for e in self.script(request):
-            yield e
-
-    async def stop(self, t):
-        return False
-
-
-def client(app):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.2")
-
-
 async def test_phone_turn_returns_reply_and_actions_in_the_stream(tmp_path):
-    engine = PhoneEngine(lambda r: [Event("phone_action", {"type": "open_app", "name": "Maps"}), Event("result", {"text": "Opening Maps.", "is_error": False})])
+    engine = ScriptedEngine(lambda r: [Event("phone_action", {"type": "open_app", "name": "Maps"}), Event("result", {"text": "Opening Maps.", "is_error": False})])
     app = create_app(engine=engine, schedule_jobs=False)
-    async with client(app) as c:
+    async with client(app, TAILNET) as c:
         a = (await c.post("/phone/turn", json={"message": "open maps", "location": "Central"})).json()
         b = (await c.post("/phone/turn", json={"message": "again"})).json()
     assert a["content"] == "Opening Maps." and a["phone_actions"] == [{"type": "open_app", "name": "Maps"}] and a["type"] == "message"
@@ -115,17 +94,16 @@ async def test_phone_turn_declines_approvals_and_says_so(tmp_path):
             return False
 
     app = create_app(engine=E(), approvals=approvals, schedule_jobs=False)
-    async with client(app) as c:
+    async with client(app, TAILNET) as c:
         out = (await c.post("/phone/turn", json={"message": "email my boss"})).json()
     assert "held back send_email" in out["content"] and out["phone_actions"] == []
 
 
-async def test_health_sync_endpoint_and_marker_stripped(tmp_path):
-    app = create_app(engine=PhoneEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})]), schedule_jobs=False)
-    async with client(app) as c:
+async def test_health_sync_endpoint(tmp_path):
+    app = create_app(engine=ScriptedEngine(lambda r: [Event("result", {"text": "ok", "is_error": False})]), schedule_jobs=False)
+    async with client(app, TAILNET) as c:
         r = (await c.post("/phone/health-sync", json={"content": "steps 7000"})).json()
     assert r["kind"] == "health" and app.state.phone.get("health").content == "steps 7000"
-    assert strip_marker(PHONE_MARKER + "\n\nI prefer oat milk") == "I prefer oat milk" and strip_marker("plain") == "plain"
 
 
 async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_path, monkeypatch):
@@ -138,8 +116,8 @@ async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_
     monkeypatch.setenv("ONI_DASHBOARD_DIR", str(dist))
     from oni.config import get_settings
 
-    app = create_app(engine=PhoneEngine(lambda r: []), settings=get_settings(), schedule_jobs=False)
-    async with client(app) as c:
+    app = create_app(engine=ScriptedEngine(lambda r: []), settings=get_settings(), schedule_jobs=False)
+    async with client(app, TAILNET) as c:
         assert "oni dashboard" in (await c.get("/")).text
         assert (await c.get("/manifest.webmanifest")).status_code == 200
         script = await c.get("/assets/index-a1b2.js", headers={"accept-encoding": "gzip"})

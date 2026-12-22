@@ -15,24 +15,10 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from oni.approvals import Answer, ApprovalBroker
+from oni.approvals import Answer
 from oni.engine.base import TurnRequest
-from oni.engine.claude import ClaudeEngine
-from oni.threads import ThreadStore
-from oni.usage import UsageTracker
 
-from .fakes import FakeClient, factory, result
-
-
-def make_engine(script, timeout_s=5):
-    threads = ThreadStore()
-    approvals = ApprovalBroker(timeout_s=timeout_s)
-    engine = ClaudeEngine(threads, approvals, UsageTracker(), client_factory=factory(script))
-    return engine, threads, approvals
-
-
-async def collect(engine, thread_id, prompt="hi", **kw):
-    return [e async for e in engine.run_turn(TurnRequest(thread_id, prompt, **kw))]
+from .fakes import FakeClient, collect, make_engine, result
 
 
 def ctx(agent_id=None):

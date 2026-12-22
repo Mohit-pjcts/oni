@@ -26,7 +26,7 @@ const fmtDay = (ts: number) => {
 };
 
 /** What a screen reader hears while you write or wait elsewhere on the page. */
-export function announce(e: StreamEvent): string | null {
+function announce(e: StreamEvent): string | null {
   const where = e.space && e.space !== NO_SPACE ? ` in ${e.space}` : "";
   if (e.type === "reply") { const text = String(e.data.content ?? "").replace(/[*_`#>]/g, "").trim(); return `Oni answered${where}. ${text.length > 240 ? `${text.slice(0, 240)}…` : text}`; }
   if (e.type === "turn.approval_request" || e.type === "job_approval") return `Oni is asking${where}. ${question(String(e.data.tool ?? ""), e.data.input).title}`;

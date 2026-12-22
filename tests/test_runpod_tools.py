@@ -7,7 +7,7 @@ import pytest
 from oni.tools import runpod_tools as rp
 from oni.tools.server import build_server
 
-from .test_tools import call, make_ctx
+from .helpers import call, make_ctx
 
 
 class FakeRunPod:

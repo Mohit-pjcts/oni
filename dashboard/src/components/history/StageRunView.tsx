@@ -29,7 +29,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // Where a run came from; the hover text spells it out.
-export function SourceBadge({ source }: { source: string | null }) {
+function SourceBadge({ source }: { source: string | null }) {
   return (
     <span title={sourceHint(source)} data-testid="stage-source">
       <span className="badge" data-tone={source === "api" ? "live" : undefined}>

@@ -6,7 +6,7 @@ export type Rgb = [number, number, number];
 export interface Lines { at: number[]; width: number; color: Rgb; alpha: number }
 /** x, y, radius each. A ring is hollow. */
 export interface Marks { at: number[]; shape: "disc" | "ring" | "square"; color: Rgb; alpha: number }
-export interface Scene { picture: { image: HTMLCanvasElement; x: number; y: number; width: number; height: number } | null; lines: Lines[]; marks: Marks[] }
+interface Scene { picture: { image: HTMLCanvasElement; x: number; y: number; width: number; height: number } | null; lines: Lines[]; marks: Marks[] }
 
 const HEAD = `#version 300 es
 precision highp float;

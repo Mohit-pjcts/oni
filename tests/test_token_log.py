@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import httpx
 import pytest
 
 from oni import quick, router, working_log
@@ -24,7 +23,7 @@ from oni.usage import UsageTracker
 from .fake_codex import Rig, Session
 from .fakes import factory
 from .fakes import result as result_message
-from .test_server import FakeEngine, client_for
+from .helpers import TAILNET, FakeEngine, client
 
 NOON = datetime(2026, 12, 22, 12, tzinfo=HKT).timestamp()
 DAY = 86400
@@ -189,8 +188,8 @@ async def test_a_job_and_a_quick_call_say_what_they_were_for(log, monkeypatch):
 async def test_the_cost_tab_reads_it_on_this_mac_only():
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
     quick.tokens.add("chat", "claude", claude_use({"m": sdk(1, 1, 1, 1, 0.1)}, None, False), "s", "Garden")
-    async with client_for(app) as c:
+    async with client(app) as c:
         report = (await c.get("/cost/use")).json()
     assert report["today"]["claude"]["spaces"][0]["name"] == "Garden"
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.2") as c:
+    async with client(app, TAILNET) as c:
         assert (await c.get("/cost/use")).status_code == 403

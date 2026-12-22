@@ -15,8 +15,8 @@ const PERIODS = [["today", "Today"], ["week", "Last 7 days"]] as const;
 const ENGINE = { claude: "Claude", codex: "Codex" } as const;
 const SHOWN = 6;
 
-export const kindName = (id: string | null) => KIND[id ?? ""]?.[0] ?? "Other work";
-export const spaceName = (id: string | null) => (id === null ? "Background work" : id === "none" ? "No Space" : id);
+const kindName = (id: string | null) => KIND[id ?? ""]?.[0] ?? "Other work";
+const spaceName = (id: string | null) => (id === null ? "Background work" : id === "none" ? "No Space" : id);
 export const percent = (share: number) => (share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`);
 const count = (n: number) => n.toLocaleString("en-GB");
 const turns = (g: UseGroup) => { const [, one, many] = KIND[g.name ?? ""] ?? ["", "turn", "turns"]; return `${count(g.turns)} ${g.turns === 1 ? one : many}`; };

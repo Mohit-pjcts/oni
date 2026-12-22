@@ -21,9 +21,8 @@ from oni.engine.record import TurnRecord
 from oni.events import Event
 from oni.policy import PreApproval
 
-from .fake_codex import Rig, Session, tool
+from .fake_codex import Rig, Session, limit_after, pair, run, tool
 from .fakes import FakeClient, result
-from .test_failover import limit_after, pair, run
 
 SEND = "mcp__oni__send_imessage"
 IM = tool("send_imessage", "recipient", "message")

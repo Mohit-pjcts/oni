@@ -6,7 +6,7 @@ import { shortTool } from "@/lib/stream";
 /** Where a step happened: notes by path or title, or the tool that was used. */
 export interface Place { notes: string[]; tool: string }
 export interface Stop { key: string; n: number; place: Place; status: "pending" | "ok" | "error" }
-export interface Route { id: number; stops: Stop[]; running: boolean }
+interface Route { id: number; stops: Stop[]; running: boolean }
 
 const routes = new Map<number, Route>();
 const listeners = new Set<() => void>();

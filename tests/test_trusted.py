@@ -15,8 +15,7 @@ from oni.server import create_app
 from oni.spaces import TRUSTED_NOTE
 from oni.trusted import TrustedLedger, TrustedWatch
 
-from .fake_codex import Rig, tool
-from .test_codex_engine import of, turn
+from .fake_codex import Rig, of, tool, turn
 
 OURS = "## Sites\n- library.example\n\n## Email senders\n- office@school.example\n"
 

@@ -6,6 +6,7 @@ Checks (live, on the subscription, Haiku to keep usage small):
   3. can_use_tool fires for MCP tools and built-ins under permission_mode="default";
   4. PostToolUse hooks fire (taint-gate mechanism);
   5. RateLimitEvent / ResultMessage shapes.
+What it showed is in STEPS.md, section 2. Run it again before moving to a new major version of the SDK.
 Run: .venv/bin/python spikes/spike_sdk.py
 """
 

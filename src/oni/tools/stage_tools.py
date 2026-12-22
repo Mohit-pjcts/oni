@@ -29,7 +29,6 @@ import base64
 import json
 import logging
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -125,10 +124,6 @@ class StageClient:
 def _clip(text: str, limit: int = MAX_ANSWER_CHARS) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def _agent_label(task: dict[str, Any]) -> str:
-    return re.sub(r"-\d+$", "", str(task.get("agent", "agent")))
 
 
 NO_PROGRESS_HINT = ("it kept acting without progress: make the step smaller or more explicit, "

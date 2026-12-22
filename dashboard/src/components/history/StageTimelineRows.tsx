@@ -81,7 +81,7 @@ function ItemsTable({ items }: { items: StageItem[] }) {
   );
 }
 
-export function StageStepRow({ line }: { line: StageStepLine }) {
+function StageStepRow({ line }: { line: StageStepLine }) {
   const decision = line.decision;
   const chosen = chosenItemText(line);
   const items = line.items ?? [];
@@ -147,7 +147,7 @@ export function StageStepRow({ line }: { line: StageStepLine }) {
   );
 }
 
-export function StageHelperRow({ line }: { line: StageHelperLine }) {
+function StageHelperRow({ line }: { line: StageHelperLine }) {
   const cost = formatUsd(line.costUsd);
   return (
     <div
@@ -169,7 +169,7 @@ export function StageHelperRow({ line }: { line: StageHelperLine }) {
   );
 }
 
-export function StageTaskEndRow({ line }: { line: StageTaskEndLine }) {
+function StageTaskEndRow({ line }: { line: StageTaskEndLine }) {
   const task = line.task;
   const seconds = formatSeconds(task?.seconds);
   const cost = task ? formatUsd(taskCostUsd(task)) : null;
@@ -199,7 +199,7 @@ export function StageTaskEndRow({ line }: { line: StageTaskEndLine }) {
 // A line the summary views don't know — a Stage line type added after this
 // panel was written, or one that matched none of the run's tasks. Shown
 // whole rather than dropped.
-export function StageOtherRow({ line }: { line: unknown }) {
+function StageOtherRow({ line }: { line: unknown }) {
   const type =
     typeof line === "object" && line !== null && "type" in line ? String(line.type) : "unknown";
   return (

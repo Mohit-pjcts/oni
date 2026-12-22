@@ -3,42 +3,41 @@ never interpolated into AppleScript, numeric calendar date components, chat.db p
 dropped: gating is `oni.policy`'s job now (tests/test_policy.py). subprocess.run is faked, so none of
 this needs macOS apps or Automation grants; the live-app verification lives in STEPS.md."""
 
+import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from oni.tools import mac_tools
+from oni.tools.mac_tools import calendar, commands, contacts, messages, music, photos, reminders
 
 
 @contextmanager
-def _capture_subprocess_calls():
-    """Monkeypatch mac_tools.subprocess.run to record calls instead of
-    actually running anything, returning a successful no-op result."""
+def _capture_subprocess_calls(answers: dict[str, str] | None = None):
+    """Record what would have been run instead of running it. Every call succeeds, with the answer given for its AppleScript
+    or no output."""
     calls = []
-    original = mac_tools.subprocess.run
 
     def fake_run(argv, **kwargs):
         calls.append(argv)
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout=(answers or {}).get(argv[2] if len(argv) > 2 else "", ""), stderr="")
 
-    mac_tools.subprocess.run = fake_run
-    try:
+    with patch.object(subprocess, "run", fake_run):
         yield calls
-    finally:
-        mac_tools.subprocess.run = original
 
 
 def test_run_osascript_passes_args_as_separate_argv_not_interpolated() -> None:
     with _capture_subprocess_calls() as calls:
         malicious_title = '"; do shell script "rm -rf ~"; --'
-        mac_tools._run_osascript(mac_tools._REMINDERS_CREATE, ["", malicious_title, ""])
+        commands.run_osascript(reminders._REMINDERS_CREATE, ["", malicious_title, ""])
 
     assert len(calls) == 1
     argv = calls[0]
     # The script source is one fixed, hardcoded argument...
     assert argv[0:2] == ["osascript", "-e"]
-    assert argv[2] == mac_tools._REMINDERS_CREATE
+    assert argv[2] == reminders._REMINDERS_CREATE
     # ...and the "malicious" value shows up as its own separate argv item,
     # verbatim, never concatenated into the script text itself.
     assert malicious_title in argv[3:]
@@ -64,7 +63,7 @@ def test_music_play_song_passes_song_and_artist_as_argv() -> None:
     assert len(calls) == 1
     argv = calls[0]
     assert argv[0:2] == ["osascript", "-e"]
-    assert argv[2] == mac_tools._MUSIC_PLAY_SONG
+    assert argv[2] == music._MUSIC_PLAY_SONG
     assert argv[3:] == ["Dream Brother", "Jeff Buckley"]
 
 
@@ -72,7 +71,7 @@ def test_music_play_playlist_passes_name_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.music_play_playlist(name="Favourite Songs")
 
-    assert calls == [["osascript", "-e", mac_tools._MUSIC_PLAY_PLAYLIST, "Favourite Songs"]]
+    assert calls == [["osascript", "-e", music._MUSIC_PLAY_PLAYLIST, "Favourite Songs"]]
 
 
 def test_create_shortcut_opens_blank_editor_with_no_prefill() -> None:
@@ -89,7 +88,7 @@ def test_iso_datetime_argv_matches_independent_local_conversion_with_explicit_of
     from datetime import datetime as _dt
 
     iso = "2026-08-01T10:00:00-07:00"
-    components = mac_tools._iso_datetime_argv(iso, "America/Los_Angeles")
+    components = commands.iso_datetime_argv(iso, "America/Los_Angeles")
     expected = _dt.fromisoformat(iso).astimezone()
     expected_seconds = expected.hour * 3600 + expected.minute * 60 + expected.second
     assert components == [
@@ -105,7 +104,7 @@ def test_iso_datetime_argv_applies_timezone_arg_when_iso_has_no_offset() -> None
     from zoneinfo import ZoneInfo
 
     iso = "2026-08-01T10:00:00"
-    components = mac_tools._iso_datetime_argv(iso, "America/Los_Angeles")
+    components = commands.iso_datetime_argv(iso, "America/Los_Angeles")
     expected = _dt.fromisoformat(iso).replace(tzinfo=ZoneInfo("America/Los_Angeles")).astimezone()
     expected_seconds = expected.hour * 3600 + expected.minute * 60 + expected.second
     assert components == [
@@ -123,7 +122,7 @@ def test_iso_datetime_argv_bad_timezone_raises_not_swallowed() -> None:
 
     raised = False
     try:
-        mac_tools._iso_datetime_argv("2026-08-01T10:00:00", "Not/AZone")
+        commands.iso_datetime_argv("2026-08-01T10:00:00", "Not/AZone")
     except ZoneInfoNotFoundError:
         raised = True
     assert raised
@@ -135,35 +134,10 @@ _SAMPLE_EVENT_ROW = (
 )
 
 
-@contextmanager
-def _capture_subprocess_calls_with_calendar_get(
-    get_stdout=_SAMPLE_EVENT_ROW, update_stdout="updated", delete_stdout="deleted"
-):
-    """Like _capture_subprocess_calls, but returns canned real-looking
-    responses for the GET/UPDATE/DELETE calendar scripts specifically —
-    needed because calendar_update_event's/calendar_delete_event's
-    read-back-before-gating step (mirroring write_tools.py's
-    _read_back_event) requires real parseable content to reach the gate at
-    all."""
-    calls = []
-    original = mac_tools.subprocess.run
-
-    def fake_run(argv, **kwargs):
-        calls.append(argv)
-        script = argv[2] if len(argv) > 2 else ""
-        if script == mac_tools._CALENDAR_GET_EVENT:
-            return SimpleNamespace(returncode=0, stdout=get_stdout, stderr="")
-        if script == mac_tools._CALENDAR_UPDATE_EVENT:
-            return SimpleNamespace(returncode=0, stdout=update_stdout, stderr="")
-        if script == mac_tools._CALENDAR_DELETE_EVENT:
-            return SimpleNamespace(returncode=0, stdout=delete_stdout, stderr="")
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    mac_tools.subprocess.run = fake_run
-    try:
-        yield calls
-    finally:
-        mac_tools.subprocess.run = original
+def _capture_subprocess_calls_with_calendar_get(get_stdout=_SAMPLE_EVENT_ROW, delete_stdout="deleted"):
+    """With real-looking answers from Calendar: an update or a delete first reads the event back, and stops if it cannot."""
+    return _capture_subprocess_calls({calendar._CALENDAR_GET_EVENT: get_stdout, calendar._CALENDAR_UPDATE_EVENT: "updated",
+                                      calendar._CALENDAR_DELETE_EVENT: delete_stdout})
 
 
 def test_calendar_update_event_read_back_failure_refuses_to_proceed() -> None:
@@ -188,14 +162,14 @@ def test_calendar_update_event_no_fields_reports_nothing_to_update() -> None:
     with _capture_subprocess_calls_with_calendar_get() as calls:
         result = mac_tools.calendar_update_event(event_id="E1")
     assert result == "Nothing to update — no fields were provided."
-    assert all(argv[2] != mac_tools._CALENDAR_UPDATE_EVENT for argv in calls)
+    assert all(argv[2] != calendar._CALENDAR_UPDATE_EVENT for argv in calls)
 
 
 def test_calendar_delete_event_missing_id_reports_error_not_found() -> None:
     with _capture_subprocess_calls_with_calendar_get(get_stdout="NOTFOUND") as calls:
         result = mac_tools.calendar_delete_event(event_id="NOPE")
     assert "could not find event" in result
-    assert all(argv[2] != mac_tools._CALENDAR_DELETE_EVENT for argv in calls)
+    assert all(argv[2] != calendar._CALENDAR_DELETE_EVENT for argv in calls)
 
 
 def test_calendar_delete_event_reports_not_found_on_race() -> None:
@@ -203,7 +177,7 @@ def test_calendar_delete_event_reports_not_found_on_race() -> None:
     must surface as an error, not a silent success."""
     with _capture_subprocess_calls_with_calendar_get(delete_stdout="NOTFOUND") as calls:
         result = mac_tools.calendar_delete_event(event_id="E1")
-    assert any(argv[2] == mac_tools._CALENDAR_DELETE_EVENT for argv in calls)
+    assert any(argv[2] == calendar._CALENDAR_DELETE_EVENT for argv in calls)
     assert "no longer exists" in result
 
 
@@ -245,23 +219,23 @@ def _fake_attributed_body_long(text: str) -> bytes:
 
 
 def test_extract_message_text_prefers_plain_text_column() -> None:
-    assert mac_tools._extract_message_text("hello", b"irrelevant garbage") == "hello"
+    assert messages._extract_message_text("hello", b"irrelevant garbage") == "hello"
 
 
 def test_extract_message_text_parses_short_attributed_body() -> None:
     blob = _fake_attributed_body("automation fired ok")
-    assert mac_tools._extract_message_text(None, blob) == "automation fired ok"
+    assert messages._extract_message_text(None, blob) == "automation fired ok"
 
 
 def test_extract_message_text_parses_long_non_ascii_attributed_body() -> None:
     text = "滙豐：您的驗證碼是 123456，請勿分享給任何人。"
     blob = _fake_attributed_body_long(text)
-    assert mac_tools._extract_message_text(None, blob) == text
+    assert messages._extract_message_text(None, blob) == text
 
 
 def test_extract_message_text_returns_none_for_unparseable_blob() -> None:
-    assert mac_tools._extract_message_text(None, b"totally unrelated binary junk") is None
-    assert mac_tools._extract_message_text(None, None) is None
+    assert messages._extract_message_text(None, b"totally unrelated binary junk") is None
+    assert messages._extract_message_text(None, None) is None
 
 
 def _make_fake_chat_db(path: Path, *, chat_identifier: str, messages: list[tuple[int, bool, bytes | None, bytes | None]]) -> None:
@@ -296,7 +270,7 @@ def test_read_imessages_finds_messages_by_phone_number(monkeypatch) -> None:
                 (200_000_000_000, True, None, _fake_attributed_body("yep see you at noon")),
             ],
         )
-        monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", db_path)
+        monkeypatch.setattr(messages, "_CHAT_DB_PATH", db_path)
         result = mac_tools.read_imessages(contact="+15551234567", limit=20)
 
     assert "hey are we still on for lunch" in result
@@ -306,19 +280,13 @@ def test_read_imessages_finds_messages_by_phone_number(monkeypatch) -> None:
     assert result.index("hey are we still") < result.index("yep see you")
 
 
-def test_read_imessages_reports_no_messages_found() -> None:
+def test_read_imessages_reports_no_messages_found(monkeypatch) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "chat.db"
         _make_fake_chat_db(db_path, chat_identifier="+15551234567", messages=[])
 
-        import oni.tools.mac_tools as mt
-
-        original = mt._CHAT_DB_PATH
-        mt._CHAT_DB_PATH = db_path
-        try:
-            result = mac_tools.read_imessages(contact="+19998887777", limit=20)
-        finally:
-            mt._CHAT_DB_PATH = original
+        monkeypatch.setattr(messages, "_CHAT_DB_PATH", db_path)
+        result = mac_tools.read_imessages(contact="+19998887777", limit=20)
 
     assert "No messages found" in result
 
@@ -331,12 +299,12 @@ def test_read_imessages_resolves_a_contact_name_via_contacts_search(monkeypatch)
             chat_identifier="+15559876543",
             messages=[(100_000_000_000, False, "hi from Tobias", None)],
         )
-        monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", db_path)
+        monkeypatch.setattr(messages, "_CHAT_DB_PATH", db_path)
 
         def fake_run(argv, **kwargs):
             return SimpleNamespace(returncode=0, stdout="Tobias|mobile:+15559876543\n", stderr="")
 
-        monkeypatch.setattr(mac_tools.subprocess, "run", fake_run)
+        monkeypatch.setattr(subprocess, "run", fake_run)
 
         result = mac_tools.read_imessages(contact="Tobias", limit=20)
 
@@ -349,8 +317,8 @@ def test_read_imessages_reports_unresolvable_contact_name(monkeypatch, tmp_path)
 
     db_path = tmp_path / "chat.db"  # the real one exists only on a Mac that uses Messages
     _make_fake_chat_db(db_path, chat_identifier="+15551234567", messages=[])
-    monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", db_path)
-    monkeypatch.setattr(mac_tools.subprocess, "run", fake_run)
+    monkeypatch.setattr(messages, "_CHAT_DB_PATH", db_path)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     result = mac_tools.read_imessages(contact="Nobody Real Xyzzy", limit=20)
     assert "could not find a phone number or email" in result.lower()
 
@@ -382,7 +350,7 @@ def test_reminders_create_without_remind_at_uses_original_two_property_template(
     with _capture_subprocess_calls() as calls:
         mac_tools.reminders_create(title="Buy milk", list_name="", notes="")
 
-    assert calls == [["osascript", "-e", mac_tools._REMINDERS_CREATE, "", "Buy milk", ""]]
+    assert calls == [["osascript", "-e", reminders._REMINDERS_CREATE, "", "Buy milk", ""]]
 
 
 def test_reminders_create_with_remind_at_requires_timezone() -> None:
@@ -402,7 +370,7 @@ def test_reminders_create_with_remind_at_passes_numeric_date_components() -> Non
 
     assert len(calls) == 1
     argv = calls[0]
-    assert argv[0:3] == ["osascript", "-e", mac_tools._REMINDERS_CREATE_WITH_REMINDER]
+    assert argv[0:3] == ["osascript", "-e", reminders._REMINDERS_CREATE_WITH_REMINDER]
     assert argv[3:6] == ["Travel", "Check in for flight", ""]
     expected = (
         _dt.fromisoformat("2026-07-30T08:00:00")
@@ -430,11 +398,11 @@ def test_contacts_search_passes_query_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.contacts_search(query="Tobias")
 
-    assert calls == [["osascript", "-e", mac_tools._CONTACTS_SEARCH, "Tobias"]]
+    assert calls == [["osascript", "-e", contacts._CONTACTS_SEARCH, "Tobias"]]
 
 
 def test_photos_search_passes_query_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.photos_search(query="beach 2023")
 
-    assert calls == [["osascript", "-e", mac_tools._PHOTOS_SEARCH, "beach 2023"]]
+    assert calls == [["osascript", "-e", photos._PHOTOS_SEARCH, "beach 2023"]]

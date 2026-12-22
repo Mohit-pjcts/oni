@@ -12,8 +12,7 @@ from oni.events import Event
 from oni.trace_store import TraceStore
 from oni.turns import TurnManager
 
-from .fakes import result
-from .test_engine import collect, make_engine
+from .fakes import collect, make_engine, result
 from .test_stream import drain, make, vault  # noqa: F401 - vault is a fixture
 
 

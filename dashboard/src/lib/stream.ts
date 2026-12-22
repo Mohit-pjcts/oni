@@ -2,7 +2,7 @@
 import { SseParser } from "../api";
 import type { TraceEvent } from "./api";
 
-export const BASE: string = import.meta.env?.VITE_ONI_SAME_ORIGIN ? "" : import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765";
+const BASE: string = import.meta.env?.VITE_ONI_SAME_ORIGIN ? "" : import.meta.env?.VITE_ONI_API ?? "http://127.0.0.1:8765";
 export const NO_SPACE = "none";
 
 export interface SpaceInfo {
@@ -27,7 +27,7 @@ export interface StreamPage {
   running: Record<string, { message_id: number; turn_id: string | null }>;
   approvals: StreamApproval[];
 }
-export interface SendResult { message_id: number; space: string; route: string; score: number; position: number; suggest: { name: string; description: string } | null }
+interface SendResult { message_id: number; space: string; route: string; score: number; position: number; suggest: { name: string; description: string } | null }
 export interface StreamEvent { type: string; space: string | null; message_id: number | null; data: Record<string, any>; ts: number }
 export interface ConversationTurn { index: number; user: { content: string } | null; events: TraceEvent[]; reply: string | null }
 export interface Example { id: number; text: string; source: string; created_at: number }
@@ -91,24 +91,13 @@ export async function* streamEvents(signal: AbortSignal): AsyncGenerator<StreamE
 }
 
 /** The site of a taint reason ("fetch_web read https://x.com/a, which…" -> "x.com"), for "Always trust". */
-export function taintSite(reason: string): string | null {
+function taintSite(reason: string): string | null {
   const m = reason.match(/https?:\/\/([^/\s,]+)/);
   return m ? m[1].toLowerCase() : null;
 }
 
 /** Short label for a tool name: mcp__oni__search_vault -> search_vault. */
 export const shortTool = (name: string) => name.replace(/^mcp__[^_]+__/, "");
-
-/** One-line peek at a tool's input, like Claude Code's `Read(path)`. */
-export function peek(input: unknown, max = 80): string {
-  if (input === null || input === undefined) return "";
-  if (typeof input !== "object") return String(input).slice(0, max);
-  const obj = input as Record<string, unknown>;
-  const first = ["query", "command", "file_path", "path", "url", "goal", "question", "note", "title", "prompt", "text", "message", "recipient"]
-    .map((k) => obj[k]).find((v) => typeof v === "string" && v);
-  const text = typeof first === "string" ? first : JSON.stringify(obj);
-  return text.length > max ? text.slice(0, max - 1) + "…" : text;
-}
 
 /** What "Always trust" would add for a taint reason: the site of a web read, or the sender of messages. */
 export function trustFor(reason: string): { kind: "site" | "sender"; value: string } | null {
