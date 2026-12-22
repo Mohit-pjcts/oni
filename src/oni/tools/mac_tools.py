@@ -77,6 +77,8 @@ def open_app(name: str) -> str:
     Args:
         name: The application's name, e.g. "Safari" or "Music".
     """
+    if "/" in name:  # a path could be a program the model has just made, and it would run outside Oni's sandbox
+        return "Error: give the name of an installed app, not a path."
     try:
         result = subprocess.run(
             ["open", "-a", name],

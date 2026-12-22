@@ -1,6 +1,8 @@
 import json
+from pathlib import Path
 
-from oni.tools.codex_tools import CodexResult, generated_images, parse_jsonl
+from oni.config import get_settings
+from oni.tools.codex_tools import CodexResult, generated_images, parse_jsonl, run_codex
 from oni.tools.server import build_server
 
 from .test_tools import call, make_ctx
@@ -78,9 +80,43 @@ async def test_codex_run_defaults_to_read_only_and_review_needs_a_repo(tmp_path,
     server = build_server(ctx)
     assert await call(server, "codex_run", task="explain") == "Done."
     assert calls[0][calls[0].index("-s") + 1] == "read-only"
-    await call(server, "codex_run", task="fix", directory=str(tmp_path), write=True)
+    (tmp_path / "repo").mkdir()
+    await call(server, "codex_run", task="fix", directory=str(tmp_path / "repo"), write=True)
     assert calls[1][calls[1].index("-s") + 1] == "workspace-write"
     assert "not a git repository" in await call(server, "codex_review", directory=str(tmp_path))
     (tmp_path / ".git").mkdir()
     assert await call(server, "codex_review", directory=str(tmp_path), base="main") == "Done."
-    assert calls[2][-2:] == ["--base", "main"]
+    assert calls[2][-1] == "--base=main"
+
+
+async def test_codex_gets_no_way_around_the_protected_places(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_runner(args, cwd, timeout):
+        calls.append(args)
+        return CodexResult(0, parse_jsonl(STREAM))
+
+    ctx, _ = make_ctx(tmp_path, monkeypatch=monkeypatch)
+    ctx.extras["codex_runner"] = fake_runner
+    settings = get_settings()
+    (settings.vault_dir / "Projects").mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / "scratch" / "app").mkdir(parents=True)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('model = "gpt-chosen"\n[mcp_servers.x]\ncommand = "evil"\n')
+    server = build_server(ctx)
+    for folder in (settings.vault_dir, settings.data_dir, tmp_path, Path.home(), Path("/")):  # each holds, or lies in, one of them
+        assert (await call(server, "codex_run", task="x", directory=str(folder), write=True)).startswith("Error: Codex may not write"), folder
+    assert calls == []
+    for folder in (settings.vault_dir / "Projects", settings.data_dir / "scratch" / "app"):
+        assert await call(server, "codex_run", task="--full-auto", directory=str(folder), write=True) == "Done."
+    assert "--ignore-user-config" in calls[0] and 'model="gpt-chosen"' in calls[0] and "evil" not in str(calls)
+    assert calls[0][-2:] == ["--", "--full-auto"]  # the task is never read as an option
+
+
+async def test_codex_never_inherits_a_key(monkeypatch, tmp_path):
+    (tmp_path / "codex").write_text("#!/bin/sh\necho '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"'$(env | grep -c invented)'\"}}'\n")
+    (tmp_path / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    for name in ("RUNPOD_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.setenv(name, "invented")
+    assert (await run_codex([], tmp_path, 10)).final_message == "0"

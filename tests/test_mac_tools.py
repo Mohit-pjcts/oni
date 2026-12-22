@@ -45,6 +45,11 @@ def test_run_osascript_passes_args_as_separate_argv_not_interpolated() -> None:
     assert malicious_title not in argv[2]
 
 
+def test_open_app_takes_a_name_and_no_path() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.open_app(name="/private/tmp/Made.app").startswith("Error") and calls == []
+
+
 def test_open_app_uses_plain_open_cli_not_osascript() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.open_app(name="Safari")

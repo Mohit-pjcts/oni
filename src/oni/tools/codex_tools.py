@@ -4,7 +4,9 @@ Runs the installed ``codex`` CLI on Mohit's ChatGPT login (``codex exec --json``
 shapes (STEPS §6): the first JSONL event is ``thread.started`` with a ``thread_id``; generated
 images land in ``~/.codex/generated_images/<thread_id>/*.png``; the final answer is the last
 ``item.completed`` of type ``agent_message``. ``OPENAI_API_KEY`` is removed from the child env so
-Codex can never bill an API key. Usage counts against the ChatGPT plan, not dollars, so these
+Codex can never bill an API key. Codex keeps its own sandbox (Oni's cannot go around it, macOS allows no sandbox in a
+sandbox), so these calls leave out Mohit's Codex config, whose MCP servers and hooks would run outside that sandbox, and
+never get the right to write where a protected file lies (:mod:`oni.protected`). Usage counts against the ChatGPT plan, not dollars, so these
 tools are not ledger-metered, but they are still gated on tainted turns (policy.TAINTED_ASK_ONI).
 """
 
@@ -14,19 +16,35 @@ import asyncio
 import json
 import os
 import shutil
+import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from oni.config import get_settings
+from oni.config import BILLING_KEYS, SECRET_NAME, get_settings
+from oni.protected import holds_protected
 from oni.tools.context import ToolContext
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 IMAGE_TIMEOUT_S = 300
 TASK_TIMEOUT_S = 1800
-STRIP_ENV = ("OPENAI_API_KEY", "CODEX_API_KEY")
+STRIP_ENV = ("OPENAI_API_KEY", "CODEX_API_KEY", *BILLING_KEYS)
+
+
+def base_args(sandbox: str, cwd: Path) -> list[str]:
+    """``codex exec`` without Mohit's config, apart from the model they chose there."""
+    args = ["exec", "--json", "--ignore-user-config", "-s", sandbox, "-C", str(cwd)]
+    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    try:
+        chosen = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        chosen = {}
+    for key in ("model", "model_reasoning_effort"):
+        if isinstance(value := chosen.get(key), str):
+            args += ["-c", f"{key}={json.dumps(value)}"]
+    return args
 
 
 @dataclass
@@ -66,7 +84,7 @@ async def run_codex(args: list[str], cwd: Path, timeout: int) -> CodexResult:
     exe = shutil.which("codex")
     if not exe:
         return CodexResult(127, [], "the `codex` CLI is not installed")
-    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
+    env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV and not SECRET_NAME.search(k)}
     proc = await asyncio.create_subprocess_exec(
         exe, *args, cwd=str(cwd), env=env, stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -113,7 +131,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
             "Use your image generation tool to create the image below. Do not write code or draw it "
             "with a script. Reply with one short sentence when it is done.\n\nImage: " + prompt
         )
-        args = ["exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", str(_scratch()), *refs, task]
+        args = [*base_args("workspace-write", _scratch()), "--skip-git-repo-check", *refs, "--", task]
         res = await runner(args, _scratch(), IMAGE_TIMEOUT_S)
         if res.returncode != 0 and not res.events:
             return f"Error: Codex failed ({res.returncode}): {res.stderr or 'no output'}"
@@ -133,8 +151,10 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         cwd = Path(directory).expanduser() if directory else _scratch()
         if not cwd.is_dir():
             return f"Error: directory not found: {directory}"
-        sandbox = "workspace-write" if write else "read-only"
-        args = ["exec", "--json", "--skip-git-repo-check", "-s", sandbox, "-C", str(cwd), task]
+        if write and holds_protected(cwd):
+            return (f"Error: Codex may not write in {cwd}: Trusted Sources, Oni's own files or a key lie in or above it. Give it a "
+                    "folder further down, or let it read only.")
+        args = [*base_args("workspace-write" if write else "read-only", cwd), "--skip-git-repo-check", "--", task]
         res = await runner(args, cwd, TASK_TIMEOUT_S)
         if not res.final_message:
             return f"Error: Codex returned nothing ({res.returncode}): {res.stderr or 'no output'}"
@@ -148,9 +168,10 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         cwd = Path(directory).expanduser()
         if not (cwd / ".git").exists():
             return f"Error: {directory} is not a git repository."
-        args = ["exec", "--json", "-C", str(cwd), "-s", "read-only", "review", *(["--base", base] if base else ["--uncommitted"])]
-        if instructions:
-            args.append(instructions)
+        what = [f"--base={base}"] if base else ["--uncommitted"]
+        if instructions:  # Codex takes either a range or words
+            what = ["--", f"Review {f'the changes since the branch {base}' if base else 'the uncommitted changes'}. {instructions}"]
+        args = [*base_args("read-only", cwd), "review", *what]
         res = await runner(args, cwd, TASK_TIMEOUT_S)
         if not res.final_message:
             return f"Error: Codex review returned nothing ({res.returncode}): {res.stderr or 'no output'}"
