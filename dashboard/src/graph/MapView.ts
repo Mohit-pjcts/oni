@@ -11,7 +11,12 @@ export interface World { nodes: MapNode[]; xy: Float32Array; links: [number, num
 export interface MapTheme { land: string[]; contour: number; contourAlpha: number; coast: number; link: number; linkAlpha: number; node: number; port: number }
 export interface Insets { top: number; right: number; bottom: number; left: number }
 interface View { x: number; y: number; s: number }
-interface Name { el: HTMLElement; w: number; h: number; at: () => [number, number]; rank: number; when: (zoom: number) => boolean; on: boolean; below: number }
+interface Name {
+  /** Made when the name is first shown: a Vault of thousands would otherwise put thousands of hidden words in the page. */
+  el: HTMLElement | null; make: () => HTMLElement; w: number; h: number; at: () => [number, number]; rank: number; when: (zoom: number) => boolean; on: boolean; below: number;
+  /** A territory's extent on the map: a name that fits inside goes there, where it cannot be taken for a neighbour's. */
+  land?: Box;
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -143,24 +148,33 @@ export class MapView {
   // ---- names --------------------------------------------------------------------------------------------------------
 
   private makeNames(): void {
-    for (const n of this.names) n.el.remove();
+    for (const n of this.names) n.el?.remove();
     this.names = [];
     const w = this.world!, xy = w.xy;
-    const add = (tag: "button" | "span", cls: string, text: string, width: number, height: number, rest: Omit<Name, "el" | "w" | "h" | "on">) => {
-      const el = document.createElement(tag);
-      el.className = `map-name ${cls}`; el.textContent = text;
-      this.nameLayer.appendChild(el);
-      this.names.push({ el, w: width, h: height, on: false, ...rest });
-      return el;
+    const add = (tag: "button" | "span", cls: string, text: string, width: number, height: number, rest: Omit<Name, "el" | "w" | "h" | "on" | "make">) => {
+      const make = () => {
+        const el = document.createElement(tag);
+        el.className = `map-name ${cls}`; el.textContent = text;
+        this.nameLayer.appendChild(el);
+        return el;
+      };
+      const name: Name = { el: null, make, w: width, h: height, on: false, ...rest };
+      this.names.push(name);
+      return name;
     };
     for (const t of w.territories) {
-      let x = 0, y = 0;
-      y = Infinity;
-      for (const i of t.nodes) { x += xy[2 * i] / t.nodes.length; y = Math.min(y, xy[2 * i + 1]); }  // above its northernmost note, clear of the dots
-      const el = add("button", "map-territory", t.label, t.label.length * 9.4 + 10, 20, { at: () => [x, y], rank: 1000 + t.nodes.length, when: () => true, below: -23 });
-      (el as HTMLButtonElement).type = "button";
+      const land = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      let x = 0;
+      for (const i of t.nodes) {
+        x += xy[2 * i] / t.nodes.length;
+        land.x0 = Math.min(land.x0, xy[2 * i]); land.x1 = Math.max(land.x1, xy[2 * i]); land.y0 = Math.min(land.y0, xy[2 * i + 1]); land.y1 = Math.max(land.y1, xy[2 * i + 1]);
+      }
+      // Above its northernmost note, clear of the dots.
+      const name = add("button", "map-territory", t.label, t.label.length * 9.4 + 10, 20, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -23, land });
+      const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
+      el.type = "button";
       if (t.space) { el.setAttribute("aria-label", `Show ${t.space} only`); el.addEventListener("click", () => this.onTerritory?.(t)); }
-      else (el as HTMLButtonElement).disabled = true;
+      else el.disabled = true;
     }
     w.nodes.forEach((n, i) => {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
@@ -172,8 +186,10 @@ export class MapView {
   private placeNames(): void {
     const { x: vx, y: vy, s } = this.view, W = this.app.screen.width, H = this.app.screen.height, zoom = s / this.whole;
     const taken: [number, number, number, number][] = [];
-    const order = [...this.lit], turn = (n: Name) => { const i = this.nodeOf.get(n), k = i === undefined ? -1 : order.indexOf(i); return k < 0 ? Infinity : k; };
-    const ranked = this.names.map((n) => ({ n, k: turn(n), lit: turn(n) < Infinity })).filter(({ n, lit }) => lit || n.when(zoom)).sort((a, b) => (a.k === b.k ? 0 : a.k - b.k) || b.n.rank - a.n.rank);
+    const order = new Map([...this.lit].map((i, k) => [i, k] as const)), nodeOf = this.nodeOf, turn = (n: Name) => { const i = nodeOf.get(n); return i === undefined ? Infinity : order.get(i) ?? Infinity; };
+    // Off-screen names are dropped before the sort: on a big Vault that is nearly all of them.
+    const near = (n: Name) => { const [x, y] = n.at(); return n.land || (vx + x * s > -40 && vx + x * s < W + 40 && vy + y * s > -40 && vy + y * s < H + 40); };
+    const ranked = this.names.filter(near).map((n) => { const k = turn(n); return { n, k, lit: k < Infinity }; }).filter(({ n, lit }) => lit || n.when(zoom)).sort((a, b) => (a.k === b.k ? 0 : a.k - b.k) || b.n.rank - a.n.rank);
     const show = new Set<Name>(), xy = this.world!.xy, dots: number[] = [];
     if (zoom > 1.55) for (let i = 0; i < xy.length; i += 2) { const x = vx + xy[i] * s, y = vy + xy[i + 1] * s; if (x > 0 && y > 0 && x < W && y < H) dots.push(x, y); }
     const covers = (b: number[]) => { for (let i = 0; i < dots.length; i += 2) if (dots[i] > b[0] - 3 && dots[i] < b[2] + 3 && dots[i + 1] > b[1] && dots[i + 1] < b[3] + 2) return true; return false; };
@@ -181,10 +197,13 @@ export class MapView {
       if (show.size >= MAX_NAMES) break;
       const [wx, wy] = n.at(), x = vx + wx * s;
       let y = vy + wy * s + n.below;
+      const land = n.land, inside = !!land && (land.x1 - land.x0) * s > n.w * 0.8 && (land.y1 - land.y0) * s > n.h * 2.4;
+      if (inside) y = vy + ((land!.y0 + land!.y1) / 2) * s - n.h / 2;
       if (x < -40 || y < this.insets.top - 8 || x > W + 40 || y > H + 20) continue;
       const boxAt = (top: number): [number, number, number, number] => [x - n.w / 2, top, x + n.w / 2, top + n.h];
       const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
       let b = boxAt(y);
+      if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
       if (taken.some((o) => clash(o, b))) {
         if (!lit) continue;
         y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak
@@ -192,10 +211,11 @@ export class MapView {
       }
       if (!lit && n.rank < 100 && covers(b)) continue;  // a name never hides another note
       taken.push(b); show.add(n);
+      n.el ??= n.make();
       n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
       n.el.classList.toggle("is-lit", lit);
     }
-    for (const n of this.names) if (n.on !== show.has(n)) { n.on = !n.on; n.el.classList.toggle("is-on", n.on); }
+    for (const n of this.names) if (n.on !== show.has(n)) { n.on = !n.on; n.el?.classList.toggle("is-on", n.on); }
     if (this.hover >= 0) {
       const [x, y] = this.project(this.hover);
       this.hoverName.style.transform = `translate(${x.toFixed(1)}px, ${(y + 9).toFixed(1)}px) translateX(-50%)`;
@@ -349,7 +369,7 @@ export class MapView {
     this.gone = true;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.ro?.disconnect(); this.cleanup.forEach((f) => f());
-    this.names.forEach((n) => n.el.remove()); this.hoverName.remove();
+    this.names.forEach((n) => n.el?.remove()); this.hoverName.remove();
     if (this.app) this.app.destroy(true, { children: true, texture: true });
   }
 }

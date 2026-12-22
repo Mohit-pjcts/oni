@@ -24,7 +24,7 @@ export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInpu
   const count = new Array<number>(groups).fill(0);
   for (const g of group) count[g]++;
   const known = (i: number) => !!seed && Number.isFinite(seed[2 * i]) && Number.isFinite(seed[2 * i + 1]);
-  const a = Math.min(2.2, Math.max(0.45, aspect));
+  const a = Math.min(2.2, Math.max(0.45, aspect)), big = n > 600;
 
   // 1. the territories, as big circles; a kept map holds on to the centres it had
   const centres: N[] = Array.from({ length: groups }, (_, i) => {
@@ -48,7 +48,7 @@ export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInpu
   forceSimulation<N>(centres).stop().alphaDecay(0.012)
     .force("link", forceLink<N, { source: number | N; target: number | N; w: number }>(bridges).distance((l) => 1.05 * (territory(count[(l.source as N).i]) + territory(count[(l.target as N).i]))).strength((l) => Math.min(0.25, 0.05 * l.w)))
     .force("x", forceX<N>(0).strength(0.045 * a)).force("y", forceY<N>(0).strength(0.045 / a))
-    .force("collide", forceCollide<N>((d) => territory(count[d.i]) * 1.04).iterations(3))
+    .force("collide", forceCollide<N>((d) => territory(count[d.i]) * (big ? 1.1 : 1.04)).iterations(3))
     .tick(360);
 
   // 2. the notes, each held loosely by its territory
@@ -60,19 +60,28 @@ export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInpu
     d.y = known(d.i) ? seed![2 * d.i + 1] : c.y! + r * Math.sin(t);
   }
   // Each territory leans its own way, so they read as ridges and not as a tray of circles.
-  const lean = (g: number) => (g * 2.399) % Math.PI, inner = links.filter(([x, y]) => group[x] === group[y]).map(([source, target]) => ({ source, target }));
-  forceSimulation<N>(nodes).stop().alpha(seed ? 0.2 : 1).alphaDecay(0.016)
-    .force("link", forceLink<N, { source: number | N; target: number | N }>(inner).distance(27).strength(0.12))
-    .force("charge", forceManyBody<N>().strength(-34).distanceMax(120))
-    .force("home", (alpha: number) => {
-      for (const d of nodes) {
-        const c = centres[group[d.i]], t = lean(group[d.i]), dx = c.x! - d.x!, dy = c.y! - d.y!;
-        const along = (dx * Math.cos(t) + dy * Math.sin(t)) * 0.055 * alpha, across = (dy * Math.cos(t) - dx * Math.sin(t)) * 0.2 * alpha;
-        d.vx! += along * Math.cos(t) - across * Math.sin(t); d.vy! += along * Math.sin(t) + across * Math.cos(t);
-      }
-    })
-    .force("collide", forceCollide<N>(8))
-    .tick(seed ? 90 : 300);
+  const lean = Array.from({ length: groups }, (_, g) => { const t = (g * 2.399) % Math.PI; return [Math.cos(t), Math.sin(t)]; });
+  const inner = links.filter(([x, y]) => group[x] === group[y]);
+  // All together while that is quick. In a big Vault each territory settles by itself: a sum of small layouts takes a second where
+  // one of thousands takes many, and the wider gaps between the territories do what the push between their notes did.
+  const local = new Array<number>(n), sets = Array.from({ length: big ? groups : 1 }, () => ({ mine: [] as N[], ties: [] as { source: number; target: number }[] })), setOf = (i: number) => sets[big ? group[i] : 0];
+  for (const d of nodes) local[d.i] = setOf(d.i).mine.push(d) - 1;
+  for (const [x, y] of inner) setOf(x).ties.push({ source: local[x], target: local[y] });
+  for (const { mine, ties } of sets) {
+    const many = big && mine.length > 80;
+    forceSimulation<N>(mine).stop().alpha(seed ? 0.2 : 1).alphaDecay(many && !seed ? 0.04 : 0.016)
+      .force("link", forceLink<N, { source: number | N; target: number | N }>(ties).distance(27).strength(0.12))
+      .force("charge", forceManyBody<N>().strength(-34).distanceMax(many ? 80 : 120).theta(many ? 1.2 : 0.9))
+      .force("home", (alpha: number) => {
+        for (const d of mine) {
+          const c = centres[group[d.i]], [cos, sin] = lean[group[d.i]], dx = c.x! - d.x!, dy = c.y! - d.y!;
+          const along = (dx * cos + dy * sin) * 0.055 * alpha, across = (dy * cos - dx * sin) * 0.2 * alpha;
+          d.vx! += along * cos - across * sin; d.vy! += along * sin + across * cos;
+        }
+      })
+      .force("collide", forceCollide<N>(8))
+      .tick(seed ? 90 : many ? 110 : 300);
+  }
 
   const out = new Float32Array(2 * n);
   for (const d of nodes) { out[2 * d.i] = d.x!; out[2 * d.i + 1] = d.y!; }
@@ -105,6 +114,13 @@ export function harbours(land: Box, count: number, gap = 30): { x: number; y: nu
 
 export interface Relief { levels: Float32Array[][]; box: Box }
 
+/** Everything about the ground that takes time: positions (unless they are already known) and relief. */
+export interface Survey { input: AtlasInput; known: Float32Array | null; weight: number[]; levels: number[] }
+export function survey({ input, known, weight, levels }: Survey): { xy: Float32Array; relief: Relief } {
+  const xy = known ?? layoutNotes(input);
+  return { xy, relief: relief(xy, weight, levels) };
+}
+
 /** Contour lines of the notes' density: for each level, closed rings of x,y pairs. */
 export function relief(xy: ArrayLike<number>, weight: ArrayLike<number>, levels: number[], sigma = 25, cell = 5): Relief {
   const box = boundsOf(xy, sigma * 3.6);
@@ -116,6 +132,18 @@ export function relief(xy: ArrayLike<number>, weight: ArrayLike<number>, levels:
       for (let x = Math.max(1, Math.floor(gx) - reach); x <= Math.min(w - 2, Math.ceil(gx) + reach); x++)
         f[y * w + x] += weight[i] * Math.exp((-((x - gx) ** 2 + (y - gy) ** 2) * cell * cell) / (2 * sigma * sigma));
   }
+  // A big Vault packs its territories evenly, which would be a tray of flat tables. Ground far inland rises instead, and the
+  // heights stretch to the highest summit, so the largest territory still reads as a mountain and not as a stain.
+  let peak = 0;
+  for (const v of f) peak = Math.max(peak, v);
+  const top = levels[levels.length - 1];
+  if (peak > top * 1.5) {
+    const broad = blur(f, w, h, Math.round((sigma * 1.5) / cell));
+    let high = 0;
+    for (let i = 0; i < f.length; i++) { f[i] = Math.min(f[i], top) * 0.35 + f[i] * (Math.max(0, broad[i]) / peak) ** 1.5; high = Math.max(high, f[i]); }
+    const [low] = levels;
+    levels = levels.map((l) => low / 2 + (high * 0.86 - low / 2) * ((l - low) / (top - low)) ** 1.2);  // closer together near the shore
+  }
   // Weathering: contours wander a little (about half a note's spacing), the way ground does.
   const worn = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -125,6 +153,21 @@ export function relief(xy: ArrayLike<number>, weight: ArrayLike<number>, levels:
     worn[y * w + x] = (f[k] * (1 - u) + f[k + 1] * u) * (1 - v) + (f[k + w] * (1 - u) + f[k + w + 1] * u) * v;
   }
   return { box, levels: levels.map((l) => rings(worn, w, h, l).map((r) => r.map((v, k) => (k % 2 ? box.y0 : box.x0) + v * cell))) };
+}
+
+/** Three box blurs, which come close to a Gaussian and cost the same at any width. */
+function blur(f: Float32Array, w: number, h: number, r: number): Float32Array {
+  const a = f.slice(), b = new Float32Array(f.length);
+  const run = (from: Float32Array, to: Float32Array, lines: number, length: number, step: number, stride: number) => {
+    for (let l = 0; l < lines; l++) {
+      let sum = 0;
+      const at = (i: number) => (i < 0 || i >= length ? 0 : from[l * stride + i * step]);
+      for (let i = -r; i <= r; i++) sum += at(i);
+      for (let i = 0; i < length; i++) { to[l * stride + i * step] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); }
+    }
+  };
+  for (let pass = 0; pass < 3; pass++) { run(a, b, h, w, 1, w); run(b, a, w, h, w, 1); }
+  return a;
 }
 
 /** One pass of corner cutting: a line that stays smooth when the camera comes close. */

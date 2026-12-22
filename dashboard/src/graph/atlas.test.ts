@@ -30,6 +30,17 @@ it("draws closed contours that shrink with height", () => {
   expect(Math.hypot(r[0] - r[r.length - 2], r[1] - r[r.length - 1])).toBeLessThan(10);
 });
 
+it("lifts one big folder above a small one instead of flattening both", () => {
+  // Two evenly packed squares, 400 notes and 25: as many notes per area, so a plain density would give both the same height.
+  const grid = (side: number, x0: number) => Array.from({ length: side * side }, (_, i) => [x0 + (i % side) * 12, Math.floor(i / side) * 12]).flat();
+  const xy = [...grid(20, 0), ...grid(5, 600)];
+  const { levels } = relief(xy, new Array(425).fill(1), [0.4, 0.75, 1.15, 1.6, 2.1, 2.7, 3.4, 4.2, 5.1]);
+  const summits = levels.map((rings) => rings.filter((r) => r[0] > 450).length);
+  expect(levels.every((rings) => rings.some((r) => r[0] < 450))).toBe(true);  // the big one has every height
+  expect(summits[0]).toBe(1);
+  expect(summits.at(-1)).toBe(0);
+});
+
 it("puts every harbour outside the land", () => {
   const land = { x0: -100, y0: -60, x1: 100, y1: 60 };
   for (const p of harbours(land, 12)) expect(Math.abs(p.x) > 100 || Math.abs(p.y) > 60 || (p.x / 100) ** 2 + (p.y / 60) ** 2 > 1).toBe(true);
