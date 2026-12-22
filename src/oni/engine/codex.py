@@ -37,6 +37,7 @@ from oni.phone import action_for
 from oni.policy import ONI_PREFIX, TurnState
 from oni.spaces import load_trusted
 from oni.threads import ThreadStore
+from oni.token_log import codex_use
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ class _Turn:
         self.stopping = False
         self.task: asyncio.Task[None] | None = None
         self.calls = 0
+        self.lookups: list[tuple[str, dict[str, Any]]] = []  # (model, tokens) of each web lookup, for the Cost tab
         self._one_at_a_time = asyncio.Lock()  # nothing else runs while Mohit is being asked
 
     async def on_tool(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -177,7 +179,7 @@ class _Turn:
 
         try:
             return Output(await research(question, launch=self.engine.launch, models=self.engine.models, seen=seen,
-                                         on_limits=self.engine.usage.codex.update))
+                                         on_limits=self.engine.usage.codex.update, used=self.lookups))
         except CodexError as exc:
             return Output(f"Error: {exc}", ok=False)
 
@@ -319,7 +321,8 @@ class CodexEngine:
         self.threads.set_session(thread_id, self.name, None)
         self.threads.append(thread_id, "assistant", texts[-1], engine=self.name, channel=request.channel, turn_id=request.turn_id,
                             reply_to=request.user_message_id)
-        await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts)}))
+        await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts),
+                                         "tokens": codex_use([(app.model, app.tokens), *turn.lookups])}))
 
     # ---- Mohit's buttons ----------------------------------------------------------------------------------------
 

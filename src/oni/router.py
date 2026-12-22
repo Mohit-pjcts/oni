@@ -25,6 +25,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS declined (name TEXT PRIMARY KEY, at REAL NOT NULL);
 """
 
 Ask = Callable[[str, str], Awaitable[str]]
+ASK: Ask = partial(quick.ask, kind="filing")
 
 
 @dataclass
@@ -99,7 +101,7 @@ def _compact(s: str) -> str:
 
 class SpaceRouter:
     def __init__(self, spaces: SpaceRegistry, threads: ThreadStore, path: Path, embedder: Embedder | None = None,
-                 ask: Ask = quick.ask, now: Callable[[], float] = time.time,
+                 ask: Ask = ASK, now: Callable[[], float] = time.time,
                  model_down: Callable[[], bool] = lambda: False) -> None:
         self.spaces, self.threads = spaces, threads
         self.embedder = embedder or NullEmbedder()

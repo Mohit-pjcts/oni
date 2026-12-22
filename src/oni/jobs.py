@@ -47,7 +47,7 @@ async def run_job(
         on_start(thread.id)
     try:
         run = turns.start(TurnRequest(thread.id, prompt, background=True, pre_approved=pre_approved, allowlist=allowlist,
-                                      failover=failover))
+                                      failover=failover, job=kind))
     except Busy:  # a brand-new thread cannot be busy; defensive
         return JobResult("error", error="thread busy", thread_id=thread.id)
     result = JobResult("error", thread_id=thread.id, error="the turn ended without a result")

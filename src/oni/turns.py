@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from oni.engine.base import Engine, TurnRequest
 from oni.events import LIVE_ONLY, Acts, Event, acts
+from oni.token_log import TokenLog
 from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
@@ -87,9 +88,10 @@ class TurnRun:
 
 
 class TurnManager:
-    def __init__(self, engine: Engine, trace: TraceStore | None = None) -> None:
+    def __init__(self, engine: Engine, trace: TraceStore | None = None, tokens: TokenLog | None = None) -> None:
         self.engine = engine
         self.trace = trace
+        self.tokens = tokens
         self._runs: dict[str, TurnRun] = {}
         self._watchers: set[asyncio.Queue[tuple[str, Event]]] = set()  # the dashboard's live graphs
 
@@ -135,6 +137,7 @@ class TurnManager:
         request.turn_id = turn_id
         if self.trace:
             self.trace.record_prompt(turn_id, request.thread_id, request.prompt)
+        engine = self.engine.name
 
         async def emit(event: Event) -> None:
             if self.trace:
@@ -144,6 +147,10 @@ class TurnManager:
 
         try:
             async for event in self.engine.run_turn(request):
+                if event.type == "turn_started":  # after a failover the second engine says its own name
+                    engine = event.data.get("engine", engine)
+                elif event.type == "result" and self.tokens:
+                    self.tokens.turn(request, engine, event.data)
                 await emit(event)
         except asyncio.CancelledError:
             await emit(Event("error", {"message": "turn cancelled", "kind": "cancelled"}))

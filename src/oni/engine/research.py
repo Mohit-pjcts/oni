@@ -79,7 +79,8 @@ def only_search(models: list[dict[str, Any]], wanted: str | None) -> dict[str, A
 
 
 async def research(question: str, *, launch: Launch | None = None, models: Callable[[], Awaitable[list[dict[str, Any]]]] = bundled_models,
-                   seen: Seen | None = None, on_limits: Callable[[dict[str, Any]], None] | None = None) -> str:
+                   seen: Seen | None = None, on_limits: Callable[[dict[str, Any]], None] | None = None,
+                   used: list[tuple[str, dict[str, Any]]] | None = None) -> str:
     """Ask the researcher and return its summary. Raises CodexError if it cannot be done safely or did not finish."""
     entry = only_search(await models(), os.environ.get("ONI_CODEX_RESEARCH_MODEL") or configured_model())
     with tempfile.TemporaryDirectory(prefix="oni-research-") as box:
@@ -90,7 +91,11 @@ async def research(question: str, *, launch: Launch | None = None, models: Calla
             async with asyncio.timeout(TIME_S), await AppServer.start(args, Path(box), launch) as app:
                 if on_limits:
                     app.on_limits = on_limits
-                return await _ask(app, question, seen)
+                try:
+                    return await _ask(app, question, seen)
+                finally:
+                    if used is not None:
+                        used.append((app.model, app.tokens))
         except TimeoutError:
             raise CodexError(f"the web lookup took longer than {TIME_S // 60} minutes") from None
 

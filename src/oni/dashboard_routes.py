@@ -24,6 +24,7 @@ from oni.config import Settings
 from oni.limits import Limits
 from oni.local_only import require_local_client
 from oni.spend import Ledger
+from oni.token_log import TokenLog
 from oni.trace_store import TraceStore
 from oni.usage import UsageTracker
 
@@ -89,7 +90,7 @@ def _safe_name(name: str) -> str:
     return cleaned[-80:] or "file"
 
 
-def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker) -> APIRouter:
+def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tokens: TokenLog) -> APIRouter:
     router = APIRouter(dependencies=[Depends(require_local_client)])
 
     # ---- Conversation: one thread's full trace ------------------------------------------------
@@ -152,6 +153,11 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker) -> 
     @router.get("/cost")
     async def cost(fresh: bool = False):
         return await limits.read(fresh)
+
+    @router.get("/cost/use")
+    async def cost_use():
+        """What took from the limits: Oni's own tokens by kind of work and by Space (oni.token_log)."""
+        return await asyncio.to_thread(tokens.report)
 
     # ---- uploads (attached to a turn through its `attachments` list) -----------------------------
     @router.post("/uploads")

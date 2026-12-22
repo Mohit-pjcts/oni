@@ -17,6 +17,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 from oni import quick
@@ -41,6 +42,7 @@ SYSTEM = (
 )
 
 Ask = Callable[[str, str], Awaitable[str]]
+ASK: Ask = partial(quick.ask, kind="working_log")
 
 
 def read_now(vault_dir: Path, space: Space) -> str:
@@ -77,7 +79,7 @@ def _log_lines(text: str) -> list[str]:
     return [ln for ln in text.split("## Log", 1)[1].splitlines() if ln.startswith("- ")]
 
 
-async def write(vault_dir: Path, space: Space, threads: ThreadStore, session: Thread, ask: Ask = quick.ask) -> bool:
+async def write(vault_dir: Path, space: Space, threads: ThreadStore, session: Thread, ask: Ask = ASK) -> bool:
     """Update the Space's Working Log from one session. Returns False when there was nothing to log."""
     transcript = _transcript(threads, session)
     if not transcript.strip():

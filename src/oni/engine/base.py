@@ -50,6 +50,7 @@ class TurnRequest:
     channel: str | None = None  # where the message came from: dashboard, talk, cli, phone, job
     turn_id: str | None = None  # set by the TurnManager so the transcript and trace share one id
     user_message_id: int | None = None  # set once the user message is recorded (replies point at it)
+    job: str | None = None  # the kind of background work (brief, automation, sweep), None for a conversation
     failover: bool = True  # False: housekeeping that waits for Claude instead of using the second engine
     handover: Handover | None = None  # what another engine already did for this message (set on failover)
 
