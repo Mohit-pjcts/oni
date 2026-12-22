@@ -1,5 +1,6 @@
 // Turns a tool call into a sentence a person would say: "Checked your board, 6 tasks". Never raw JSON, and never a claim the
 // result does not support: a count is given only when the whole result is here to be counted.
+import { HIT } from "@/components/map/link";
 import { shortTool } from "@/lib/stream";
 
 interface Call { name: string; input: unknown; preview: string | null; status: "pending" | "ok" | "error" }
@@ -61,7 +62,7 @@ function plain(name: string, input: unknown): [string, string] {
   const template = known ? DOES[short] : short.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
   const filled = known
     ? template.replace(/\$(\w+)(!?)/g, (_, k: string, bare: string) => { const v = clip(value(f, k), 60); return !v ? "\0" : bare ? v : `“${v}”`; })
-      .replace(/(?:: | for | in | to | from | on )?\0/g, "").trim()
+      .replace(/(?:: | for | in | to | from | on | )?\0/g, "").trim()
     : `use ${template}`;
   const at = filled.indexOf(" ");
   return at < 0 ? [filled, ""] : [filled.slice(0, at), filled.slice(at)];
@@ -81,23 +82,40 @@ export function unwrap(preview: string | null): string {
 
 const COUNTS: Record<string, [string, string]> = {
   list_board_tasks: ["task", "tasks"], schedule_list: ["event", "events"], calendar_list_events: ["event", "events"], google_calendar_events: ["event", "events"], reminders_list: ["reminder", "reminders"],
-  search_vault: ["note", "notes"], list_scheduled_tasks: ["task", "tasks"],
+  list_scheduled_tasks: ["task", "tasks"],
 };
+
+/** What contacts_search answers: "Name|label:number;label:number", one person on each line. */
+function people(text: string): { name: string; numbers: string[] }[] {
+  return text.split("\n").flatMap((l) => { const [name, numbers] = l.split("|"); return numbers === undefined || !name.trim() ? [] : [{ name: name.trim(), numbers: numbers.split(";").map((n) => n.slice(n.lastIndexOf(":") + 1)) }]; });
+}
+
+/** Whose number this is, by one Contacts lookup. Spaces and dashes do not matter; every digit does. */
+export function ownerOf(preview: string | null, number: string): string | null {
+  const bare = (n: string) => n.replace(/[^\d+]/g, "");
+  if (bare(number).length < 5) return null;
+  const names = people(unwrap(preview)).filter((p) => p.numbers.some((n) => bare(n) === bare(number))).map((p) => p.name);
+  return names.length ? [...new Set(names)].join(" or ") : null;
+}
 
 function gist(name: string, preview: string | null): string | null {
   const short = shortTool(name), text = unwrap(preview), whole = !(preview ?? "").endsWith("…");
   if (!text) return null;
   if (short === "search_vault" && /^No notes match/.test(text)) return "nothing found";
+  if (short === "search_vault" && whole) { const n = new Set([...text.matchAll(HIT)].map((m) => m[1])).size; return n ? `${n} ${n === 1 ? "note" : "notes"}` : null; }
+  if (short === "vault_writeback" && /^Already recorded/.test(text)) return "it was there already";
   if (COUNTS[short] && whole) { const n = text.split("\n").filter((l) => l.trim()).length, [one, many] = COUNTS[short]; return /^no /i.test(text) ? `no ${many}` : `${n} ${n === 1 ? one : many}`; }
-  if (short === "contacts_search" && whole) { const first = text.split("\n")[0].split(" | ")[0]; return first && !text.includes("\n") ? `found ${first}` : null; }
+  if (short === "contacts_search" && whole) { const found = people(text); return found.length === 1 ? `found ${found[0].name}` : null; }
   return null;
 }
 
 export function say(c: Call): Said {
-  const [verb, rest] = plain(c.name, c.input);
+  // A fact for a note that Oni may not edit goes to the Inbox: say where it is, not where it was meant to go.
+  const filed = shortTool(c.name) === "vault_writeback" ? unwrap(c.preview).match(/^Recorded in '(.+?\.md)' and/)?.[1] : undefined;
+  const [verb, rest] = plain(c.name, filed ? { ...fields(c.input), note: filed } : c.input);
   if (c.status === "pending") return { text: cap(doing(verb)) + rest, gist: null };
   if (c.status === "error") {
-    const why = clip(unwrap(c.preview).split("\n")[0].replace(/^Error:\s*/i, ""), 110);
+    const why = clip(unwrap(c.preview).replace(/<\/?tool_use_error>/g, "").split("\n")[0].replace(/^Error:\s*/i, ""), 110);
     const declined = /declined this action/i.test(why);
     return declined ? { text: `Didn't ${verb}${rest}`, gist: "you said no" } : { text: `Tried to ${verb}${rest}`, gist: why || "it failed" };
   }

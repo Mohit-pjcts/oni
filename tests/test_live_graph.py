@@ -3,7 +3,7 @@
 import asyncio
 from pathlib import Path
 
-from oni.activity import live_view, result_text, vault_touch
+from oni.activity import live_view, result_text, vault_touch, worked
 from oni.agent_graph import build_agent_graph
 from oni.events import Event
 from oni.server import create_app
@@ -134,3 +134,13 @@ async def test_graph_endpoints_serve_loopback_only(tmp_path):
         assert (await c.get("/vault/graph")).status_code == 403  # a tailnet Host header
         assert (await c.get("/agents/graph")).status_code == 403
         assert (await c.get("/live")).status_code == 403
+
+
+def test_a_tool_that_answers_with_an_error_did_not_work():
+    send = "mcp__oni__send_imessage"
+    said = "Error: Messages got an error: Can't get buddy"
+    for shape in (said, '{"result":"' + said + '"}', '{"result":"' + said[:20] + "…", "[{'type': 'text', 'text': '" + said + "'}]"):
+        assert not worked(send, True, shape), shape
+    assert worked(send, True, '{"result":"Sent"}') and not worked(send, False, "Sent")
+    assert worked("mcp__oni__read_vault_note", True, '{"result":"[Error Analysis.md]\\n\\nError: the gap between..."}')  # a note about errors
+    assert worked("Bash", True, "Error: 0 found")  # a command's own words

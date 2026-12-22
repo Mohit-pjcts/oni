@@ -17,6 +17,9 @@ _SEARCH_LINE = re.compile(r"^- (.+?\.md)(?: › | \(related|: …|$)", re.MULTIL
 # read_vault_note output starts with "[Projects/Oni.md]"
 _READ_HEAD = re.compile(r"^\[([^\]\n]+\.md)\]")
 
+# How oni-tools report a failure: as ordinary text, plain or still in an envelope (a preview may be cut before the envelope ends).
+_FAILED = re.compile(r"""\s*(?:\[\{'type': 'text', 'text': ['"])?(?:\{"result":\s*")?Error: """)
+
 _READ_BUILTINS = {"Read", "Glob", "Grep", "NotebookRead"}
 _WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 MAX_PATHS = 12
@@ -24,6 +27,12 @@ MAX_PATHS = 12
 
 def _short(name: str) -> str:
     return name.rsplit("__", 1)[-1]
+
+
+def worked(name: str, ok: bool, said: str) -> bool:
+    """Whether a finished call did what its name says. oni-tools never raise: a text that could not be sent comes back as
+    "Error: ..." like any other answer, and must not be shown as sent. Other tools may well print "Error: " and be fine."""
+    return ok and not (name.startswith("mcp__oni__") and _FAILED.match(said))
 
 
 def vault_touch(name: str, tool_input: Any, output: str, vault_dir: Path | None) -> dict[str, Any] | None:

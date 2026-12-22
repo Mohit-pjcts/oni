@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from oni.activity import worked
 from oni.config import get_settings
 from oni.db import Db, connect
 from oni.events import Acts, Event, acts
@@ -96,7 +97,13 @@ class TraceStore:
 
     def _events(self, turn_id: str) -> list[dict]:
         rows = self._db.execute("SELECT * FROM trace_events WHERE turn_id=? ORDER BY id", (turn_id,)).fetchall()
-        return [{"id": r["id"], "type": r["type"], "ts": r["ts"], "thread_id": r["thread_id"], "data": json.loads(r["data"])} for r in rows]
+        ev = [{"id": r["id"], "type": r["type"], "ts": r["ts"], "thread_id": r["thread_id"], "data": json.loads(r["data"])} for r in rows]
+        names = {e["data"].get("id"): str(e["data"].get("name", "")) for e in ev if e["type"] == "tool_use"}
+        for e in ev:  # rows from before 2026-12-23 say ok for an oni-tool that answered "Error: ..."
+            if e["type"] == "tool_result":
+                d = e["data"]
+                d["ok"] = worked(names.get(d.get("id"), ""), d.get("ok", True), str(d.get("preview") or ""))
+        return ev
 
     def _costs(self, ev: list[dict]) -> dict[int, float]:
         """Event id of each result in a turn -> what the turn added. Engines report the engine session's running total, which

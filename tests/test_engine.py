@@ -284,6 +284,17 @@ async def test_tool_events_and_results_are_translated():
     assert use.data["name"] == "Bash" and res.data["ok"] is True and "a" in res.data["preview"]
 
 
+async def test_a_text_that_could_not_be_sent_is_not_reported_as_sent():
+    async def script(options, client):
+        yield AssistantMessage(content=[ToolUseBlock(id="tu1", name="mcp__oni__send_imessage", input={"recipient": "+1", "message": "hi"})], model="m")
+        yield UserMessage(content=[ToolResultBlock(tool_use_id="tu1", content='{"result":"Error: no such buddy"}', is_error=False)])
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    res = next(e for e in await collect(engine, threads.create().id) if e.type == "tool_result")
+    assert res.data["ok"] is False and res.data["ran"] is True
+
+
 def said(text):
     return AssistantMessage(content=[TextBlock(text=text)], model="m")
 

@@ -60,7 +60,7 @@ Source: `Courses/STAT2310/M-M-1 Queue.md`.""")
 APPROVAL = Script([
     think("They want Ines told. Find the plan first, then draft it; the send will ask."),
     search("Lisbon last morning plan", "Projects/Lisbon Trip/Lisbon Itinerary.md: …a slow last morning…"),
-    call("contacts_search", {"query": "Ines"}, "Ines Duarte | +44 7700 900118 | ines@example.org", 0.6),
+    call("contacts_search", {"query": "Ines"}, "Ines Duarte|mobile:+44 7700 900118", 0.6),
     ask("send_imessage", {"recipient": "+44 7700 900118", "message": "Yes to the Alfama flat. Can you book it today? I'll send my half tonight."},
         "Sent to Ines Duarte.", "send_imessage sends something to another person"),
 ], "Sent to Ines: yes to the Alfama flat, and you'll pay your half tonight. I added that as a reminder for 20:00.")
@@ -180,7 +180,7 @@ HISTORY: list[tuple[float, str, str, str, Script]] = [  # (days ago + clock time
         search("Lisbon budget", "Projects/Lisbon Trip/Lisbon Budget.md: …480 each without flights…")],
         "About four hundred and eighty each, and the flat is the largest part.")),
     (4 + 0.08, "dashboard", "Kelpie", "Text Theo that the harbour test moves to Saturday", Script([
-        call("contacts_search", {"query": "Theo"}, "Theo Marsh | +44 7700 900107 | theo@example.org", 0.6),
+        call("contacts_search", {"query": "Theo"}, "Theo Marsh|mobile:+44 7700 900107", 0.6),
         ask("send_imessage", {"recipient": "+44 7700 900107", "message": "Harbour test moves to Saturday, 08:30 at Pier 4. Can you still tend the line?"},
             "Sent to Theo Marsh.", "send_imessage sends something to another person")],
         "Sent. I told Theo Saturday, 08:30 at Pier 4, and asked whether he can still tend the line.")),

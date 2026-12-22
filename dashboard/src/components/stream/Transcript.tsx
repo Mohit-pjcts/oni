@@ -9,7 +9,7 @@ import { Markdown } from "@/components/chat/Markdown";
 import { plainError } from "@/components/ui/State";
 import { mapLink, placeOf } from "@/components/map/link";
 import { STOPPED, switched, type LiveStep, type LiveTurn, type Outgoing, type StepStatus } from "./model";
-import { about, clip, say, taskTitle, untrusted, unwrap } from "./say";
+import { about, clip, ownerOf, say, taskTitle, untrusted, unwrap } from "./say";
 import { SpaceChip } from "./SpaceChip";
 
 // Only a step that worked on a screen needs these, and only once it is opened.
@@ -159,8 +159,8 @@ function Note({ step }: { step: Extract<Step, { kind: "note" }> }) {
 function whoIs(steps: Step[], recipient: unknown): string | null {
   if (typeof recipient !== "string") return null;
   for (const s of steps) if (s.kind === "tool" && shortTool(s.name) === "contacts_search") {
-    const row = unwrap(s.preview).split("\n").map((l) => l.split(" | ").map((c) => c.trim())).find((c) => c.slice(1).includes(recipient));
-    if (row) return row[0];
+    const name = ownerOf(s.preview, recipient);
+    if (name) return name;
   }
   return null;
 }

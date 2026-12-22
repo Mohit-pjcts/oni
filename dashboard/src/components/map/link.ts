@@ -37,7 +37,7 @@ export const mapLink = {
   },
 };
 
-const HIT = /^- (.+?\.md)(?: › | \(related|: |$)/gm;
+export const HIT = /^- (.+?\.md)(?: › | \(related|: |$)/gm;
 
 export function placeOf(name: string, input: unknown, text: string, agent: string | null): Place {
   const short = shortTool(name).split(":").pop()!, f = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;

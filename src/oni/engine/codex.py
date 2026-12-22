@@ -20,7 +20,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from oni.activity import result_text, vault_touch
+from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
 from oni.engine.app_server import AppServer, CodexError, Launch
@@ -123,7 +123,7 @@ class _Turn:
             await self.gate.after(real, data, out.text, ok=out.ok)
         if ran and out.ok and (action := action_for(real, data)) is not None:
             await self.emit(Event("phone_action", action))
-        await self.emit(Event("tool_result", {"id": call_id, "ok": out.ok, "ran": ran, "preview": out.text[:400] + ("…" if len(out.text) > 400 else "")}))
+        await self.emit(Event("tool_result", {"id": call_id, "ok": worked(real, out.ok, result_text(out.text)), "ran": ran, "preview": out.text[:400] + ("…" if len(out.text) > 400 else "")}))
         if ran and out.ok and (touch := vault_touch(real, data, result_text(out.text), self.engine.settings.vault_dir)):
             await self.emit(Event("vault_touch", {**touch, "agent": None}))
         return out

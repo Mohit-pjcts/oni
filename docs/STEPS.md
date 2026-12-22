@@ -1127,3 +1127,16 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   had no dashboard. A blank line now means the default.
 - **Not done yet:** the new README. A permission check stopped the command that wrote it and rendered its diagram with a
   downloaded tool, so Mohit decides.
+
+## 58. Using it as Mohit would (2026-12-23)
+
+- A short conversation with real Claude, an invented person's data and fake apps, through the dashboard. Two answers were right,
+  and a text waited for a click. It was cut short at 66% of the 5-hour window, because the script's own stop compared a
+  fraction with a percentage. The remaining questions have not been asked.
+- **A failed send was shown as "Sent a message".** oni-tools report a failure as text that starts with "Error:", and only the
+  handover to Codex knew that. Both engines now record such a call as failed (`oni.activity.worked`), so the conversation, the
+  map, the history and its error count agree. Old records are read the same way.
+- **The approval card showed only a number.** The dashboard and the demo expected a Contacts format that the real tool never
+  used, so the name was missing in real life only. The demo now answers like the real tool, and a browser test wants the name.
+- Every kind of real tool result from the saved eval runs was then put through the dashboard's wording. Also fixed: a fact that
+  went to the Inbox was shown under the note it was meant for, and the number of notes found counted a heading.

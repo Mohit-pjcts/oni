@@ -31,6 +31,7 @@ describe("the conversation", () => {
       await say(page, "text the crew that I'm on my way");
       const gate = page.getByTestId("inline-approval").getByTestId("interrupt-gate");
       await gate.waitFor();
+      expect(await gate.textContent()).toContain("Ines Duarte");  // a number alone does not say who will read it
       await gate.getByRole("button", { name: new RegExp(`^${button}`) }).click();
       await gate.waitFor({ state: "detached" });
       await expect.poll(() => settled(page).textContent(), { timeout: 15_000 }).toMatch(outcome);

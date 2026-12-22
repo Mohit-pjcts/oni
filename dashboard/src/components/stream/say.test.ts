@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { about, question, say, taskTitle, untrusted, unwrap } from "./say";
+import { about, ownerOf, question, say, taskTitle, untrusted, unwrap } from "./say";
 
 const line = (name: string, input: unknown, preview: string | null = null, status: "pending" | "ok" | "error" = "ok") => { const s = say({ name, input, preview, status }); return s.gist ? `${s.text}, ${s.gist}` : s.text; };
 
@@ -40,4 +40,31 @@ it("asks with the action on the button and names the source in words", () => {
   expect(question("mcp__oni__schedule_delete", {}).title).toBe("Remove an event from your calendar?");
   expect(question("Trusted Sources", { new_lines: "site: example.net" })).toEqual({ title: "Did you add this to Trusted Sources?", yes: "Yes, I added it", no: "No, don't trust it" });
   expect(untrusted("form_open read https://bookings.example.net/mirante, which is not a trusted site")).toBe("a page on bookings.example.net");
+});
+
+describe("whose number it is", () => {
+  const looked = JSON.stringify({ result: "Ines Duarte|mobile:+44 7700 900118;home:+44 7700 900119\nInes Moura|_$!<Mobile>!$_:+44 7700 900120\n" });
+  it("reads what the Contacts tool really answers", () => {
+    expect(ownerOf(looked, "+447700900119")).toBe("Ines Duarte");
+    expect(ownerOf(looked, "+44 7700 900120")).toBe("Ines Moura");
+  });
+  it("names nobody when a digit differs, and both when two people share a number", () => {
+    expect(ownerOf(looked, "+44 7700 900121")).toBeNull();
+    expect(ownerOf(looked, "Ines")).toBeNull();
+    expect(ownerOf("Ann|home:+44 7700 900118\nBen|home:+44 7700 900118", "+447700900118")).toBe("Ann or Ben");
+  });
+});
+
+describe("what the real tools answer", () => {
+  const said = (name: string, input: object, result: string, status: "ok" | "error" = "ok") => { const { text, gist } = say({ name: `mcp__oni__${name}`, input, status, preview: JSON.stringify({ result }) }); return [text, gist]; };
+  it("counts the notes and not the line above them", () => {
+    expect(said("search_vault", { query: "hinge" }, "Cite these paths when you use them.\n- A.md › Top: …x…\n- A.md › End (related passage): …y…\n- B.md: …z…")[1]).toBe("2 notes");
+  });
+  it("says where a fact really went", () => {
+    expect(said("vault_writeback", { note: "Profile" }, "Recorded in 'Inbox.md' and logged ('Profile.md' is not Oni-authored).")).toEqual(["Recorded this in Inbox", null]);
+    expect(said("vault_writeback", { note: "Tea" }, "Already recorded in 'Tea.md'; nothing written.")).toEqual(["Recorded this in Tea", "it was there already"]);
+  });
+  it("leaves no hole for an input that is missing, and no tags", () => {
+    expect(say({ name: "mcp__oni__add_board_task", input: {}, status: "error", preview: "<tool_use_error>Error: No such tool</tool_use_error>" })).toEqual({ text: "Tried to add to your board", gist: "No such tool" });
+  });
 });

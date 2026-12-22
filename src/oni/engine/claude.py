@@ -45,7 +45,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import McpHttpServerConfig
 
-from oni.activity import result_text, vault_touch
+from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import QUICK_START, Settings, engine_env, get_settings
 from oni.engine import sandbox
@@ -534,13 +534,13 @@ class ClaudeEngine:
                     if (action := self._phone_pending.pop(block.tool_use_id, None)) and not block.is_error:
                         await emit(Event("phone_action", action))
                     never = block.tool_use_id in turn.state.never_ran or (block.is_error and _NEVER_STARTED.match(result_text(block.content)))
+                    name, tool_input, agent = self._calls.pop(block.tool_use_id, ("", None, None))
                     await emit(Event("tool_result", {
                         "id": block.tool_use_id,
-                        "ok": not block.is_error,
+                        "ok": worked(name, not block.is_error, result_text(block.content)),
                         "ran": not never,
                         "preview": _preview(block.content),
                     }))
-                    name, tool_input, agent = self._calls.pop(block.tool_use_id, ("", None, None))
                     if name and not block.is_error and (touch := vault_touch(name, tool_input, result_text(block.content), self.settings.vault_dir)):
                         await emit(Event("vault_touch", {**touch, "agent": agent}))
             return

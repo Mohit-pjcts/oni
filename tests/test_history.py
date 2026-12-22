@@ -42,6 +42,16 @@ def test_store_summarises_joins_results_and_clips(tmp_path):
     assert s.turn("nope") is None
 
 
+def test_an_old_record_of_a_failed_send_is_read_as_failed(tmp_path):
+    s = TraceStore(tmp_path / "t.sqlite")
+    tid = s.new_turn_id()
+    s.record_prompt(tid, "th1", "text Ines")
+    s.record(tid, "th1", Event("tool_use", {"id": "1", "name": "mcp__oni__send_imessage", "input": {}}, ts=10.0))
+    s.record(tid, "th1", Event("tool_result", {"id": "1", "ok": True, "preview": '{"result":"Error: no such buddy"}'}, ts=10.5))
+    assert s.turn(tid)["summary"]["tool_errors"] == 1
+    assert s.thread_trace("th1")["turns"][0]["events"][0]["status"] == "error"
+
+
 async def test_history_endpoints_record_a_real_turn_and_are_loopback_only(tmp_path):
     app = create_app(engine=ToolEngine(), schedule_jobs=False, trace=TraceStore(tmp_path / "t.sqlite"))
     async with client(app) as c:
