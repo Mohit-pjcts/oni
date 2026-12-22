@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 # Env vars that, if present in the Claude child process, force Console (pay-per-token)
 # billing instead of the claude.ai subscription. They are stripped from the engine env.
@@ -65,6 +65,14 @@ def dotenv_file() -> Path:
     """The ``.env`` that :func:`get_settings` loads: the nearest one above this file."""
     folders = Path(__file__).resolve().parents
     return next((f / ".env" for f in folders if (f / ".env").is_file()), folders[2] / ".env")
+
+
+def load_dotenv() -> None:
+    """Put ``.env`` into the environment. What is set there already wins. A blank line sets nothing: ``.env.example`` lists
+    every variable and leaves most of them blank for "use the default", and an empty path would mean the current folder."""
+    for name, value in dotenv_values(dotenv_file()).items():
+        if value:
+            os.environ.setdefault(name, value)
 
 
 def get_settings() -> Settings:
