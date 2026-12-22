@@ -61,7 +61,7 @@ def test_launch_command_isolates_and_wires_the_kit(monkeypatch):
     assert "You are Oni" in argv[argv.index("--append-system-prompt") + 1]
     assert argv[argv.index("--model") + 1] == "sonnet"
     assert argv[-2:] == ["--resume", "x"]  # extra args are appended last
-    assert set(blanked) == {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+    assert blanked["ANTHROPIC_API_KEY"] == blanked["ANTHROPIC_AUTH_TOKEN"] == ""
 
 
 def test_hooks_deny_web_for_main_agent_and_allow_it_for_subagents():
@@ -102,3 +102,20 @@ async def test_cli_stream_follows_its_own_message():
         assert message["id"] == events[0].data["message_id"] and message["channel"] == "cli"
     finally:
         await client.close()
+
+
+def test_the_terminal_has_the_same_sandbox_and_no_keys(monkeypatch):
+    monkeypatch.setenv("RUNPOD_API_KEY", "invented")
+    argv, changes = build_command()
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert changes["CLAUDE_CODE_SHELL_PREFIX"].endswith("/shell/run") and changes["RUNPOD_API_KEY"] == "" == changes["ANTHROPIC_API_KEY"]
+    assert any(".env" in rule for rule in settings["permissions"]["deny"]) and "PostToolUseFailure" in settings["hooks"]
+    ask = {"session_id": "mac", "tool_name": "Bash", "tool_input": {"command": "osascript -e 'beep'"}}
+    assert handle_pre(ask)["hookSpecificOutput"]["permissionDecision"] == "deny"  # it could not work, so it is no question
+
+
+def test_the_terminal_runs_no_command_without_the_sandbox(monkeypatch):
+    monkeypatch.setattr("oni.engine.sandbox.missing", lambda: "Shell commands are off: no sandbox")
+    assert "CLAUDE_CODE_SHELL_PREFIX" not in build_command()[1]
+    pre = handle_pre({"session_id": "s", "tool_name": "Bash", "tool_input": {"command": "ls"}})["hookSpecificOutput"]
+    assert pre["permissionDecision"] == "deny" and "sandbox" in pre["permissionDecisionReason"]

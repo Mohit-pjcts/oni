@@ -118,9 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "launch":
         from oni.launcher import build_command
 
-        cmd, blanked = build_command(args.model, [a for a in args.rest if a != "--"])
+        cmd, changes = build_command(args.model, [a for a in args.rest if a != "--"])
         # Remove (not blank) the billing-forcing keys so the child falls back to the subscription login.
-        child_env = {k: v for k, v in os.environ.items() if k not in blanked}
+        child_env = {k: v for k, v in (os.environ | changes).items() if v or k not in changes}
         os.execvpe(cmd[0], cmd, child_env)
     if args.cmd == "chat":
         return asyncio.run(chat(args.url, args.space, args.model))

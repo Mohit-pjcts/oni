@@ -3,7 +3,8 @@
 Opens the real ``claude`` terminal UI on Mohit's subscription, preloaded with the oni-tools MCP
 server, Oni's persona, a ``researcher`` quarantine subagent, and hooks that carry the taint gate
 into the terminal. ``oni hook pre|post`` are those hooks: they read Claude Code's hook JSON on
-stdin, keep a per-session taint file, and answer with allow / ask / deny.
+stdin, keep a per-session taint file, and answer with allow / ask / deny. Shell commands run in the same macOS sandbox as
+in the dashboard (:mod:`oni.engine.sandbox`).
 
 Not done yet: mirroring terminal turns into Oni Threads (the dashboard does not see them).
 """
@@ -15,7 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from oni.config import BILLING_KEYS, get_settings
+from oni.config import engine_env, get_settings
+from oni.engine import sandbox
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
@@ -55,8 +57,13 @@ def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
     tool = payload.get("tool_name", "")
     if tool in UNTRUSTED_BUILTINS and not payload.get("agent_id"):
         return _pre_output("deny", "The main agent has no web access. Delegate to the `researcher` subagent.")
+    if tool == "Bash" and (why := sandbox.missing()):
+        return _pre_output("deny", why)
     state = load_state(payload.get("session_id", "default"))
+    state.cwd = payload.get("cwd")
     decision = decide(tool, payload.get("tool_input"), state)
+    if decision.mac:  # one approved command cannot be let out of the sandbox from here, so do not ask for nothing
+        return _pre_output("deny", f"{decision.reason}. The terminal cannot do that: use the oni tools for apps, or ask Mohit to run it.")
     if decision.kind in ("ask", "deny"):
         return _pre_output(decision.kind, decision.reason)
     return _pre_output("allow")
@@ -88,13 +95,18 @@ def hook_main(kind: str) -> int:
 
 
 def build_command(model: str | None = None, extra_args: list[str] | None = None) -> tuple[list[str], dict[str, str]]:
-    """The argv and env to start the Oni terminal session. Pure (no process started)."""
+    """The argv for the Oni terminal session, and what to change in the environment ("" removes a variable). Starts nothing."""
+    # Imported here because the hooks start on every tool call and must not load the SDK.
+    from oni.engine.claude import _hidden
+
     s = get_settings()
     hook = f"{sys.executable} -m oni.cli hook"
     settings = {
+        "permissions": {"deny": _hidden()},
         "hooks": {
             "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{hook} pre"}]}],
             "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{hook} post"}]}],
+            "PostToolUseFailure": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{hook} post"}]}],
         }
     }
     mcp = {"mcpServers": {"oni": {"type": "http", "url": s.tools_url}}}
@@ -118,4 +130,5 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
         argv += ["--model", model]
     argv += extra_args or []
     # Billing-forcing keys must not reach the child, or it would bill the Console instead of the subscription.
-    return argv, {k: "" for k in BILLING_KEYS}
+    shell = {} if sandbox.missing() else {"CLAUDE_CODE_SHELL_PREFIX": sandbox.install(), "SHELL": sandbox.SHELL}
+    return argv, engine_env() | shell
