@@ -994,3 +994,45 @@ in the background"; the main agent then said it would finish later and ended its
 - Also seen: Oni told Mohit a scheduled call and a 2:53 text "will almost certainly be missed" with the lid closed; the
   2:53 task did fire (the Mac was held awake by a caffeinate assertion). Oni cannot know the Mac's sleep state; its
   answer was a guess presented as fact. Rule in code: a task more than 10 min late is marked missed and not run.
+
+## 48. Measuring Oni before changing it (2026-12-22)
+
+Mohit asked for a dependable backend, a dashboard worth opening and a professional repo, measured first.
+
+- `evals/scorecard.py` reads `~/.oni` read-only and prints aggregates only. `evals/agent` runs 22 invented requests
+  through the real engine with fake outbound tools and a temporary Vault. `scripts/demo_stack.py` and
+  `scripts/screenshots.mjs` show the real dashboard with invented data. No real store or server is touched.
+- Found: during the expired login of 19 to 21 Dec, 799 of 800 memory passes, 3 of 3 briefs and 4 of 5 scheduled runs
+  failed, and the old code recorded those four as done. About a sixth of tool calls failed (51 of 306) once errors
+  returned as text are counted. Space turns: first text after a median 10.4 s.
+- Cause of most bad arguments: Claude Code loads tool schemas lazily, so the first call is a guess. 22 of 73 first calls
+  were wrong without the schema, 0 of 22 with it.
+- Correction: "$0.18 per turn, $17.46 in total" was wrong. The engine reports a running total per session, and adding
+  those up counts them many times. The real API-equivalent total for Space turns is $3.62.
+
+## 49. Failures are visible, and "done" means done (2026-12-22)
+
+- An outage is a state of its own (`outage.py`): it pauses background work with backoff, shows in `/health` and the
+  dashboard, and sends one iMessage when it starts and one when it clears, none of it through Claude.
+- Scheduled tasks, briefs and automations record how the turn really ended, and failures are reported. Messages owed to
+  Mohit sit in an outbox written with the change they report.
+- After a restart, a message cut off mid-turn is marked interrupted and lists the tools it had called. Nothing that may
+  have acted is run again.
+- `retention.py` can limit background-job records. It ships OFF: deleting from `~/.oni` is Mohit's decision.
+- Two adversarial reviews then found 19 more faults, all reproduced and all fixed except one that can only be guarded: an
+  older process cannot use a store the new code has migrated. **Deploy order:** stop oni-server, stop oni-tools, back up
+  `~/.oni`, start oni-tools, start oni-server. Going back means restoring the backup.
+- Verified: 573 backend tests, 31 dashboard tests, a fresh clone, and real server processes on temporary data with a stub
+  engine (outage, recovery, kill -9 and SIGTERM mid-turn). Not verified: a real login failure, a real iMessage, and
+  anything on the live servers, which still run the old code.
+
+## 50. CI, and an eval that is less flattering when repeated (2026-12-22)
+
+- GitHub Actions runs tests, Ruff, mypy, the dashboard's checks and build, and a secret scan of the whole history. The
+  scan's only two findings were blank keys in the first `.env.example`; they are ignored by exact fingerprint.
+- Agent eval on the new code: 20 of 22. Repeating the two failures on old and new code showed both are flaky on both:
+  finding an earlier decision passed 4 of 5 (old) and 3 of 5 (new); a first calendar call with correct arguments 2 of 5
+  and 0 of 5. Samples this small cannot rule out a small regression. The first baseline, 22 of 22, was partly luck: most
+  cases had run once.
+- New fault seen in those runs: Oni sometimes answers a question by reporting that it could not file the answer in a note,
+  and never gives the answer. It is in the plan.
