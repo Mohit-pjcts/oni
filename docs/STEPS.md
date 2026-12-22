@@ -1166,3 +1166,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   the final payment and changes to the trust boundary still ask. App launches weaken the sandbox, as ADR 0013 describes.
 - Changed the demo, evaluation fixtures and stop-race check to exercise approval with email. The combined isolated run
   passed 981 backend tests, including the real macOS sandbox tests, and the dashboard passed 86 unit and 32 browser tests.
+
+## 62. Make chat actions deterministic and isolate mention replies (2026-12-23)
+
+- Stage starts on a refused local connection under a launch lock. Its chat routes inspect accessible windows without
+  a model. Exact account and target checks and persistent send claims prevent uncertain sends being replayed.
+  Stage passed 291 tests including a fake accessibility window over HTTP. Eight verified files installed in the
+  separate Stage checkout without committing there.
+- Check changed Instagram previews every 30 seconds. Skip the initial backlog, limit claims to five per chat and
+  30 per day, and let a tool-less one-turn writer see only that chat. Expose a loopback switch and recent outcomes.
+  Fake sends and a scripted browser stack verified the flow without contacting recipients.

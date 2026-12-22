@@ -28,6 +28,10 @@ export interface Health {
 /** Claude cannot run: `login` needs Mohit, `engine` clears by itself. Times are unix seconds. */
 export interface Outage { kind: "login" | "engine"; since: number; message: string; next_probe_at: number }
 interface PreApproval { tool: string; recipients: string[] }
+export interface MentionState {
+  enabled: boolean; status: string; per_chat: number; per_day: number;
+  recent: { at: string; status: string; reply: string }[];
+}
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
 export type NewAutomation = Pick<Automation, "name" | "goal" | "hour" | "pre_approved">;
@@ -113,6 +117,8 @@ export class OniApi {
   checkAlerts = () => this.json<{ status: string; items?: number; lines?: number; error?: string }>("/alerts/check-now", "POST");
   clearAlerts = () => this.json<void>("/alerts/history", "DELETE");
 
+  mentions = () => this.json<MentionState>("/instagram-mentions");
+  setMentions = (enabled: boolean) => this.json<MentionState>("/instagram-mentions", "PATCH", { enabled });
   automations = () => this.json<Automation[]>("/automations");
   addAutomation = (a: NewAutomation) => this.json<Automation>("/automations", "POST", a);
   setAutomationEnabled = (id: string, enabled: boolean) => this.json<Automation>(`/automations/${id}`, "PATCH", { enabled });

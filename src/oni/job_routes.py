@@ -13,6 +13,7 @@ from oni.alerts import AlertService
 from oni.automations import AutomationError, AutomationRunner, AutomationStore
 from oni.brief import BriefService
 from oni.local_only import LOCAL
+from oni.mentions import Mentions
 
 
 class NewAutomation(BaseModel):
@@ -41,8 +42,17 @@ class AlertsPatch(BaseModel):
 
 
 def build_job_router(automations: AutomationStore, automation_runner: AutomationRunner, brief: BriefService,
-                     alerts: AlertService) -> APIRouter:
+                     alerts: AlertService, mentions: Mentions) -> APIRouter:
     api = APIRouter()
+
+    @api.get("/instagram-mentions", dependencies=LOCAL)
+    async def mention_state():
+        return mentions.summary()
+
+    @api.patch("/instagram-mentions", dependencies=LOCAL)
+    async def mention_update(body: AutomationPatch):
+        mentions.switch(body.enabled)
+        return mentions.summary()
 
     # ---- automations: standing permissions, so loopback-only (a human at the Mac, never a model or the tailnet)
     @api.get("/automations", dependencies=LOCAL)

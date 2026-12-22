@@ -15,11 +15,19 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage, TextBlock, query
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    RateLimitEvent,
+    ResultMessage,
+    TextBlock,
+    query,
+)
 
 from oni.config import QUICK_START, engine_env, get_settings
 from oni.outage import ENGINE, failure_kind
 from oni.token_log import TokenLog, claude_use
+from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +42,8 @@ class Answer:
     failure: tuple[str, str] | None = None  # (kind, message) when Claude did not answer, see outage.failure_kind
 
 
-async def call(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "other") -> Answer:
+async def call(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "other",
+               usage: UsageTracker | None = None) -> Answer:
     """Ask ``prompt`` and report either the answer or what kind of failure it was. Never raises an engine error."""
     scratch = get_settings().data_dir / "scratch"
     scratch.mkdir(parents=True, exist_ok=True)
@@ -42,12 +51,17 @@ async def call(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "
         model=model, system_prompt=system, tools=[], allowed_tools=[], mcp_servers={},
         strict_mcp_config=True, setting_sources=[], max_turns=1, cwd=str(scratch), env=engine_env() | QUICK_START,
     )
+    if kind == "mentions":
+        options.extra_args = {"no-session-persistence": None}
+        options.env = {**options.env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     texts: list[str] = []
     error: str | None = None
     result: ResultMessage | None = None
     try:
         async for msg in query(prompt=prompt, options=options):
-            if isinstance(msg, AssistantMessage):
+            if isinstance(msg, RateLimitEvent) and usage is not None:
+                usage.update(msg.rate_limit_info.raw)
+            elif isinstance(msg, AssistantMessage):
                 error = msg.error
                 texts += [b.text for b in msg.content if isinstance(b, TextBlock)]
             elif isinstance(msg, ResultMessage):

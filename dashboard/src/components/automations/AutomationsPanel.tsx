@@ -11,6 +11,7 @@ import { Empty, Refresh, Shown, plainError } from "@/components/ui/State";
 import { fetchAutomationRuns, oni, type AutomationRun } from "@/lib/api";
 import { usePanelData } from "@/lib/panel";
 import { dayTime } from "@/lib/relativeTime";
+import { InstagramMentions } from "./InstagramMentions";
 import { NewAutomation } from "./NewAutomation";
 import { ScheduledTasks } from "./ScheduledTasks";
 
@@ -40,10 +41,11 @@ export default function AutomationsPanel() {
           actions={<><Button kind="solid" onClick={() => setCreating(true)}><Plus aria-hidden />New automation</Button><Refresh panel={panel} /></>}>
       {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
       <ScheduledTasks />
+      <InstagramMentions />
       <section className="page-section" aria-labelledby="automations-title">
       <h2 id="automations-title">Daily and on demand</h2>
       <Shown panel={panel} what="The automations" rows={3} height="10rem">{({ all, runs }) => all.length === 0 ? (
-        <Empty title="Nothing runs by itself yet."><p>An automation is something you would ask Oni every day, like checking the tides before class. It runs at the hour you choose and tells your phone how it went.</p></Empty>
+        <Empty title="No custom automations yet."><p>An automation is something you would ask Oni every day, like checking the tides before class. It runs at the hour you choose and tells your phone how it went.</p></Empty>
       ) : (
         <ul className="automations">{all.map((a) => {
           const mine = runs.filter((r) => r.automation_id === a.id).slice(0, 3), busy = running.includes(a.id) || mine[0]?.outcome === "running";

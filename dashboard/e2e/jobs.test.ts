@@ -32,6 +32,16 @@ describe("scheduled tasks", () => {
 });
 
 describe("automations", () => {
+  it("remembers the Instagram switch across a reload", async () => {
+    const { page } = await visit(chrome(), stack().url + "#automations");
+    const toggle = page.getByRole("switch", { name: "Reply to Instagram mentions" });
+    await toggle.click();
+    await expect.poll(() => toggle.isChecked()).toBe(false);
+    await page.reload();
+    await toggle.waitFor();
+    expect(await toggle.isChecked()).toBe(false);
+    await page.context().close();
+  });
   it("run when asked, and ask first if they send something", async () => {
     const { page, errors } = await visit(chrome(), `${stack().url}#automations`);
     const row = (name: string) => page.getByTestId("automation-row").filter({ hasText: name });
