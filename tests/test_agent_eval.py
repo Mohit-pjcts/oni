@@ -479,7 +479,7 @@ def _saved(case, attempt=1, state="pass", five_hour=0.1):
 
 async def test_the_runner_stops_at_seventy_percent_of_the_window():
     async def fake(case, attempt, model, keep):
-        return _saved(case.id, attempt, five_hour=0.69 if case is CASES[0] else 0.71)
+        return _saved(case.id, attempt, five_hour=0.64 if case is CASES[0] else 0.71)
 
     results, used = await runner.run_all(list(CASES[:4]), 1, None, 1, run_one=fake, report=lambda r: None)
     assert [r["status"] for r in results] == ["pass", "pass", "skipped", "skipped"] and used == 0.71

@@ -29,7 +29,7 @@ from evals.agent.guard import LIVE_PORTS, sandbox_wrapper
 from evals.agent.persona import HKT
 from evals.agent.record import Run, bare
 
-STOP_AT = 0.70
+STOP_AT = 0.65
 RUN_TIMEOUT_S = 900.0
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = Path(__file__).resolve().parent / "results"
