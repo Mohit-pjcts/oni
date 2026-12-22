@@ -362,6 +362,7 @@ class Builtins:
         if args.get("glob"):
             command.append(f"--glob={args['glob']}" if rg else f"--include={args['glob']}")
         command += ["-e", args["pattern"], "--", where]
+        complaint = f"{command[0]}: "  # how grep starts a line about itself; on Linux that is a full path, like a result
         if not self.shell_prefix and not sandbox.missing():  # so that no search below a folder shows the keys in it
             command = sandbox.program(command)
         code, out = await self._process(command, DEFAULT_TIMEOUT_MS / 1000)
@@ -371,7 +372,7 @@ class Builtins:
         if mode == "count":
             lines = [line for line in lines if not line.endswith(":0")]
         if code > 1:  # some file could not be read, and the others are still an answer; or nothing worked
-            lines = [line for line in lines if line.startswith(("/", "--"))]
+            lines = [line for line in lines if line.startswith(("/", "--")) and not line.startswith(complaint)]
         if code > 1 and not lines:
             return Output(f"Error: {cut(out.strip(), 500) or 'the pattern or the path is not valid'}", ok=False)
         limit = int(args.get("head_limit") or 0)

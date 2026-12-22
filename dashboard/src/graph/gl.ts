@@ -44,6 +44,14 @@ void main() {
 interface Program { it: WebGLProgram; at: (name: string) => WebGLUniformLocation | null }
 interface Batch { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number }
 
+/** Asked on a canvas of its own, because a drawing surface cannot be made plainer afterwards. */
+function drawnByProcessor(): boolean {
+  const gl = document.createElement("canvas").getContext("webgl2"), info = gl?.getExtension("WEBGL_debug_renderer_info");
+  const name = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : "";
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name);
+}
+
 export class MapGL {
   private gl: WebGL2RenderingContext;
   private programs!: { picture: Program; line: Program; mark: Program };
@@ -53,11 +61,15 @@ export class MapGL {
   private width = 1;
   private height = 1;
   private dpr = 1;
+  /** No graphics hardware: the processor draws every pixel while the page waits, so a plainer picture, and no flights. */
+  readonly weak: boolean;
   /** Called when the browser gave the drawing surface back after taking it away (sleep, another heavy page). */
   onRestore: (() => void) | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "low-power" });
+    const wish = { alpha: true, premultipliedAlpha: true, powerPreference: "low-power" } as const;
+    this.weak = drawnByProcessor();
+    const gl = canvas.getContext("webgl2", { ...wish, antialias: !this.weak });
     if (!gl) throw new Error("this browser has no WebGL 2");
     this.gl = gl;
     this.start();
@@ -88,7 +100,7 @@ export class MapGL {
   }
 
   resize(width: number, height: number, dpr: number): void {
-    this.width = width; this.height = height; this.dpr = dpr;
+    this.width = width; this.height = height; this.dpr = dpr = this.weak ? 1 : dpr;
     this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr);
   }
 

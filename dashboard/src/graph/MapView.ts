@@ -2,6 +2,7 @@
 //  - places never drift: a map whose towns move is not a map. Only the camera moves, so a camera frame is one transform;
 //  - frames are drawn only while the camera travels or a hand is on it. At rest: zero frames;
 //  - a flight runs at the display rate, because 30 fps over a full window is visible as judder.
+import { Pace } from "./pace";
 import type { Box, Relief } from "./atlas";
 import { MapGL, type Lines, type Marks, type Rgb } from "./gl";
 
@@ -43,6 +44,7 @@ export class MapView {
   private ro: ResizeObserver | null = null;
   private cleanup: (() => void)[] = [];
   private calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private pace = new Pace();
   frames = 0;
   /** The time between drawn frames of the current flight, read by the performance check. */
   gaps: number[] = [];
@@ -282,7 +284,7 @@ export class MapView {
   }
 
   private fly(to: View, ms: number): void {
-    if (ms <= 0 || this.calm) { this.view = to; this.flight = null; this.request(); return; }
+    if (ms <= 0 || this.calm || this.gl.weak || !this.pace.canFly(performance.now())) { this.view = to; this.flight = null; this.request(); return; }
     const f = this.free(), centre = (v: View) => [(f.cx - v.x) / v.s, (f.cy - v.y) / v.s], [ax, ay] = centre(this.view), [bx, by] = centre(to);
     const far = (Math.hypot(ax - bx, ay - by) * Math.min(to.s, this.view.s)) / Math.max(f.w, f.h);
     this.gaps = []; this.last = 0;
@@ -306,7 +308,7 @@ export class MapView {
     if (this.last && this.gaps.length < 600) this.gaps.push(now - this.last);
     this.last = now;
     if (this.flight) {
-      const { from, to, t0, ms, lift } = this.flight, p = clamp((now - t0) / ms, 0, 1), e = ease(p), f = this.free();
+      const { from, to, t0, ms, lift } = this.flight, p = this.pace.tooSlow(this.gaps, now) ? 1 : clamp((now - t0) / ms, 0, 1), e = ease(p), f = this.free();
       const mix = (a: number, b: number) => a + (b - a) * e;
       const s = Math.exp(mix(Math.log(from.s), Math.log(to.s)) - lift * Math.sin(Math.PI * e));
       const cx = mix((f.cx - from.x) / from.s, (f.cx - to.x) / to.s), cy = mix((f.cy - from.y) / from.s, (f.cy - to.y) / to.s);

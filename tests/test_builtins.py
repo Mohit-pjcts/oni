@@ -71,7 +71,7 @@ async def test_long_output_keeps_both_ends(here) -> None:
 
 async def test_the_shell_prefix_wraps_every_command(here, tmp_path) -> None:
     wrapper = tmp_path / "wrap.sh"
-    wrapper.write_text('#!/bin/sh\necho wrapped\nexec /bin/zsh -c "$*"\n')
+    wrapper.write_text('#!/bin/sh\necho wrapped\nexec /bin/sh -c "$*"\n')
     wrapper.chmod(0o755)
     assert (await call(Builtins(here.cwd, str(wrapper)), "Bash", command="echo hi")).text == "wrapped\nhi"
 

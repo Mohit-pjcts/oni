@@ -1,8 +1,10 @@
 import io
 import json
+import shutil
 import subprocess
 
 import httpx
+import pytest
 
 from oni.cli import render
 from oni.client import OniClient, parse_sse
@@ -122,6 +124,7 @@ def test_the_terminal_runs_no_command_without_the_sandbox(monkeypatch):
     assert pre["permissionDecision"] == "deny" and "sandbox" in pre["permissionDecisionReason"]
 
 
+@pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="macOS only")
 def test_the_terminal_s_own_hook_still_keeps_its_records(tmp_path):
     """Claude Code starts hooks through the same wrapper, and in the sandbox they could not note a taint."""
     argv, changes = build_command()

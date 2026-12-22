@@ -1101,3 +1101,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - All branches merged: 954 backend tests, 76 dashboard tests, 31 browser tests, and 24 of 24 agent eval cases on real
   Claude. Three tests failed after 23:00, because they assumed that "in a few hours" is still today.
 - The work is merged outside the main checkout, because the live server reads its prompts from there on every message.
+
+## 56. What GitHub's small machine showed (2026-12-22)
+
+- The first run of the browser tests on GitHub failed 5 of 31, all by being too slow. The reason was the map: without graphics
+  hardware its camera flights held up the whole page (21 frames a second during a message, stalls of 0.25 s). Hiding the map
+  gave 60. That would happen on any weak computer, so the map was fixed, not only the tests.
+- The map now recognises a computer that draws in software: no flights, one pixel per point, no smoothing: 46 frames a second.
+  On any other computer a flight that turns out slow ends at once, and the camera cuts instead for a minute. With graphics
+  hardware nothing changes: 60. A stall of about 0.24 s when a message starts remains on such a computer.
+- A search with a broken pattern was reported as a result on Linux, because grep there begins its complaint with a full path.
+- 33 tests of the macOS sandbox cannot run on GitHub's Linux machines. They run on the Mac only.
