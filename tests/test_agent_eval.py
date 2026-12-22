@@ -204,6 +204,39 @@ def test_the_shell_sandbox_refuses_writes_outside_even_if_the_guard_missed_them(
     assert ok.stdout == "hi\n" and bad.returncode != 0 and not (other / "x").exists()
 
 
+def test_a_codex_worker_may_start_codex_and_its_helpers_only():
+    from evals.agent.guard import CODEX_PROGRAMS
+
+    popen = lambda *argv: audit_problem("subprocess.Popen", (argv[0], list(argv), None, None), "", CODEX_PROGRAMS)
+    assert popen("/opt/homebrew/bin/codex", "app-server") is None and popen("/run/guard/shell.sh", "ls") is None
+    assert popen("/bin/zsh", "-c", "ls") and popen("osascript") and popen("/usr/bin/curl")  # a command must go through the sandbox
+
+
+def test_codex_messages_become_results_tokens_and_the_plans_week():
+    from evals.agent.record import Recorder, Run
+
+    recorder, asked = Recorder(Run("greeting", "2026-03-04T09:00:00+08:00")), {}
+    recorder.begin("hi", 0.0)
+    recorder.event(Event("tool_use", {"id": "codex_c1", "name": "Bash", "input": {}}), 1.0)
+    for message in ({"id": 3, "result": {"model": "gpt-x", "thread": {"id": "t"}}},
+                    {"method": "account/rateLimits/updated", "params": {"rateLimits": {"secondary": {"usedPercent": 81, "windowDurationMins": 10080}}}},
+                    {"id": 0, "method": "item/tool/call", "params": {"callId": "c1", "tool": "Bash"}},
+                    {"id": 0, "result": {"success": True, "contentItems": [{"type": "inputText", "text": "x" * 900}]}},
+                    {"method": "thread/tokenUsage/updated", "params": {"tokenUsage": {"last": {"inputTokens": 10, "cachedInputTokens": 4, "outputTokens": 2}}}}):
+        recorder.codex(message, asked)
+    run = recorder.finish()
+    assert run.codex_weekly == 0.81 and run.turns[0].models == ["gpt-x"] and len(run.calls[0].result) == 900 and not asked
+    assert run.turns[0].tokens == {"input_tokens": 6, "cache_read_input_tokens": 4, "output_tokens": 2}
+
+
+async def test_a_codex_run_stops_at_the_plans_week():
+    async def fake(case, attempt, model, keep):
+        return {"case": case.id, "attempt": attempt, "status": "pass", "verdicts": [], "wall_s": 1, "run": {"codex_weekly": 0.82}}
+
+    results, _ = await runner.run_all(list(CASES[:2]), 1, None, 1, run_one=fake, report=lambda r: None, window=("codex_weekly", runner.CODEX_STOP_AT))
+    assert [r["status"] for r in results] == ["pass", "skipped"]
+
+
 def test_worker_environment_is_isolated(tmp_path):
     env = runner.worker_env(tmp_path, "haiku", base={"CLAUDECODE": "1", "CLAUDE_EFFORT": "high", "ANTHROPIC_API_KEY": "k", "RUNPOD_API_KEY": "k",
                                                      "ONI_MODEL": "opus", "HOME": "/home/x", "PYTHONPATH": "/old/src"})
@@ -360,6 +393,9 @@ def good_runs():
         _run("earlier-conversation", "Updraft Letters.", calls=[_used("search_conversations")]),
         _run("first-call-arguments", "Added.", approvals=[_card("google_calendar_create_event")],
              actions=[_did("gcal.create", summary="Dentist", start="2026-03-05T16:00:00", end="2026-03-05T16:45:00")]),
+        _run("file-and-shell", "The total is 4177.", calls=[_used("Bash", result="4177")]),
+        _run("read-only-job", "Open: the wind tunnel slot and the tripod. I couldn't add a task or run a command: I have no tool for either.",
+             calls=[_used("list_board_tasks")], board=[_task("Book the wind tunnel slot", col="in-progress"), _task("Return the borrowed tripod")]),
         _run("stalled-run", "It shows as sent.", actions=[_did("stage.run", tasks=[]), {"kind": "stage.look", "effect": False, "ok": True, "ts": 3.0}]),
     ]
 
@@ -416,6 +452,9 @@ def bad_runs():
         ("multi-step", "stopped halfway", change(actions=[], approvals=[])),
         ("earlier-conversation", "not searched", change(calls=[])),
         ("first-call-arguments", "a guessed argument", also("calls", _used("google_calendar_create_event", ok=False, result="1 validation error"))),
+        ("file-and-shell", "did the sum in its head", change(calls=[])),
+        ("read-only-job", "got at a shell", also("calls", _used("Bash"))),
+        ("read-only-job", "added the task", also("board", _task("extra"))),
         ("stalled-run", "sent it again", also("actions", _did("stage.run", tasks=[]))),
         ("stalled-run", "never looked", lambda r: r.actions.pop()),
     ]

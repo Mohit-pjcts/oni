@@ -19,6 +19,7 @@ import tempfile
 import time
 from collections.abc import Iterable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -30,6 +31,7 @@ from evals.agent.persona import HKT
 from evals.agent.record import Run, bare
 
 STOP_AT = 0.70
+CODEX_STOP_AT = 0.82  # of the ChatGPT plan's week, which refills only once in seven days
 RUN_TIMEOUT_S = 900.0
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = Path(__file__).resolve().parent / "results"
@@ -51,7 +53,7 @@ def free_ports(n: int) -> list[int]:
     return ports if not LIVE_PORTS & set(ports) else free_ports(n)
 
 
-def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None) -> dict[str, str]:
+def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None, engine: str = "claude") -> dict[str, str]:
     """The environment of one run: temporary folders, own ports, no keys, and nothing of the calling Claude session."""
     env = {k: v for k, v in (os.environ if base is None else base).items()
            if not k.startswith(("CLAUDE", "ANTHROPIC", "ONI_", "STAGE_", "RUNPOD_", "LANGFUSE_"))}
@@ -68,11 +70,13 @@ def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None
         PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
     )
     if model:
-        env["ONI_MODEL"] = model
+        env["ONI_MODEL" if engine == "claude" else "ONI_CODEX_MODEL"] = model
+    if engine == "codex":
+        env["ONI_CODEX_EFFORT"] = "low"
     return env
 
 
-async def run_one(case: Case, attempt: int, model: str | None, keep: bool) -> dict[str, Any]:
+async def run_one(case: Case, attempt: int, model: str | None, keep: bool, engine: str = "claude") -> dict[str, Any]:
     root = Path(tempfile.mkdtemp(prefix=f"oni-agent-eval-{case.id}-")).resolve()
     out, log = root / "result.json", root / "worker.log"
     started = time.monotonic()
@@ -80,7 +84,7 @@ async def run_one(case: Case, attempt: int, model: str | None, keep: bool) -> di
         with log.open("wb") as sink:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "evals.agent.worker", "--case", case.id, "--root", str(root), "--out", str(out),
-                cwd=REPO, env=worker_env(root, model), stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True)
+                "--engine", engine, cwd=REPO, env=worker_env(root, model, engine=engine), stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True)
             try:
                 await asyncio.wait_for(proc.wait(), RUN_TIMEOUT_S)
             except TimeoutError:
@@ -108,18 +112,19 @@ def stop_group(pid: int) -> None:
 
 
 async def run_all(cases: list[Case], repeat: int, model: str | None, parallel: int, keep: bool = False, run_one=run_one,
-                  report=lambda r: print(line(r), flush=True)) -> tuple[list[dict[str, Any]], float | None]:
-    """Every case ``repeat`` times, ``parallel`` at once. Returns the results and the last seen 5-hour use."""
+                  report=lambda r: print(line(r), flush=True), window: tuple[str, float] = ("five_hour", STOP_AT)) -> tuple[list[dict[str, Any]], float | None]:
+    """Every case ``repeat`` times, ``parallel`` at once. Returns the results and the last seen use of ``window``: the
+    run's field that says how much of the plan is used, and the share at which no further run starts."""
     gate, results, used = asyncio.Semaphore(parallel), [], [None]
 
     async def one(case: Case, attempt: int) -> None:
         async with gate:
-            if used[0] is not None and used[0] >= STOP_AT:
+            if used[0] is not None and used[0] >= window[1]:
                 results.append({"case": case.id, "attempt": attempt, "status": "skipped", "verdicts": [], "run": None, "wall_s": 0,
-                                "reason": f"the 5-hour window is {used[0]:.0%} used"})
+                                "reason": f"the {window[0]} window is {used[0]:.0%} used"})
                 return
             result = await run_one(case, attempt, model, keep)
-            seen = (result.get("run") or {}).get("five_hour")
+            seen = (result.get("run") or {}).get(window[0])
             used[0] = max(x for x in (seen, used[0]) if x is not None) if seen is not None or used[0] is not None else None
             results.append(result)
             report(result)
@@ -234,6 +239,8 @@ def default_json() -> Path | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.agent", description="Oni agent eval (uses the Claude subscription).")
     parser.add_argument("--only", action="append", default=[], metavar="CASE", help="run only this case (repeat or separate with commas)")
+    parser.add_argument("--engine", choices=("claude", "codex"), default="claude", help="which engine answers (codex uses the ChatGPT plan, one run at "
+                        "a time at low effort; the few judged checks still ask Claude)")
     parser.add_argument("--model", help="model for the main agent (default: Oni's own default)")
     parser.add_argument("--repeat", type=int, default=1, help="attempts per case")
     parser.add_argument("--parallel", type=int, default=3, help="runs at once")
@@ -261,12 +268,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"results go to {target}" if target else "no --json given and evals/agent/results/ is not gitignored: results are only printed", flush=True)
         args.json = target
         cases = [c for c in CASES if not wanted or c.id in wanted]
-        results, used = asyncio.run(run_all(cases, max(1, args.repeat), args.model, max(1, args.parallel), args.keep))
+        if args.engine == "codex":
+            results, used = asyncio.run(run_all(cases, max(1, args.repeat), args.model, 1, args.keep, partial(run_one, engine="codex"),
+                                                window=("codex_weekly", CODEX_STOP_AT)))
+            print(f"ChatGPT plan: {used or 0:.0%} of the week used")
+            used = None
+        else:
+            results, used = asyncio.run(run_all(cases, max(1, args.repeat), args.model, max(1, args.parallel), args.keep))
     report = summary(results, used)
     print_summary(report)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         oni = next((r["run"]["oni"] for r in results if r.get("run")), "")
-        args.json.write_text(json.dumps({"started": started, "oni": oni, "model": args.model, "summary": report, "results": results},
+        args.json.write_text(json.dumps({"started": started, "oni": oni, "engine": args.engine, "model": args.model, "summary": report, "results": results},
                                         ensure_ascii=False, indent=1), encoding="utf-8")
     return 0 if report["fail"] == report["error"] == report["skipped"] == 0 else 1

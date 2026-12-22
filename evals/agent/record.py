@@ -15,7 +15,7 @@ from oni.events import Event
 # lazily, so the model guesses names on a first call; a tool can also refuse a missing value itself.
 ARGUMENT_ERRORS = re.compile(
     r"validation error|InputValidationError|field required|missing required|required parameter|unexpected keyword|"
-    r"no such tool|needs the arguments|input should be|^error: pass the |is required when|^error: give ", re.IGNORECASE)
+    r"no such tool|\bwas not run: |needs the arguments|input should be|^error: pass the |is required when|^error: give ", re.IGNORECASE)
 TOKEN_KEYS = {"input_tokens": "inputTokens", "output_tokens": "outputTokens", "cache_read_input_tokens": "cacheReadInputTokens",
              "cache_creation_input_tokens": "cacheCreationInputTokens"}
 MAX_RESULT = 4000
@@ -90,6 +90,7 @@ class Run:
     notes_before: dict[str, str] = field(default_factory=dict)
     notes: dict[str, str] = field(default_factory=dict)
     five_hour: float | None = None
+    codex_weekly: float | None = None  # the ChatGPT plan's weekly window, with --engine codex
     oni: str = ""  # the oni package that ran
 
     # ---- reading it ---------------------------------------------------------------------------
@@ -213,6 +214,27 @@ class Recorder:
             turn.cost_usd += max(0.0, total["cost"] - before.get("cost", 0.0))
             for key in TOKEN_KEYS:
                 turn.tokens[key] = turn.tokens.get(key, 0) + max(0, total[key] - before.get(key, 0))
+
+    def codex(self, msg: dict[str, Any], asked: dict[Any, str]) -> None:
+        """One raw message between Oni and the Codex app server. ``asked`` maps its open tool requests to their call ids."""
+        turn, method, params = self.run.turns[-1], msg.get("method"), msg.get("params") or {}
+        result = msg.get("result") if isinstance(msg.get("result"), dict) else {}
+        limits = params.get("rateLimits") or result.get("rateLimits") or {}
+        for window in (limits.get("primary"), limits.get("secondary")):
+            if window and (window.get("windowDurationMins") or 0) > 24 * 60:
+                self.run.codex_weekly = window["usedPercent"] / 100
+        if method == "item/tool/call":
+            asked[msg["id"]] = f"codex_{params.get('callId')}"
+        elif "contentItems" in result and msg.get("id") in asked:
+            self._results[asked.pop(msg["id"])] = "\n".join(i.get("text", f"[{i['type']}]") for i in result["contentItems"])[:MAX_RESULT]
+        elif result.get("model") and "thread" in result and result["model"] not in turn.models:
+            turn.models.append(result["model"])
+        elif method == "thread/tokenUsage/updated":
+            last = params["tokenUsage"]["last"]
+            turn.steps += 1
+            for key, n in (("input_tokens", last["inputTokens"] - last["cachedInputTokens"]), ("cache_read_input_tokens", last["cachedInputTokens"]),
+                           ("output_tokens", last["outputTokens"])):
+                turn.tokens[key] = turn.tokens.get(key, 0) + n
 
     def finish(self) -> Run:
         for call in self.run.calls:

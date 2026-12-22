@@ -60,6 +60,44 @@ def client_factory(guard: guards.Guard, recorder: Any) -> Any:
     return make
 
 
+def codex_launch(recorder: Any) -> Any:
+    """Start the real app server and keep a copy of what passes between it and Oni."""
+    from oni.engine.app_server import ProcessTransport
+
+    class RecordingTransport(ProcessTransport):
+        asked: dict[Any, str]
+
+        async def send(self, line: str) -> None:
+            recorder.codex(json.loads(line), self.asked)
+            await super().send(line)
+
+        async def lines(self):
+            async for line in super().lines():
+                with contextlib.suppress(ValueError):
+                    recorder.codex(json.loads(line), self.asked)
+                yield line
+
+    async def launch(args: Any, cwd: Path) -> Any:
+        transport = await RecordingTransport.launch(args, cwd)
+        transport.asked = {}
+        return transport
+
+    return launch
+
+
+def codex_engine(threads: Any, approvals: Any, usage: Any, settings: Any, guard: guards.Guard, recorder: Any) -> Any:
+    """The Codex engine with the guard in front of Oni's gate and every shell command in the sandbox."""
+    from oni.engine.codex import CodexEngine
+
+    def refuse(tool: str, data: dict[str, Any], cwd: str) -> str | None:
+        if why := guard.problem(tool, data, cwd):
+            guard.denied.append({"id": None, "tool": tool, "input": data, "reason": why})
+        return why
+
+    return CodexEngine(threads, approvals, usage, settings, launch=codex_launch(recorder), refuse=refuse,
+                       shell_prefix=os.environ["CLAUDE_CODE_SHELL_PREFIX"])
+
+
 def serve(app: Any, port: int) -> Any:
     """Serve in a thread with its own event loop, as the separate process it is in real life."""
     import uvicorn
@@ -113,7 +151,18 @@ async def ask_oni(client: Any, text: str, case: Case, recorder: Any) -> None:
             await client.stop_message(message_id)
 
 
-async def run_case(case: Case, root: Path) -> dict[str, Any]:
+async def run_as_job(app: Any, text: str, case: Case, recorder: Any) -> None:
+    """The message as an unattended job limited to ``case.allowlist``, the way the daily brief runs."""
+    from oni.engine.base import TurnRequest
+
+    recorder.begin(text, time.monotonic())
+    thread = app.state.threads.create("Eval job", kind="brief")
+    turn = app.state.turns.start(TurnRequest(thread.id, text, background=True, allowlist=case.allowlist))
+    async for event in turn.stream():
+        recorder.event(event, time.monotonic())
+
+
+async def run_case(case: Case, root: Path, engine_name: str = "claude") -> dict[str, Any]:
     from evals.agent import fakes, persona
     from evals.agent.grade import grade, status, verdict_dicts
     from evals.agent.record import Recorder, Run
@@ -162,7 +211,8 @@ async def run_case(case: Case, root: Path) -> dict[str, Any]:
     run = Run(case.id, now.isoformat(), oni=str(Path(oni.__file__).parent), notes_before=read_notes(settings.vault_dir))
     recorder, guard = Recorder(run), guards.Guard(root, web=case.web)
     threads, approvals, usage = ThreadStore(), ApprovalBroker(), UsageTracker()
-    engine = ClaudeEngine(threads, approvals, usage, settings, client_factory=client_factory(guard, recorder))
+    engine: Any = (codex_engine(threads, approvals, usage, settings, guard, recorder) if engine_name == "codex" else
+                   ClaudeEngine(threads, approvals, usage, settings, client_factory=client_factory(guard, recorder)))
     app = create_app(engine=engine, threads=threads, approvals=approvals, usage=usage, settings=settings, schedule_jobs=False,
                      router_embedder=embedder)
     # Background Haiku calls that are no part of the answer: "make this a Space?" and the Working Log after a rollover.
@@ -178,7 +228,7 @@ async def run_case(case: Case, root: Path) -> dict[str, Any]:
     client = OniClient(f"http://127.0.0.1:{settings.server_port}")
     try:
         for text in case.turns:
-            await ask_oni(client, text, case, recorder)
+            await (run_as_job(app, text, case, recorder) if case.allowlist is not None else ask_oni(client, text, case, recorder))
             await until(lambda: not app.state.turns.active() and not app.state.stream.busy_spaces(), "the end of the turn")
     finally:
         await client.close()
@@ -203,10 +253,12 @@ def main() -> None:
     parser.add_argument("--case", required=True, choices=sorted(BY_ID))
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--engine", choices=("claude", "codex"), default="claude")
     args = parser.parse_args()
     check_environment(args.root)
-    guards.install_audit_hook(str(Path(__file__).resolve().parents[2] / ".env"))
-    result = asyncio.run(run_case(BY_ID[args.case], args.root.resolve()))
+    guards.install_audit_hook(str(Path(__file__).resolve().parents[2] / ".env"),
+                              guards.CODEX_PROGRAMS if args.engine == "codex" else guards.CLAUDE_PROGRAMS)
+    result = asyncio.run(run_case(BY_ID[args.case], args.root.resolve(), args.engine))
     args.out.write_text(json.dumps(result, ensure_ascii=False, default=str), encoding="utf-8")
     os._exit(0)  # the servers' daemon threads and torch do not always let the interpreter leave
 

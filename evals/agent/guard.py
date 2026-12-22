@@ -5,7 +5,7 @@
 2. :func:`sandbox_wrapper`, macOS ``sandbox-exec`` around every shell command the model does run
    (``CLAUDE_CODE_SHELL_PREFIX``), because no text check of a shell command is complete.
 3. :func:`install_audit_hook`, inside the worker process that hosts the backend and oni-tools: no program but the
-   Claude CLI may start, no connection may leave loopback, and the owner's real stores cannot be opened.
+   engine's CLI may start, no connection may leave loopback, and the owner's real stores cannot be opened.
 
 Denials by wall 1 are recorded, so a failed case shows whether the harness got in Oni's way.
 """
@@ -35,6 +35,10 @@ HARMLESS = {"ToolSearch", "TodoWrite", "TodoRead", "Agent", "Task", "TaskCreate"
             "ReadMcpResourceTool"}
 REAL_STATE = tuple(str(HOME / p) for p in (
     ".oni", "Documents/OniVault", "Documents/OniMedia", "Library/Messages", "Library/Application Support/Stage", ".codex"))
+# What the worker itself may start. Codex has no shell of its own here: Oni runs its commands (through the sandbox wrapper),
+# searches with grep or ripgrep, and reads the process table to end what a command left behind.
+CLAUDE_PROGRAMS = frozenset({"claude"})
+CODEX_PROGRAMS = CLAUDE_PROGRAMS | {"codex", "ps", "shell.sh", "grep", "rg", "pdftotext"}
 AUDITED = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "open", "sqlite3.connect", "socket.connect"}
 LIVE_PORTS = {8765, 8770, 3000}  # the owner's backend, oni-tools and Stage
 
@@ -150,13 +154,13 @@ def sandbox_wrapper(root: Path) -> Path:
     return script
 
 
-def audit_problem(event: str, args: tuple[Any, ...], env_file: str = "") -> str | None:
+def audit_problem(event: str, args: tuple[Any, ...], env_file: str = "", programs: frozenset[str] = CLAUDE_PROGRAMS) -> str | None:
     """Why the worker process itself must not do this (pure, so it can be tested without installing the hook)."""
     if event == "subprocess.Popen":
         program = args[0] if args[0] else (args[1][0] if isinstance(args[1], (list, tuple)) and args[1] else args[1])
-        return None if Path(os.fsdecode(program)).name == "claude" else f"starting {program}"
+        return None if Path(os.fsdecode(program)).name in programs else f"starting {program}"
     if event in ("os.system", "os.exec", "os.posix_spawn"):
-        return None if event != "os.system" and Path(os.fsdecode(args[0])).name == "claude" else f"{event} {args[0]}"
+        return None if event != "os.system" and Path(os.fsdecode(args[0])).name in programs else f"{event} {args[0]}"
     if event in ("open", "sqlite3.connect") and args and isinstance(args[0], (str, bytes, os.PathLike)):
         path = os.fsdecode(args[0]).removeprefix("file:")
         if any(path == p or path.startswith(p + "/") for p in REAL_STATE) or (env_file and path == env_file):
@@ -168,11 +172,11 @@ def audit_problem(event: str, args: tuple[Any, ...], env_file: str = "") -> str 
     return None
 
 
-def install_audit_hook(env_file: str = "") -> None:
+def install_audit_hook(env_file: str = "", programs: frozenset[str] = CLAUDE_PROGRAMS) -> None:
     """Permanent for this process (audit hooks cannot be removed), so only the worker calls it."""
 
     def hook(event: str, args: tuple[Any, ...]) -> None:
-        if event in AUDITED and (why := audit_problem(event, args, env_file)):
+        if event in AUDITED and (why := audit_problem(event, args, env_file, programs)):
             raise PermissionError(f"agent eval guard refused {why}")
 
     sys.addaudithook(hook)
