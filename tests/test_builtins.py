@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import subprocess
 import time
 from pathlib import Path
 
@@ -12,6 +11,8 @@ import pytest
 
 from oni.engine import builtins as tools
 from oni.engine.builtins import Builtins
+
+from .helpers import alive
 
 
 @pytest.fixture
@@ -39,10 +40,6 @@ async def test_bash_never_sees_a_key(here, monkeypatch) -> None:
     monkeypatch.setenv("KEYBOARD", "ansi")
     out = await call(here, "Bash", command="env")
     assert "sk-invented" not in out.text and "KEYBOARD=ansi" in out.text
-
-
-def alive(marker: str) -> bool:
-    return subprocess.run(["/usr/bin/pgrep", "-f", marker], capture_output=True, check=False).returncode == 0
 
 
 async def test_a_timeout_kills_the_whole_group(here) -> None:

@@ -30,7 +30,7 @@ from oni.tools import stage_tools
 from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
-from .test_tools import call, make_ctx
+from .helpers import call, make_ctx
 
 NOW = datetime(2026, 3, 4, 10, 0, tzinfo=HKT)  # a Wednesday
 

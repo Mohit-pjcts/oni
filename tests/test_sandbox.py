@@ -26,9 +26,8 @@ from oni.spaces import TRUSTED_NOTE, load_trusted
 from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
-from .fake_codex import Rig, tool
-from .test_codex_engine import of, turn
-from .test_tools import make_ctx
+from .fake_codex import Rig, of, tool, turn
+from .helpers import make_ctx
 
 pytestmark = pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="macOS only")
 

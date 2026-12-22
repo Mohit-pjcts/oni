@@ -2,6 +2,9 @@ from datetime import datetime
 
 from oni.alerts import AlertService, parse_calendar
 from oni.scheduler import HKT
+from oni.server import create_app
+
+from .helpers import TAILNET, FakeEngine, Phone, client
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=HKT).timestamp()
 
@@ -11,17 +14,8 @@ def ev(title, day_time, eid, loc=""):
     return f"- {title} | {start} → x | calendar=Home | id={eid}" + (f" | location={loc}" if loc else "")
 
 
-class Sender:
-    def __init__(self):
-        self.sent, self.ok = [], True
-
-    def notify(self, text):
-        self.sent.append(text)
-        return "Notified." if self.ok else "Error: Messages not authorised"
-
-
 def make(tmp_path, raw):
-    box, sender = {"raw": raw}, Sender()
+    box, sender = {"raw": raw}, Phone()
     svc = AlertService(notifier=sender, fetch=lambda: box["raw"], path=tmp_path / "a.sqlite")
     svc.update(enabled=True)
     return svc, box, sender
@@ -85,17 +79,11 @@ async def test_failed_send_is_retried_and_off_means_off(tmp_path):
 
 
 async def test_alerts_api_roundtrip_and_write_endpoints_are_loopback_only():
-    import httpx
-
-    from oni.server import create_app
-
-    from .test_server import FakeEngine
-
     app = create_app(engine=FakeEngine(), schedule_jobs=False)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+    async with client(app) as c:
         assert (await c.get("/alerts")).json()["settings"]["enabled"] is False  # opt-in: off by default
         assert (await c.patch("/alerts", json={"lead_minutes": 2})).status_code == 422
         assert (await c.patch("/alerts", json={"enabled": True, "lead_minutes": 15})).json()["lead_minutes"] == 15
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.5") as c:
+    async with client(app, TAILNET) as c:
         assert (await c.patch("/alerts", json={"enabled": False})).status_code == 403
         assert (await c.post("/alerts/check-now")).status_code == 403

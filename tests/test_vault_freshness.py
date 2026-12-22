@@ -74,7 +74,7 @@ async def test_search_and_read_tools_log_and_a_broken_log_never_breaks_search(tm
     from oni.tools.server import build_server
     from oni.vault.usage_log import UsageLog
 
-    from .test_tools import call, make_ctx
+    from .helpers import call, make_ctx
 
     ctx, _ = make_ctx(tmp_path)
     ctx.vault.create("Colours", "Mohit's favourite colour is teal.")

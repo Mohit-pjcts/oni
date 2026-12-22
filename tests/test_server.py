@@ -8,9 +8,7 @@ from claude_agent_sdk import AssistantMessage, TextBlock, ToolPermissionContext
 
 from oni.approvals import ApprovalBroker
 from oni.config import get_settings
-from oni.engine.base import TurnRequest
 from oni.engine.claude import ClaudeEngine
-from oni.events import Event
 from oni.local_only import _is_this_mac
 from oni.media import MediaLibrary
 from oni.server import create_app
@@ -18,24 +16,7 @@ from oni.threads import ThreadStore
 from oni.usage import UsageTracker
 
 from .fakes import factory, result
-
-
-class FakeEngine:
-    name = "fake"
-
-    def __init__(self, delay=0.0):
-        self.delay = delay
-        self.stopped = []
-
-    async def run_turn(self, request: TurnRequest):
-        yield Event("turn_started", {"thread_id": request.thread_id})
-        await asyncio.sleep(self.delay)
-        yield Event("text", {"text": f"echo: {request.prompt}"})
-        yield Event("result", {"text": f"echo: {request.prompt}", "is_error": False})
-
-    async def stop(self, thread_id):
-        self.stopped.append(thread_id)
-        return True
+from .helpers import FakeEngine, client
 
 
 def parse_sse(body: str):
@@ -52,13 +33,9 @@ def parse_sse(body: str):
     return events
 
 
-def client_for(app, base="http://127.0.0.1"):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base)
-
-
 async def test_health_and_thread_crud():
     app = create_app(engine=FakeEngine())
-    async with client_for(app) as c:
+    async with client(app) as c:
         h = (await c.get("/health")).json()
         assert h["status"] == "ok" and h["engine"] == "fake" and h["defer_background"] is False
         t = (await c.post("/threads", json={"title": "A"})).json()
@@ -72,7 +49,7 @@ async def test_health_and_thread_crud():
 async def test_health_says_who_answers_why_and_until_when():
     usage, soon = UsageTracker(), int(time.time()) + 3600
     app = create_app(engine=FakeEngine(), usage=usage)
-    async with client_for(app) as c:
+    async with client(app) as c:
         async def health():
             return (await c.get("/health")).json()
 
@@ -93,7 +70,7 @@ async def test_health_says_who_answers_why_and_until_when():
 
 async def test_turn_streams_sse_events():
     app = create_app(engine=FakeEngine())
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         r = await c.post(f"/threads/{tid}/turns", json={"prompt": "hello"})
         assert r.status_code == 200
@@ -104,7 +81,7 @@ async def test_turn_streams_sse_events():
 
 async def test_empty_prompt_and_unknown_thread_are_rejected():
     app = create_app(engine=FakeEngine())
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         assert (await c.post(f"/threads/{tid}/turns", json={"prompt": "  "})).status_code == 422
         assert (await c.post("/threads/nope/turns", json={"prompt": "x"})).status_code == 404
@@ -112,7 +89,7 @@ async def test_empty_prompt_and_unknown_thread_are_rejected():
 
 async def test_second_turn_on_a_busy_thread_is_409_and_reattach_replays():
     app = create_app(engine=FakeEngine(delay=0.3))
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         first = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "one"}))
         await asyncio.sleep(0.1)
@@ -129,7 +106,7 @@ async def test_second_turn_on_a_busy_thread_is_409_and_reattach_replays():
 async def test_a_turn_survives_the_client_disconnecting():
     engine = FakeEngine(delay=0.2)
     app = create_app(engine=engine)
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         task = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "x"}))
         await asyncio.sleep(0.05)
@@ -144,7 +121,7 @@ async def test_a_turn_survives_the_client_disconnecting():
 async def test_stop_calls_the_engine():
     engine = FakeEngine()
     app = create_app(engine=engine)
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         assert (await c.post(f"/threads/{tid}/stop")).json() == {"stopped": True}
     assert engine.stopped == [tid]
@@ -164,7 +141,7 @@ async def test_approval_roundtrip_over_http_unblocks_the_turn():
     threads, approvals, usage = ThreadStore(), ApprovalBroker(timeout_s=10), UsageTracker()
     engine = ClaudeEngine(threads, approvals, usage, client_factory=factory(script))
     app = create_app(engine=engine, threads=threads, approvals=approvals, usage=usage)
-    async with client_for(app) as c:
+    async with client(app) as c:
         tid = (await c.post("/threads", json={})).json()["id"]
         turn = asyncio.create_task(c.post(f"/threads/{tid}/turns", json={"prompt": "email him"}))
         pending = []
@@ -183,9 +160,9 @@ async def test_approval_roundtrip_over_http_unblocks_the_turn():
 
 async def test_media_listing_is_loopback_only():
     app = create_app(engine=FakeEngine())
-    async with client_for(app, "http://127.0.0.1") as c:
+    async with client(app, "http://127.0.0.1") as c:
         assert (await c.get("/media")).status_code == 200
-    async with client_for(app, "http://oni.tailnet.example") as c:  # reached through a proxy
+    async with client(app, "http://oni.tailnet.example") as c:  # reached through a proxy
         assert (await c.get("/media")).status_code == 403
 
 
@@ -203,7 +180,7 @@ async def test_a_media_file_is_served_to_this_mac_and_nothing_beside_it_is(tmp_p
     link.with_name("link.png.json").write_text("{}")
 
     app = create_app(engine=FakeEngine())
-    async with client_for(app, "http://127.0.0.1") as c:
+    async with client(app, "http://127.0.0.1") as c:
         shown = await c.get("/media/file", params={"path": str(picture.path)})
         assert (shown.status_code, shown.content, shown.headers["content-type"]) == (200, b"png bytes", "image/png")
         for made in (page, drawing):  # neither may run anything on the API's own origin
@@ -213,13 +190,13 @@ async def test_a_media_file_is_served_to_this_mac_and_nothing_beside_it_is(tmp_p
         dotted = f"{picture.path.parent}/../../../{secret.name}"
         for bad in (secret, stray, link, picture.path.parent, dotted, "nope", f"{picture.path}.json"):
             assert (await c.get("/media/file", params={"path": str(bad)})).status_code == 404, bad
-    async with client_for(app, "http://oni.tailnet.example") as c:
+    async with client(app, "http://oni.tailnet.example") as c:
         assert (await c.get("/media/file", params={"path": str(picture.path)})).status_code == 403
 
 
 async def test_cors_allows_the_local_dashboard_and_refuses_other_origins():
     app = create_app(engine=FakeEngine())
-    async with client_for(app) as c:
+    async with client(app) as c:
         ok = await c.get("/health", headers={"origin": "http://localhost:5173"})
         assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
         tauri = await c.get("/health", headers={"origin": "tauri://localhost"})
@@ -233,7 +210,7 @@ async def test_cors_allows_the_local_dashboard_and_refuses_other_origins():
 async def test_a_strange_page_cannot_press_a_button():
     """A request like these needs no CORS permission, so the browser sends it; the server has to refuse it."""
     app = create_app(engine=FakeEngine())
-    async with client_for(app) as c:
+    async with client(app) as c:
         for origin in ("https://evil.example", "http://localhost:3000", "null"):  # also a page some command of Oni's serves here
             assert (await c.post("/spaces/none/untaint", headers={"origin": origin})).status_code == 403, origin
         for origin in ("http://localhost:5173", "tauri://localhost", str(c.base_url).rstrip("/")):

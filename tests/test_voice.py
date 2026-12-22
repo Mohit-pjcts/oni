@@ -6,7 +6,7 @@ import pytest
 from oni.events import Event
 from oni.server import create_app
 
-from .test_server import FakeEngine
+from .helpers import TAILNET, FakeEngine, client
 
 
 def eleven(limit=51434, used=6201, status=200):
@@ -31,10 +31,6 @@ def app(monkeypatch):
     return a
 
 
-def client(app, base="http://127.0.0.1"):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base)
-
-
 async def test_session_returns_signed_url_without_creating_a_thread(app):
     async with client(app) as c:
         a = (await c.get("/voice/session")).json()
@@ -53,7 +49,7 @@ async def test_session_refuses_on_low_credits_missing_agent_and_off_loopback(app
     monkeypatch.delenv("ELEVENLABS_AGENT_ID")
     async with client(app) as c:
         assert "create_voice_agent" in (await c.get("/voice/session")).json()["detail"]
-    async with client(app, "http://100.64.0.5") as c:  # tailnet host: no signed URLs, no ask
+    async with client(app, TAILNET) as c:  # tailnet host: no signed URLs, no ask
         assert (await c.get("/voice/session")).status_code == 403
         assert (await c.post("/voice/ask", json={"request": "hi"})).status_code == 403
 
@@ -63,7 +59,7 @@ async def test_credits_endpoint_flags_low_balance_and_is_loopback_only(app):
         assert (await c.get("/voice/credits")).json() == {"credits_left": 45233, "floor": 3000, "low": False}
         app.state.voice_http = eleven(limit=10000, used=8000)
         assert (await c.get("/voice/credits")).json()["low"] is True
-    async with client(app, "http://100.64.0.5") as c:
+    async with client(app, TAILNET) as c:
         assert (await c.get("/voice/credits")).status_code == 403
 
 

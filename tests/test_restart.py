@@ -8,7 +8,6 @@ import sqlite3
 import time
 from datetime import datetime
 
-import httpx
 import pytest
 from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock
 
@@ -27,58 +26,17 @@ from oni.turns import TurnManager
 from oni.usage import UsageTracker
 from oni.vault.embed import NullEmbedder
 
-from .fakes import factory, result
-from .test_outage import LOGIN_TEXT, Phone, login_failure
-
-
-class Engine:
-    """Replies like the real one; a prompt containing "hang" calls a tool and then never ends."""
-
-    name = "fake"
-
-    def __init__(self, threads: ThreadStore) -> None:
-        self.threads, self.requests = threads, []
-        self.release: dict[str, asyncio.Event] = {}
-
-    async def run_turn(self, request):
-        self.requests.append(request)
-        yield Event("turn_started", {"thread_id": request.thread_id})
-        if "hang" in request.prompt:
-            yield Event("tool_use", {"id": "1", "name": "mcp__oni__send_imessage", "input": {}, "agent": None})
-            yield Event("tool_use", {"id": "2", "name": "mcp__oni__search_vault", "input": {}, "agent": None})
-            yield Event("tool_use", {"id": "3", "name": "mcp__oni__search_vault", "input": {}, "agent": None})
-            gate = self.release[request.thread_id] = asyncio.Event()
-            await gate.wait()
-            yield Event("error", {"message": "stopped", "kind": "cancelled"})
-            return
-        if "break" in request.prompt:
-            yield Event("error", {"message": "boom", "kind": "engine"})
-            return
-        self.threads.append(request.thread_id, "assistant", "re: " + request.prompt, reply_to=request.user_message_id)
-        yield Event("result", {"text": "ok", "is_error": False})
-
-    async def stop(self, thread_id):
-        if thread_id not in self.release:
-            return False
-        self.release[thread_id].set()
-        return True
+from .fakes import LOGIN_TEXT, factory, login_failure, result
+from .helpers import HangingEngine, Phone, client, until
 
 
 def make(phone: Phone | None = None):
     """One server process's worth of Stream over the shared database files."""
     threads = ThreadStore()
-    engine = Engine(threads)
+    engine = HangingEngine(threads)
     stream = SpaceStream(threads, TurnManager(engine, TraceStore()), SpaceRegistry(get_settings().vault_dir), UsageTracker(),
                          get_settings(), notifier=phone or Phone())
     return stream, engine, threads
-
-
-async def until(check, tries: int = 300):
-    for _ in range(tries):
-        if check():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError("never happened")
 
 
 def raw(message_id: int) -> dict:
@@ -360,10 +318,6 @@ def app_with(script, phone: Phone, **kw):
     engine = ClaudeEngine(threads, approvals, usage, client_factory=factory(script))
     kw.setdefault("router_embedder", NullEmbedder())
     return create_app(engine=engine, threads=threads, approvals=approvals, usage=usage, notifier=phone, **kw)
-
-
-def client(app):
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1")
 
 
 async def test_health_degrades_during_an_outage_and_recovers() -> None:

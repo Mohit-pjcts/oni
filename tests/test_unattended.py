@@ -28,9 +28,8 @@ from oni.usage import UsageTracker
 
 from .fake_codex import Rig as Codex
 from .fake_codex import Session
-from .fakes import factory, result
-from .test_outage import Phone, login_failure
-from .test_restart import Engine, until
+from .fakes import factory, login_failure, result
+from .helpers import HangingEngine, Phone, until
 
 SEND = "mcp__oni__send_imessage"
 TEXT = {"recipient": "+85200000000", "message": "hi"}
@@ -42,7 +41,7 @@ class Rig:
     def __init__(self, engine=None, phone: Phone | None = None, outage: OutageMonitor | None = None, clock=time.time) -> None:
         self.phone, self.threads, self.usage = phone or Phone(), ThreadStore(), UsageTracker()
         self.usage.outage = outage
-        self.engine = (engine or (lambda threads, usage: Engine(threads)))(self.threads, self.usage)
+        self.engine = (engine or (lambda threads, usage: HangingEngine(threads)))(self.threads, self.usage)
         self.turns = TurnManager(self.engine, TraceStore())
         self.stream = SpaceStream(self.threads, self.turns, SpaceRegistry(get_settings().vault_dir), self.usage, get_settings(),
                                   notifier=self.phone)
@@ -196,7 +195,7 @@ async def test_a_task_due_after_the_login_was_fixed_runs(fixed_at) -> None:
 
 
 async def test_a_task_that_finished_before_the_restart_is_done() -> None:
-    class SlowToClose(Engine):
+    class SlowToClose(HangingEngine):
         async def run_turn(self, request):
             async for event in super().run_turn(request):
                 yield event

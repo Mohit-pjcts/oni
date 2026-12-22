@@ -23,26 +23,10 @@ from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
 from .fake_codex import Rig as Codex
-from .fakes import factory, result
+from .fakes import LOGIN_TEXT, factory, login_failure, result
+from .helpers import Phone
 
-LOGIN_TEXT = "Failed to authenticate: OAuth session expired and could not be refreshed"  # the CLI's real words
 MIN = 60
-
-
-class Phone:
-    configured = True
-
-    def __init__(self, ok: bool = True) -> None:
-        self.sent: list[str] = []
-        self.ok = ok
-        self.calls = 0
-
-    def notify(self, text: str) -> str:
-        self.calls += 1
-        if not self.ok:
-            return "Error: could not send the notification: Messages is not running"
-        self.sent.append(text)
-        return "Notified Mohit."
 
 
 class Rig:
@@ -320,11 +304,6 @@ def engine_rig(rig: Rig, script):
     threads, usage = ThreadStore(), UsageTracker()
     usage.outage = rig.monitor
     return ClaudeEngine(threads, ApprovalBroker(), usage, client_factory=factory(script)), threads, usage
-
-
-async def login_failure(options, client):
-    yield AssistantMessage(content=[TextBlock(text=LOGIN_TEXT)], model="<synthetic>", error="authentication_failed")
-    yield result(text=LOGIN_TEXT, is_error=True)
 
 
 async def crash(options, client):

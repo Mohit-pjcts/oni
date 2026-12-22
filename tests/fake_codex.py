@@ -11,12 +11,28 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, Self
 
+from claude_agent_sdk import (
+    AssistantMessage,
+    PermissionResultAllow,
+    TextBlock,
+    ToolPermissionContext,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
+)
+
 from oni.approvals import ApprovalBroker
+from oni.engine.base import TurnRequest
 from oni.engine.builtins import Output
+from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
+from oni.engine.failover import FailoverEngine
 from oni.engine.toolbox import OniTool
+from oni.events import Event
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker
+
+from .fakes import factory, result
 
 PLAN = {"type": "chatgpt", "planType": "plus"}
 
@@ -198,3 +214,53 @@ class Rig:
             return MODELS if models is None else models
 
         self.engine = CodexEngine(self.threads, self.approvals, self.usage, launch=self.codex.launch, tools=server, models=catalogue)
+
+
+async def turn(rig: Rig, prompt: str = "do it", answers: tuple[bool, ...] = (), taint: str | None = None, **request: Any) -> list[Event]:
+    """Run one turn. ``answers`` are Mohit's clicks, in order; a card beyond them is an error."""
+    thread = rig.threads.create("t")
+    if taint:
+        rig.threads.add_taint(thread.id, taint)
+    events, clicks = [], list(answers)
+    async for e in rig.engine.run_turn(TurnRequest(thread.id, prompt, **request)):
+        events.append(e)
+        if e.type == "approval_request":
+            assert rig.approvals.resolve(e.data["id"], clicks.pop(0))
+    rig.thread = rig.threads.get(thread.id)
+    return events
+
+
+def of(events: list[Event], kind: str) -> list[dict[str, Any]]:
+    return [e.data for e in events if e.type == kind]
+
+
+def pair(claude_script, codex_script=hello, *tools, **kw):
+    """The failover engine over the real Claude and Codex engines."""
+    codex = Rig(codex_script, *tools, **kw)
+    claude = ClaudeEngine(codex.threads, codex.approvals, codex.usage, client_factory=factory(claude_script))
+    return FailoverEngine(claude, codex.engine, codex.usage), codex
+
+
+async def run(engine, codex, clicks=(), **request):
+    events, clicks = [], list(clicks)
+    async for e in engine.run_turn(TurnRequest(codex.threads.create("t").id, "text Sam I'm late and look up the ferry", **request)):
+        events.append(e)
+        if e.type == "approval_request":
+            codex.approvals.resolve(e.data["id"], clicks.pop(0))
+    return events
+
+
+def limit_after(*calls, kind="rate_limit"):
+    """Claude makes these calls (name, input, result or None if it died first), then hits its limit."""
+    async def script(options, client):
+        for n, (name, data, said) in enumerate(calls):
+            yield AssistantMessage(content=[ToolUseBlock(id=f"u{n}", name=name, input=data)], model="m")
+            answer = await options.can_use_tool(name, data, ToolPermissionContext(tool_use_id=f"u{n}"))
+            if not isinstance(answer, PermissionResultAllow):
+                yield UserMessage(content=[ToolResultBlock(tool_use_id=f"u{n}", content=answer.message, is_error=True)])
+            elif said is not None:
+                yield UserMessage(content=[ToolResultBlock(tool_use_id=f"u{n}", content=said)])
+        yield AssistantMessage(content=[TextBlock(text="limit")], model="m",
+                               error="rate_limit" if kind == "rate_limit" else "authentication_failed")
+        yield result(text="limit", is_error=True)
+    return script

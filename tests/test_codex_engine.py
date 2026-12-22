@@ -30,35 +30,17 @@ from oni.threads import ThreadStore
 from oni.tools.server import build_server
 from oni.usage import UsageTracker
 
-from .fake_codex import PLAN, Rig, Session, limits, tool
+from .fake_codex import PLAN, Rig, Session, limits, of, tool, turn
 from .fakes import factory, result
-from .test_tools import make_ctx
+from .helpers import make_ctx
 
 SEND = tool("send_imessage", "recipient", "message")
 READ_CHAT = tool("read_imessages", "contact")
 TEXT = {"recipient": "+85200000000", "message": "hi"}
 
 
-async def turn(rig: Rig, prompt: str = "do it", answers: tuple[bool, ...] = (), taint: str | None = None, **request: Any) -> list[Event]:
-    """Run one turn. ``answers`` are Mohit's clicks, in order; a card beyond them is an error."""
-    thread = rig.threads.create("t")
-    if taint:
-        rig.threads.add_taint(thread.id, taint)
-    events, clicks = [], list(answers)
-    async for e in rig.engine.run_turn(TurnRequest(thread.id, prompt, **request)):
-        events.append(e)
-        if e.type == "approval_request":
-            assert rig.approvals.resolve(e.data["id"], clicks.pop(0))
-    rig.thread = rig.threads.get(thread.id)
-    return events
-
-
 def types(events: list[Event]) -> list[str]:
     return [e.type for e in events if e.type != "text_delta"]
-
-
-def of(events: list[Event], kind: str) -> list[dict[str, Any]]:
-    return [e.data for e in events if e.type == kind]
 
 
 # ---- a normal turn ----------------------------------------------------------------------------------------------

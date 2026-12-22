@@ -5,7 +5,7 @@ from oni.config import get_settings
 from oni.tools.codex_tools import CodexResult, generated_images, parse_jsonl, run_codex
 from oni.tools.server import build_server
 
-from .test_tools import call, make_ctx
+from .helpers import call, make_ctx
 
 # Line 2 is plain-text noise that Codex mixes into the stream.
 STREAM = """\

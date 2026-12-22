@@ -1,12 +1,10 @@
-import httpx
 import pytest
 
 from oni.board import Board, BoardError
 from oni.server import create_app
 from oni.tools.server import build_server
 
-from .test_server import FakeEngine
-from .test_tools import call, make_ctx
+from .helpers import FakeEngine, call, client, make_ctx
 
 
 def test_refs_are_sequential_and_never_reused(tmp_path):
@@ -55,7 +53,7 @@ async def test_board_tools_through_mcp_are_ungated_data_errors(tmp_path, monkeyp
 
 async def test_board_rest_api_roundtrip():
     app = create_app(engine=FakeEngine())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+    async with client(app) as c:
         t = (await c.post("/board", json={"title": "Ship it"})).json()
         assert t["ref"] == "ONI-1" and t["column"] == "todo"
         moved = (await c.patch("/board/ONI-1", json={"column": "done", "priority": "high"})).json()

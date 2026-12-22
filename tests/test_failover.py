@@ -5,16 +5,13 @@ import time
 import pytest
 from claude_agent_sdk import (
     AssistantMessage,
-    PermissionResultAllow,
     TextBlock,
-    ToolPermissionContext,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
 )
 
 from oni.engine.base import TurnRequest
-from oni.engine.claude import ClaudeEngine
 from oni.engine.failover import FailoverEngine
 from oni.events import Event
 from oni.jobs import run_job
@@ -23,8 +20,9 @@ from oni.threads import ThreadStore
 from oni.turns import TurnManager
 from oni.usage import UsageTracker
 
-from .fake_codex import Rig, hello, limits, tool
-from .fakes import factory, result
+from .fake_codex import limit_after, limits, pair, run, tool
+from .fakes import collect as collect_claude
+from .fakes import make_engine, result
 
 
 async def collect(engine, request):
@@ -91,9 +89,6 @@ async def test_failed_claude_turn_leaves_no_error_text_in_the_transcript():
     """Regression: a rate-limit error's text used to be stored as an assistant message."""
     from claude_agent_sdk import AssistantMessage, TextBlock
 
-    from .fakes import result
-    from .test_engine import collect as collect_claude
-    from .test_engine import make_engine
 
     async def script(options, client):
         yield AssistantMessage(content=[TextBlock(text="You've hit your limit")], model="m", error="rate_limit")
@@ -110,38 +105,6 @@ async def test_failed_claude_turn_leaves_no_error_text_in_the_transcript():
 
 TEXT = {"recipient": "+85200000000", "message": "running late"}
 SEND = "mcp__oni__send_imessage"
-
-
-def pair(claude_script, codex_script=hello, *tools, **kw):
-    """The failover engine over the real Claude and Codex engines."""
-    codex = Rig(codex_script, *tools, **kw)
-    claude = ClaudeEngine(codex.threads, codex.approvals, codex.usage, client_factory=factory(claude_script))
-    return FailoverEngine(claude, codex.engine, codex.usage), codex
-
-
-async def run(engine, codex, clicks=(), **request):
-    events, clicks = [], list(clicks)
-    async for e in engine.run_turn(TurnRequest(codex.threads.create("t").id, "text Sam I'm late and look up the ferry", **request)):
-        events.append(e)
-        if e.type == "approval_request":
-            codex.approvals.resolve(e.data["id"], clicks.pop(0))
-    return events
-
-
-def limit_after(*calls, kind="rate_limit"):
-    """Claude makes these calls (name, input, result or None if it died first), then hits its limit."""
-    async def script(options, client):
-        for n, (name, data, said) in enumerate(calls):
-            yield AssistantMessage(content=[ToolUseBlock(id=f"u{n}", name=name, input=data)], model="m")
-            answer = await options.can_use_tool(name, data, ToolPermissionContext(tool_use_id=f"u{n}"))
-            if not isinstance(answer, PermissionResultAllow):
-                yield UserMessage(content=[ToolResultBlock(tool_use_id=f"u{n}", content=answer.message, is_error=True)])
-            elif said is not None:
-                yield UserMessage(content=[ToolResultBlock(tool_use_id=f"u{n}", content=said)])
-        yield AssistantMessage(content=[TextBlock(text="limit")], model="m",
-                               error="rate_limit" if kind == "rate_limit" else "authentication_failed")
-        yield result(text="limit", is_error=True)
-    return script
 
 
 @pytest.mark.parametrize("kind", ["rate_limit", "login"])

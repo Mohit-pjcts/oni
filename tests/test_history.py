@@ -1,12 +1,10 @@
 import asyncio
 
-import httpx
-
 from oni.events import Event
 from oni.server import create_app
 from oni.trace_store import MAX_FIELD, TraceStore
 
-from .test_server import FakeEngine
+from .helpers import TAILNET, FakeEngine, client
 
 
 class ToolEngine(FakeEngine):
@@ -46,7 +44,7 @@ def test_store_summarises_joins_results_and_clips(tmp_path):
 
 async def test_history_endpoints_record_a_real_turn_and_are_loopback_only(tmp_path):
     app = create_app(engine=ToolEngine(), schedule_jobs=False, trace=TraceStore(tmp_path / "t.sqlite"))
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as c:
+    async with client(app) as c:
         th = (await c.post("/threads", json={"title": "Research"})).json()
         r = await c.post(f"/threads/{th['id']}/turns", json={"prompt": "look it up"})
         assert r.status_code == 200
@@ -59,7 +57,7 @@ async def test_history_endpoints_record_a_real_turn_and_are_loopback_only(tmp_pa
         assert names == ["search_vault", "send_email"]
         assert (await c.get("/history/trace/missing")).status_code == 404
         assert (await c.get("/history/turns", params={"thread_id": "other"})).json() == []
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://100.64.0.5") as c:
+    async with client(app, TAILNET) as c:
         assert (await c.get("/history/turns")).status_code == 403  # tailnet Host: no full tool I/O
 
 

@@ -20,7 +20,7 @@ from oni.scheduler import HKT
 from oni.stream import Outcome
 from oni.tools.server import build_server
 
-from .test_tools import call, make_ctx
+from .helpers import Phone, call, make_ctx
 
 NOW = datetime(2026, 12, 15, 0, 59, 0, tzinfo=HKT)
 
@@ -50,17 +50,9 @@ async def settled():
         await asyncio.sleep(0.01)  # the follower also sends in a worker thread
 
 
-class FakeNotifier:
-    def __init__(self):
-        self.sent = []
-
-    def notify(self, text):
-        self.sent.append(text)
-
-
 def runner(tmp_path, stream=None, **kw):
     store = TaskStore(tmp_path / "t.sqlite")
-    return store, TaskRunner(store, stream or FakeStream(outcome=Outcome("done")), FakeNotifier(), **kw)
+    return store, TaskRunner(store, stream or FakeStream(outcome=Outcome("done")), Phone(), **kw)
 
 
 async def fire(tmp_path, repeat="", **kw):
@@ -185,7 +177,7 @@ async def test_a_failed_send_is_retried_even_after_a_restart(tmp_path):
     stream, store, r, _ = await fire(tmp_path)
     r.notifier.notify = lambda text: "Error: Messages is not running"
     await stream.end("failed", "boom")
-    again = TaskRunner(TaskStore(tmp_path / "t.sqlite"), stream, FakeNotifier())
+    again = TaskRunner(TaskStore(tmp_path / "t.sqlite"), stream, Phone())
     await again.run_due(NOW + timedelta(minutes=9))
     await again.run_due(NOW + timedelta(minutes=10))
     assert len(again.notifier.sent) == 1 and store.outbox.pending() == []
@@ -198,7 +190,7 @@ async def test_restart_fails_a_running_task_tells_him_and_never_runs_it_again(tm
     await r.run_due(later)
     await r.close()
     assert {t.id for t in store.running()} == {task.id, daily.id}
-    again = TaskRunner(store, FakeStream(), FakeNotifier())
+    again = TaskRunner(store, FakeStream(), Phone())
     assert set(again.recover(later)) == {task.id, daily.id}
     assert store.get(task.id).status == "failed" and store.get(task.id).note == CUT_OFF
     assert store.get(daily.id).status == "pending" and store.get(daily.id).last_status == "failed"
@@ -207,7 +199,7 @@ async def test_restart_fails_a_running_task_tells_him_and_never_runs_it_again(tm
 
 
 def outage_on(tmp_path, clock):
-    m = OutageMonitor(FakeNotifier(), None, tmp_path / "o.sqlite", clock=clock)
+    m = OutageMonitor(Phone(), None, tmp_path / "o.sqlite", clock=clock)
     m.failed("login", "expired")
     return m
 
