@@ -45,7 +45,7 @@ export default function AutomationsPanel() {
           const mine = runs.filter((r) => r.automation_id === a.id).slice(0, 3), busy = running.includes(a.id) || mine[0]?.outcome === "running";
           return (
             <li key={a.id} className="card automation" data-testid="automation-row">
-              <div className="automation-head"><h3>{a.name}</h3><Switch label={a.enabled ? "On" : "Off"} aria-label={`${a.name} runs by itself`} checked={a.enabled} onChange={() => toggle(a)} /></div>
+              <div className="automation-head"><h2>{a.name}</h2><Switch label={a.enabled ? "On" : "Off"} aria-label={`${a.name} runs by itself`} checked={a.enabled} onChange={() => toggle(a)} /></div>
               <p className="muted">{a.hour === null ? "Runs only when you press Run" : `Every day at ${clockHour(a.hour)} HKT`}</p>
               <p className="entry-text">{a.goal}</p>
               {sends(a).map((s) => <p key={s} className="automation-sends"><Send aria-hidden />{s}</p>)}

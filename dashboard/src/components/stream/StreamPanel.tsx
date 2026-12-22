@@ -13,6 +13,7 @@ import type { VoiceControls } from "@/useVoice";
 import { Composer } from "./Composer";
 import { needsQuote, type Filter, type Outgoing } from "./model";
 import { ArchiveOffers, Offer, TaintNotice } from "./Offers";
+import { question } from "./say";
 import { SpacesContext, spaceLabel } from "./SpaceChip";
 import { SpaceTabs } from "./SpaceTabs";
 import { ReplyBlock, SendingLine, traceSteps, TurnSteps, UserLine } from "./Transcript";
@@ -25,6 +26,15 @@ const fmtDay = (ts: number) => {
   return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 };
 
+/** What a screen reader hears while you write or wait elsewhere on the page. */
+export function announce(e: StreamEvent): string | null {
+  const where = e.space && e.space !== NO_SPACE ? ` in ${e.space}` : "";
+  if (e.type === "reply") { const text = String(e.data.content ?? "").replace(/[*_`#>]/g, "").trim(); return `Oni answered${where}. ${text.length > 240 ? `${text.slice(0, 240)}…` : text}`; }
+  if (e.type === "turn.approval_request" || e.type === "job_approval") return `Oni is asking${where}. ${question(String(e.data.tool ?? ""), e.data.input).title}`;
+  if (e.type === "turn.error" && e.data.kind !== "cancelled") return `Oni couldn't finish${where}.`;
+  return null;
+}
+
 /** Where you were reading when the page was closed: the message at the top of the view, and how far into it. */
 interface ReadingPlace { space: string; id: number; offset: number }
 const PLACE = "oni-reading-place", SPACE = "oni-space";
@@ -36,7 +46,8 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   const [since, setSince] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
   const filter: Filter = useMemo(() => ({ space: tab === "all" ? null : tab, q, since }), [tab, q, since]);
-  const onEvent = useCallback((e: StreamEvent) => { if (isSpaceEvent(e)) soon(); }, [soon]);
+  const [said, setSaid] = useState("");  // for a screen reader: that something happened, not every word of it
+  const onEvent = useCallback((e: StreamEvent) => { if (isSpaceEvent(e)) soon(); const news = announce(e); if (news) setSaid(news); }, [soon]);
   const { state, dispatch, loading, error, connected, more, send } = useStream(filter, onEvent, traceSteps);
   const [careful, setCareful] = useState(false);  // in All, the caution is one line until opened; in its own Space it is said in full
   const [notice, setNotice] = useState<string | null>(null);
@@ -138,6 +149,8 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   return (
     <SpacesContext.Provider value={spaces}>
       <div className="conversation" data-testid="stream-panel">
+        <h1 className="sr-only">{tab === "all" ? "Conversation" : `Conversation in ${spaceLabel(tab)}`}</h1>
+        <p className="sr-only" aria-live="polite" data-testid="announcer">{said}</p>
         <div className="conversation-head">
           <SpaceTabs onRefresh={refresh} spaces={spaces} none={none} active={tab} onSelect={select}
                      onCreate={async (name, description) => { const s = await streamApi.createSpace(name, description); await refresh(); select(s.id); }}

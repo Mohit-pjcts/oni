@@ -86,3 +86,13 @@
 }
 .sheet { margin: auto auto 0; width: 100%; max-width: none; border-radius: var(--radius-l) var(--radius-l) 0 0; border-inline: 0; border-bottom: 0; } .sheet-places { display: grid; } .sheet-places .place { gap: var(--s4); min-height: 3.5rem; font-size: 1.25rem; padding: 0; } .sheet-end { display: flex; align-items: center; justify-content: space-between; padding-top: var(--s3); border-top: 1px solid var(--rule); } .sheet .usage { padding-left: 0; }
 }
+
+/* ---- a short window: a phone on its side, or a desktop zoomed to 200%. The conversation keeps the room, so the map goes, the
+   places lose their words and the message box becomes one line. ---- */
+@media (max-height: 40rem) {
+  @container shell (max-width: 51.25rem) {
+    .shell > .column { margin-top: 0; } .shell .topbar { height: 3rem; }
+    .phonebar > button { min-height: 3rem; } .phonebar > button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: 0.25rem; } .composer-files { grid-column: 1 / -1; } .composer-row { margin: 0; } .composer-row .space-chip { max-width: 9rem; }
+  }
+}

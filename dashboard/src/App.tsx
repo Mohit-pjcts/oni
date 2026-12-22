@@ -119,7 +119,6 @@ export default function App() {
         )}
       </div>
 
-      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
       <main ref={column} className="column" hidden={!chat}><StreamPanel voice={voiceControls} offline={lost} /></main>
       {opened.filter((t): t is keyof typeof PAGES => t !== "chat").map((t) => {
         const Panel = PAGES[t], visible = t === tab;
@@ -131,6 +130,8 @@ export default function App() {
           </main>
         );
       })}
+      {/* After the conversation, so that the keyboard reaches what you came for first. */}
+      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
       <PhoneBar tab={tab} onChange={go} health={health} />
 
       {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onMap={toggleMap} onHelp={() => setDialog("keys")} reading={view === "read"} />}
