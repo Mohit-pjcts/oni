@@ -37,3 +37,6 @@ dashboard/src-tauri/target/
 .DS_Store
 .idea/
 .vscode/
+
+# agent eval output
+evals/agent/results/
