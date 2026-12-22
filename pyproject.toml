@@ -45,6 +45,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+src = [".", "src", "scripts"]  # where our own packages are, for sorting imports
 
 # Pinned: ruff's default rule set changes between releases, and a new ruff must not change what CI enforces.
 # This covers every rule that ruff 0.17 enables by default. A whole family is listed where the code passes all of it.

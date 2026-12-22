@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import importlib.util
+import importlib
 import os
 import subprocess
 import sys
@@ -19,16 +19,14 @@ NOW = 1_794_900_000.0  # a Tuesday afternoon in Hong Kong; any fixed moment will
 
 @pytest.fixture
 def demo(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location("demo_stack", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, "demo_stack", module)  # dataclasses look their module up
-    spec.loader.exec_module(module)
+    monkeypatch.syspath_prepend(SCRIPT.parent)
+    module = importlib.import_module("demo_stack")
     for key, value in dict(os.environ).items():
         monkeypatch.setenv(key, value)  # so everything configure() sets is undone after the test
     for key in (*module.BLANK, "CODEX_HOME", "STAGE_RUNS_DIR", "ONI_DASHBOARD_DIR", "ONI_FAILOVER", "ONI_SERVER_HOST", "ONI_SERVER_PORT", "ONI_TOOLS_PORT"):
         monkeypatch.setenv(key, os.environ.get(key, ""))
     module.configure(tmp_path, 8890)
-    monkeypatch.setattr("oni.quick.query", module._quick)
+    monkeypatch.setattr("oni.quick.query", module.quick)
     return module
 
 
@@ -159,6 +157,8 @@ async def test_busy_has_running_and_queued_turns_and_stop_ends_one(demo):
 
 
 async def test_approvals_wait_and_an_answer_finishes_the_turn(demo):
+    from demo.turns import APPROVAL  # importable once the fixture has put scripts/ on the path
+
     app = demo.build_demo("approval", speed=200, now=NOW)
     async with app.router.lifespan_context(app), client(app) as http:
         await demo.open_scene(app, "approval")
@@ -168,7 +168,7 @@ async def test_approvals_wait_and_an_answer_finishes_the_turn(demo):
         waiting = waiting if isinstance(waiting, list) else waiting["approvals"]
         send = next(a for a in waiting if a["tool"].endswith("send_imessage"))
         broker.resolve(send["id"], True)
-        await until(lambda: any(m.content == demo.APPROVAL.reply for m, _ in _stream(app)))
+        await until(lambda: any(m.content == APPROVAL.reply for m, _ in _stream(app)))
 
 
 @pytest.mark.parametrize(("text", "says"), [("write the code for it", "```python"), ("what do my notes say", "Depth Controller")])
@@ -220,10 +220,10 @@ async def test_offline_serves_the_page_and_nothing_else(demo, tmp_path):
 def test_sealed_process_cannot_reach_the_real_world(tmp_path):
     """In a process of its own: an audit hook cannot be removed again."""
     code = f"""
-import importlib.util, os, pwd, socket, sqlite3, subprocess, sys
-spec = importlib.util.spec_from_file_location("demo_stack", {str(SCRIPT)!r})
-demo = sys.modules["demo_stack"] = importlib.util.module_from_spec(spec); spec.loader.exec_module(demo)
-demo.seal_process()
+import os, pwd, socket, sqlite3, subprocess, sys
+sys.path.insert(0, {str(SCRIPT.parent)!r})
+import demo_stack
+demo_stack.seal_process()
 home = pwd.getpwuid(os.getuid()).pw_dir
 for name, act in {{
     "program": lambda: subprocess.run(["true"]), "shell": lambda: os.system("true"),
