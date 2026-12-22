@@ -376,7 +376,7 @@ class VaultIndex:
 
     @staticmethod
     def _is_log(rel: str) -> bool:
-        return rel in _LOG_NOTES or rel.split("/", 1)[0] == "Daily Logs"
+        return rel.removeprefix("System/") in _LOG_NOTES or rel.removeprefix("Journal/").startswith("Daily Logs/")
 
     def _title_ranking(self, snap: _Snapshot, query: str) -> list[tuple[str, int]]:
         """Notes whose TITLE words appear in the query, best covered title first (idf-weighted)."""

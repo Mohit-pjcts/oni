@@ -33,6 +33,7 @@ from oni.vault.index import (
     read_section,
     strip_frontmatter,
 )
+from oni.vault.layout import folder, organized
 from oni.vault.rerank import Reranker
 
 TRASH_DIR_NAME = "_trash"
@@ -89,8 +90,11 @@ def is_oni_authored(content: str) -> bool:
     return (_frontmatter_field(content, "oni") or "").lower() == "true"
 
 
-def _frontmatter_block(*, created: str, updated: str | None = None) -> str:
+def _frontmatter_block(*, created: str, updated: str | None = None, kind: str = "") -> str:
     lines = ["---", "oni: true", f"created: {created}"]
+    if kind:
+        lines.append(f"type: {kind}")
+        updated = updated or created
     if updated:
         lines.append(f"updated: {updated}")
     lines.append("---")
@@ -336,10 +340,12 @@ class Vault:
         body = content.rstrip("\n") + "\n"
         if related:
             body += "\n## Related Notes\n\n" + "\n".join(f"- [[{t}]]" for t in related) + "\n"
-        _atomic_write(self.root / f"{clean}.md", _frontmatter_block(created=date.today().isoformat()) + body)
+        dest = folder(self.root, "Subjects") / f"{clean}.md"
+        meta = _frontmatter_block(created=date.today().isoformat(), kind="subject" if organized(self.root) else "")
+        _atomic_write(dest, meta + body)
         if related:
-            return f"Created '{clean}.md', linked to {len(related)} related note(s): {', '.join(related)}."
-        return f"Created '{clean}.md' (no related notes found to link)."
+            return f"Created '{self.rel(dest)}', linked to {len(related)} related note(s): {', '.join(related)}."
+        return f"Created '{self.rel(dest)}' (no related notes found to link)."
 
     @_mutates
     def update(self, note: str, content: str) -> str:
@@ -355,6 +361,9 @@ class Vault:
                     "Refusing to overwrite a note Mohit may have written himself.")
         created = _frontmatter_field(current, "created") or date.today().isoformat()
         full = _frontmatter_block(created=created, updated=date.today().isoformat()) + content.rstrip("\n") + "\n"
+        if organized(self.root):
+            head = current[:current.index("\n---", 3) + 4]
+            full = _set_updated(head, date.today().isoformat()) + "\n\n" + content.rstrip("\n") + "\n"
         _atomic_write(path, full)
         return f"Updated '{self.rel(path)}' ({len(current)} -> {len(full)} bytes)."
 
@@ -396,8 +405,9 @@ class Vault:
         path = self.resolve(title)
         if path is not None:
             return path
-        new = self.root / f"{title}.md"
-        _atomic_write(new, _frontmatter_block(created=date.today().isoformat()) + f"# {title}\n\n{intro}\n")
+        new = folder(self.root, "System") / f"{title}.md"
+        kind = "inbox" if title == INBOX_TITLE else "log"
+        _atomic_write(new, _frontmatter_block(created=date.today().isoformat(), kind=kind if organized(self.root) else "") + f"# {title}\n\n{intro}\n")
         return new
 
     @_mutates
@@ -406,7 +416,8 @@ class Vault:
         when = (now or datetime.now(HKT)).astimezone(HKT)
         log = self._ensure_oni_note(LOG_TITLE, "Append-only changelog. Newest at the top.")
         line = f"- **{when.strftime('%Y-%m-%d %H:%M')} HKT**: {' '.join(text.split())}"
-        _atomic_write(log, _insert_newest_first(log.read_text(), line))
+        text = _insert_newest_first(log.read_text(), line)
+        _atomic_write(log, _set_updated(text, when.date().isoformat()) if organized(self.root) else text)
 
     @_mutates
     def writeback(self, fact: str, source: str, note: str = INBOX_TITLE, now: datetime | None = None) -> str:
@@ -447,5 +458,6 @@ class Vault:
         log = self._ensure_oni_note(LOG_TITLE, "Append-only changelog. Newest at the top.")
         short = fact if len(fact) <= 140 else fact[:137] + "..."
         line = f"- **{when.strftime('%Y-%m-%d %H:%M')} HKT**: added to [[{target.stem}]]: {short} Source: {source}."
-        _atomic_write(log, _insert_newest_first(log.read_text(), line))
+        text = _insert_newest_first(log.read_text(), line)
+        _atomic_write(log, _set_updated(text, when.date().isoformat()) if organized(self.root) else text)
         return f"Recorded in '{self.rel(target)}' and logged{redirected}."

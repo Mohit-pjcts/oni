@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS vault_events (
 );
 """
 PAIR_WINDOW_S = 600.0  # a read counts as following a search if it came within 10 minutes
-HOUSEKEEPING = ("Agent Profile",)  # standing notes Oni loads every session: reading one says nothing about a search
+HOUSEKEEPING = ("Agent Profile", "System/Profile.md", "System/Guide.md")  # standing notes Oni loads every session: reading one says nothing about a search
 
 
 class UsageLog:

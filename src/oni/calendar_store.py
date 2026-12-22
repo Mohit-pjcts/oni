@@ -57,6 +57,7 @@ from typing import Any
 # monkeypatches the vault location then needs only one assignment.
 from oni.config import get_settings
 from oni.vault.index import in_reserved_dir
+from oni.vault.layout import folder
 
 TIMETABLE_SUFFIX = "— Class Timetable.md"
 DEADLINES_SUFFIX = "— Deadlines.md"
@@ -505,7 +506,7 @@ class CalendarEditError(ValueError):
 
 
 def added_note_path() -> Path:
-    return get_settings().vault_dir / f"{ADDED_TITLE}.md"
+    return folder(get_settings().vault_dir, "Subjects/Calendar") / f"{ADDED_TITLE}.md"
 
 
 def _cell(value: str | None) -> str:

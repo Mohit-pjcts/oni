@@ -34,11 +34,12 @@ from dataclasses import dataclass
 from datetime import date
 
 from oni.config import get_settings
+from oni.vault.layout import folder, organized
 
 
 def _vault():
     """The Vault root, read per call so tests can redirect it with ONI_VAULT_DIR."""
-    return get_settings().vault_dir
+    return folder(get_settings().vault_dir, "Journal")
 
 
 DIARY_SUBDIR = "Diary"
@@ -81,6 +82,9 @@ def _strip_frontmatter(content: str) -> str:
 
 def _render(entry_date: date, content: str, *, created: str, updated: str | None) -> str:
     lines = ["---", "diary: true", f"date: {entry_date.isoformat()}", f"created: {created}"]
+    if organized(get_settings().vault_dir):
+        lines.extend(["type: diary", "oni: false"])
+        updated = updated or created
     if updated:
         lines.append(f"updated: {updated}")
     lines.append("---")

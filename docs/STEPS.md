@@ -1176,3 +1176,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Check changed Instagram previews every 30 seconds. Skip the initial backlog, limit claims to five per chat and
   30 per day, and let a tool-less one-turn writer see only that chat. Expose a loopback switch and recent outcomes.
   Fake sends and a scripted browser stack verified the flow without contacting recipients.
+
+## 63. Rehearse a vault reorganization on a disconnected copy (2026-12-23)
+
+- Ran the private migration twice. Kept 564 original titles, added five notes and reduced root notes from 22 to one.
+  Separate stable profile, dated status, common guide and archive. No migration runs on startup.
+- A period inside a moved title confused the evaluator. Fixed the comparison and reran both snapshots.
+  Local semantic recall at five stayed 26/26, keyword recall rose from 23 to 24. Generated keyword recall at five
+  slipped from 97.4% to 97.2%. Two of four no-hit questions still drew confident semantic results.

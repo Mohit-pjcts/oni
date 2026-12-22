@@ -32,6 +32,8 @@ from urllib.parse import urlparse
 
 import yaml
 
+from oni.vault import layout
+
 log = logging.getLogger(__name__)
 
 NO_SPACE = "none"
@@ -212,7 +214,10 @@ class SpaceRegistry:
             "space_status: active", "---", "",
         ])
         body = f"# {name}\n\n{description.strip()}\n"
-        path = self.vault_dir / folder / f"{name}.md"
+        if layout.organized(self.vault_dir):
+            front = front.replace("type: space", f"type: space\nupdated: {date.today().isoformat()}")
+        base = layout.folder(self.vault_dir, "Subjects") if folder == "Spaces" else self.vault_dir
+        path = base / folder / f"{name}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(front + body, encoding="utf-8")
         return self.get(name)  # type: ignore[return-value]

@@ -67,7 +67,8 @@ def _matches(expected: str | list[str], hit_path: str) -> bool:
     if isinstance(expected, list):
         return any(_matches(e, hit_path) for e in expected)
     e = expected.removesuffix(".md").lower()
-    return hit_path.removesuffix(".md").lower() == e or Path(hit_path).stem.lower() == Path(e).stem.lower()
+    # Only .md is an extension here. A period inside a title survives a folder move.
+    return Path(hit_path.removesuffix(".md")).name.lower() == Path(e).name
 
 
 def evaluate(vault: Vault, pairs: list[tuple[str, str | list[str] | None]]) -> dict:
