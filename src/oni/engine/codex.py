@@ -57,6 +57,13 @@ def only_looks(name: str) -> bool:
     return name in _LOOKS or (name.startswith(ONI_PREFIX) and bool(_LOOK_WORDS & set(name.removeprefix(ONI_PREFIX).split("_"))))
 
 
+def _essence(name: str, data: Any) -> Any:
+    """What makes two calls the same: engines differ in the empty arguments and the descriptions they add."""
+    if not isinstance(data, dict):
+        return data
+    return data.get("command") if name == "Bash" else {k: v for k, v in data.items() if v not in (None, "", [], {})}
+
+
 def handover_text(handover: Handover) -> str:
     """What Codex must know about the turn it takes over in the middle."""
     parts = ["Claude started on this message and had to stop before it was finished. Go on from there."]
@@ -145,7 +152,7 @@ class _Turn:
         if self.request.handover is None or only_looks(name):
             return None
         for call in self.request.handover.calls:
-            if call.outcome in ("worked", "unknown") and call.name == name and call.input == data:
+            if call.outcome in ("worked", "unknown") and call.name == name and _essence(name, call.input) == _essence(name, data):
                 return f"Not run: Claude already made this exact call before you took over ({call.outcome}). {call.said}".strip()
         return None
 
@@ -285,7 +292,7 @@ class CodexEngine:
         missing = await self._connect(turn, stack)
         app = await stack.enter_async_context(await AppServer.start((), turn.cwd, self.launch))
         app.on_tool, app.on_limits = turn.on_tool, self.usage.codex.update
-        await app.check_plan()
+        await app.check_plan(look=not self.usage.codex.plenty)
         codex_thread = await app.thread({
             "isolatedDynamicTools": True,
             "baseInstructions": (PROMPTS / "main.md").read_text(encoding="utf-8"),

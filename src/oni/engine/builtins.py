@@ -33,6 +33,7 @@ MAX_LINES = 2_000
 MAX_LINE_CHARS = 2_000
 MAX_FILES = 200
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_TEXT_BYTES = 50 * 1024 * 1024
 DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS = 120_000, 600_000
 IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__"}
@@ -219,6 +220,8 @@ class Builtins:
         return Output(cut(text) if text.strip() else f"{path.name} has no text on these pages (scanned pictures, probably)")
 
     def _read_text(self, path: Path, args: dict[str, Any]) -> Output:
+        if path.stat().st_size > MAX_TEXT_BYTES:
+            return Output(f"Error: {path.name} is larger than {MAX_TEXT_BYTES // 1024 // 1024} MB; look at a part of it with Grep or a shell command", ok=False)
         raw = path.read_bytes()
         if b"\0" in raw[:8000]:
             return Output(f"Error: {path.name} is a binary file", ok=False)

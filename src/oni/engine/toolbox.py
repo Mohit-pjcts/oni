@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Protocol, Self
 
+import httpx2
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from mcp import ClientSession
@@ -90,7 +91,7 @@ class OniTools:
     async def _serve(self, ready: asyncio.Future[None]) -> None:
         headers = {"X-Oni-Space": self.space} if self.space else None
         try:
-            async with (create_mcp_http_client(headers) as http,
+            async with (create_mcp_http_client(headers, httpx2.Timeout(30, read=CALL_S)) as http,
                         # A screenshot is one event and larger than the default limit.
                         streamable_http_client(self.url, http_client=http, max_sse_event_size=64 * 1024 * 1024) as (read, write),
                         ClientSession(read, write) as session):

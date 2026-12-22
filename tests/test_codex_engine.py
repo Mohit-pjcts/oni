@@ -30,7 +30,7 @@ from oni.threads import ThreadStore
 from oni.tools.server import build_server
 from oni.usage import UsageTracker
 
-from .fake_codex import Rig, Session, limits, tool
+from .fake_codex import PLAN, Rig, Session, limits, tool
 from .fakes import factory, result
 from .test_tools import make_ctx
 
@@ -139,6 +139,28 @@ async def test_signed_out_and_at_the_limit_are_told_apart() -> None:
     rig = Rig()
     rig.codex.allowed = False  # credits could go on paying: Oni never spends them
     assert (await turn(rig))[-1].data["kind"] == "rate_limit" and rig.codex.sessions[0].turn == {}
+
+
+async def test_a_turn_never_goes_on_with_bought_credits() -> None:
+    async def script(s: Session) -> None:
+        full = limits(100, credits={"hasCredits": s.server.credits, "unlimited": False, "balance": "5"})
+        s.note("account/rateLimits/updated", rateLimits=full)
+        s.say("done")
+
+    for credits, last in ((True, "error"), (False, "result")):  # without credits nothing can be spent: let it finish
+        rig = Rig(script)
+        rig.codex.credits = credits
+        assert (await turn(rig))[-1].type == last
+
+
+async def test_the_limits_are_not_asked_for_again_right_after_an_answer() -> None:
+    rig = Rig()
+    await turn(rig)
+    rig.codex.refuse = {"account/rateLimits/read"}
+    rig.codex.account = {"type": "apiKey"}  # but who pays is checked every time
+    assert (await turn(rig))[-1].data["kind"] == "billing"
+    rig.codex.account = PLAN
+    assert (await turn(rig))[-1].type == "result"
 
 
 @pytest.mark.parametrize(("info", "kind"), [
@@ -633,7 +655,8 @@ async def test_without_a_catalogue_there_is_no_web_and_it_says_so() -> None:
 
 async def test_a_call_claude_already_made_is_told_and_not_repeated() -> None:
     async def script(s: Session) -> None:
-        s.answers = [await s.call("send_imessage", TEXT), await s.call("search_vault", {"query": "x"})]
+        s.answers = [await s.call("send_imessage", TEXT), await s.call("search_vault", {"query": "x"}),
+                     await s.call("Bash", {"command": "make", "description": "Build it"})]
         s.say("ok")
 
     done = Handover([DoneCall("mcp__oni__send_imessage", TEXT, "worked", "Sent."), DoneCall("mcp__oni__search_vault", {"query": "x"}, "worked"),
@@ -642,5 +665,5 @@ async def test_a_call_claude_already_made_is_told_and_not_repeated() -> None:
     events = await turn(rig, handover=done)
     s = rig.codex.sessions[0]
     assert "send_imessage" in s.prompt and "it worked. Result: Sent." in s.prompt and "may or may not have run" in s.prompt and "I texted them." in s.prompt
-    assert of(events, "approval_request") == [] and "already made this exact call" in s.answers[0]
+    assert of(events, "approval_request") == [] and all("already made this exact call" in s.answers[n] for n in (0, 2))
     assert rig.tools.calls == [("search_vault", {"query": "x"})]  # looking twice is harmless

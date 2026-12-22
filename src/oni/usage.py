@@ -89,6 +89,11 @@ class CodexUsage:
         return time.time() >= self.blocked_until and max(self._used(self.five_hour), self._used(self.weekly)) < 1
 
     @property
+    def plenty(self) -> bool:
+        """Codex said within the last five minutes that there is enough left, so the next turn need not ask."""
+        return self.ready and time.time() - self.seen_at < 300 and max(self._used(self.five_hour), self._used(self.weekly)) < 0.9
+
+    @property
     def spare(self) -> bool:
         """May background work use Codex? Claude's 70% rule keeps jobs from starving live use on a plan that is Oni's alone.
         The ChatGPT plan stands in for days at most, but Mohit codes on it too and its long window refills only once a

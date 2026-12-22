@@ -155,6 +155,13 @@ def _failure(error: dict[str, Any]) -> CodexError:
     return CodexError(message)
 
 
+def _on_credits(limits: Any) -> bool:
+    """True once the plan is used up and bought credits would pay for the rest. Without credits OpenAI itself stops."""
+    if not isinstance(limits, dict) or not (limits.get("credits") or {}).get("hasCredits"):
+        return False
+    return bool(limits.get("rateLimitReachedType")) or any((limits.get(w) or {}).get("usedPercent", 0) >= 100 for w in ("primary", "secondary"))
+
+
 class AppServer:
     """The conversation with one app server process. Use as ``async with await AppServer.start(...) as app``."""
 
@@ -276,9 +283,10 @@ class AppServer:
 
     # ---- the account --------------------------------------------------------------------------------------------
 
-    async def check_plan(self) -> None:
-        """Raise unless a ChatGPT plan with something left on it will pay for this turn."""
-        account, limits = await asyncio.gather(self.request("account/read", {}), self._limits())
+    async def check_plan(self, look: bool = True) -> None:
+        """Raise unless a ChatGPT plan with something left on it will pay for this turn. ``look`` asks OpenAI how much is
+        left, which takes two seconds: not needed when it said a moment ago that there is plenty."""
+        account, limits = await asyncio.gather(self.request("account/read", {}), self._limits() if look else asyncio.sleep(0, {}))
         login = account.get("account")
         if not isinstance(login, dict):
             raise CodexError("Codex is signed out: run `codex login` on the Mac", LOGIN)
@@ -333,6 +341,8 @@ class AppServer:
                 kind = item.get("type") if isinstance(item, dict) else None
                 if kind not in items:
                     raise CodexError(f"Codex tried to use something Oni did not give it ({kind}), so the turn was stopped")
+            elif method == "account/rateLimits/updated" and _on_credits(body.get("rateLimits")):
+                raise CodexError("Codex has reached its usage limit", RATE_LIMIT)
             elif method == "error" and not body.get("willRetry"):
                 raise _failure(body.get("error") or {})
             elif method == "turn/completed":
