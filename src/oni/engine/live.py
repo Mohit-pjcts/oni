@@ -8,6 +8,10 @@ at the start, so what it gets here only forwards to the options of the turn that
 Every turn still builds its own taint state, approvals and trusted sources, exactly as with a process per turn. Outside a
 turn every tool is refused. Whatever is fixed at the start (model, folder, Space header, prompt, tools) is compared before
 each turn, and a difference means a new process.
+
+A process can also be started before it is needed, for a session that will go on or for one that does not exist yet. The
+second kind has no Thread and has never been asked anything, so there is nothing in it to carry over: the first new session
+it fits takes it, and from then on it is that Thread's.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from oni.engine.base import to_the_end
+from oni.engine.base import NEW, to_the_end
 
 log = logging.getLogger(__name__)
 
@@ -135,9 +139,10 @@ class LiveProcess:
         return self._task.done() or not self._inbox.empty()
 
     def fits(self, options: ClaudeAgentOptions) -> bool:
-        """Can this process take the turn these options describe, as if it had been started for it?"""
-        return (not self.spoiled and not self._active and options.resume is not None and options.resume == self.session_id
-                and self.fixed == fixed_part(options))
+        """Can this process take the turn these options describe, as if it had been started for it? One that has been asked
+        something belongs to that session; without a session to resume, only one that never was will do."""
+        return (not self.spoiled and not self._active and options.resume == self.session_id
+                and (options.resume is not None or self.turns == 0) and self.fixed == fixed_part(options))
 
     def rest(self, expired: Callable[[], Any] | None) -> None:
         """Call ``expired`` when nobody has asked anything for a while (``None``: it is needed again)."""
@@ -158,7 +163,8 @@ class LiveProcess:
 
 
 class LiveProcesses:
-    """The processes waiting for their session's next message, at most one per Thread."""
+    """The processes waiting for their session's next message, at most one per Thread, and at most one in all that was
+    started on a guess and has not been asked anything yet."""
 
     def __init__(self) -> None:
         self._idle: dict[str, LiveProcess] = {}  # in the order they came to rest
@@ -166,7 +172,7 @@ class LiveProcesses:
 
     async def take(self, thread_id: str, options: ClaudeAgentOptions | None) -> LiveProcess | None:
         """The Thread's process if it fits this turn (``None``: this turn wants none). One that does not fit is ended
-        first: two processes must never write to the same session."""
+        first: two processes must never write to the same session. A session that begins takes the one kept for that."""
         if (process := self._idle.pop(thread_id, None)) is not None:
             if options is not None and process.fits(options):
                 process.rest(None)
@@ -174,12 +180,23 @@ class LiveProcesses:
             await process.close()
         if ending := [task for task, owner in self._closing.items() if owner == thread_id]:
             await asyncio.wait(ending)
+        if options is not None and self.ready_for_new(options):
+            process = self._idle.pop(NEW)
+            process.rest(None)
+            return process
         return None
+
+    def ready_for_new(self, options: ClaudeAgentOptions) -> bool:
+        """Does a process wait that a new session with these options could take?"""
+        return (process := self._idle.get(NEW)) is not None and options.resume is None and process.fits(options)
 
     def __contains__(self, thread_id: str) -> bool:
         return thread_id in self._idle
 
     def keep(self, thread_id: str, process: LiveProcess) -> None:
+        if process.turns == 0:  # a new guess replaces the last one
+            for other, guess in [(t, p) for t, p in self._idle.items() if p.turns == 0]:
+                self._drop(other, guess)
         self._idle[thread_id] = process
         process.rest(lambda: self._drop(thread_id, process))
         while len(self._idle) > MAX_IDLE:

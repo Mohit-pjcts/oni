@@ -255,6 +255,19 @@ class SpaceRouter:
         return found
 
     async def _route(self, text: str) -> Route:
+        found, candidates = await self._local(text)
+        if not candidates or self.model_down():
+            return found
+        return await self._ask_model(text, candidates, found.score)
+
+    async def guess(self, text: str) -> str:
+        """Where a message that is still being written will probably go. Free and local, and nothing is remembered: when a
+        model would have to decide, this is the best candidate."""
+        found, candidates = await self._local(text)
+        return candidates[0] if candidates else found.space
+
+    async def _local(self, text: str) -> tuple[Route, list[str]]:
+        """What the local scores say, and the Spaces a model should choose from when they do not settle it."""
         scores = await asyncio.to_thread(self.scores, text)
         ranked = sorted(scores.items(), key=lambda kv: kv[1][0], reverse=True)
         best_id, (best, how) = ranked[0] if ranked else (NO_SPACE, (0.0, "none"))
@@ -264,15 +277,12 @@ class SpaceRouter:
             prev = last["space"] or NO_SPACE
             prev_ok = prev == NO_SPACE or self.spaces.get(prev) is not None
             if prev_ok and not (best >= STRONG and best_id != prev):
-                return Route(prev, "sticky", scores.get(prev, (0.0, ""))[0])
+                return Route(prev, "sticky", scores.get(prev, (0.0, ""))[0]), []
 
         close = len(ranked) > 1 and ranked[0][1][0] - ranked[1][1][0] < CLOSE_MARGIN and ranked[1][1][0] >= MAYBE
         if best >= CONFIDENT and not close:
-            return Route(best_id, how, best)
-        candidates = [sid for sid, (sc, _) in ranked[:4] if sc >= MAYBE]
-        if not candidates or self.model_down():
-            return Route(NO_SPACE, "none", best)
-        return await self._ask_model(text, candidates, best)
+            return Route(best_id, how, best), []
+        return Route(NO_SPACE, "none", best), [sid for sid, (sc, _) in ranked[:4] if sc >= MAYBE]
 
     async def _ask_model(self, text: str, candidates: list[str], best: float) -> Route:
         listed = [s for s in self.spaces.list(include_archived=False) if s.id in candidates]

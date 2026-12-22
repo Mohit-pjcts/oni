@@ -49,7 +49,7 @@ from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine import sandbox
-from oni.engine.base import STOPPED, TurnRequest, follow, record_user, take_carryover
+from oni.engine.base import NEW, STOPPED, TurnRequest, follow, record_user, take_carryover
 from oni.engine.gate import Gate
 from oni.engine.live import LiveProcess, LiveProcesses
 from oni.engine.record import TurnRecord, close_books
@@ -341,24 +341,34 @@ class ClaudeEngine:
         return request.model or (BACKGROUND_MODEL if request.background else os.environ.get("ONI_MODEL", DEFAULT_MODEL))
 
     async def warm(self, request: TurnRequest) -> bool:
-        """Start the process this session's next message will need, so that message need not wait for it. No model call: the
-        process waits like one that has answered, under the same limits, and only a turn can make it do anything."""
-        thread = self.threads.get(request.thread_id)
-        if thread is None or thread.kind != "space" or thread.engine != self.name or not thread.session_id or thread.id in self._live:
+        """Start the process the next message will need, so that message need not wait for it. ``request.thread_id`` is
+        :data:`~oni.engine.base.NEW` for a session that does not exist yet. No model call: the process waits like one that
+        has answered, under the same limits, and only a turn can make it do anything."""
+        thread = self.threads.get(request.thread_id) if request.thread_id != NEW else None
+        if request.thread_id != NEW and (thread is None or thread.kind != "space" or thread.engine != self.name):
+            return False
+        if thread is None or not thread.session_id:
+            options = self._waiting_options(request, NEW, None)
+            if self._live.ready_for_new(options):
+                return False
+            self._live.keep(NEW, LiveProcess(self._client_factory, options))
+            return True
+        if thread.id in self._live:
             return False
         lock = self._sessions.setdefault(thread.id, asyncio.Lock())
         if lock.locked():  # a turn is running, and will leave its own process behind
             return False
+        async with lock:
+            await self._live.take(thread.id, None)  # one of this session may still be ending
+            self._live.keep(thread.id, LiveProcess(self._client_factory, self._waiting_options(request, thread.id, thread.session_id)))
+        return True
 
+    def _waiting_options(self, request: TurnRequest, thread_id: str, resume: str | None) -> ClaudeAgentOptions:
+        """What a turn like this one would start its process with. Its gate is never asked: a turn brings its own."""
         async def nowhere(event: Event) -> None:
             return None
 
-        async with lock:
-            await self._live.take(thread.id, None)  # one of this session may still be ending
-            options = self.build_options(TurnState(thread.id), nowhere, thread.session_id, self._model(request),
-                                         cwd=request.cwd, space=request.space)
-            self._live.keep(thread.id, LiveProcess(self._client_factory, options))
-        return True
+        return self.build_options(TurnState(thread_id), nowhere, resume, self._model(request), cwd=request.cwd, space=request.space)
 
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""

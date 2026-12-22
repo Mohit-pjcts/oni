@@ -16,7 +16,7 @@ from claude_agent_sdk import (
 from oni.approvals import ApprovalBroker
 from oni.config import get_settings
 from oni.engine import live
-from oni.engine.base import TurnRequest
+from oni.engine.base import NEW, TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.engine.failover import FailoverEngine
 from oni.outage import OutageMonitor
@@ -320,7 +320,6 @@ async def test_a_warmed_process_takes_the_next_message_of_its_session(tmp_path):
     engine, threads = make()
     s = threads.session_for("Kites")
     where = {"space": "Kites", "cwd": str(tmp_path / "k")}
-    assert await engine.warm(TurnRequest(s.id, "", **where)) is False  # no conversation yet, so nothing to resume
     await say(engine, s.id, "one", **where)
     assert await engine.warm(TurnRequest(s.id, "", **where)) is False  # it already has one waiting
     await engine.close()
@@ -331,6 +330,124 @@ async def test_a_warmed_process_takes_the_next_message_of_its_session(tmp_path):
     assert isinstance(refused, PermissionResultDeny)
     assert (await say(engine, s.id, "two", **where))[-1].data["text"] == "re: two" and started() == 2
     assert [m.content for m in threads.messages(s.id)] == ["one", "re: one", "two", "re: two"]
+    await engine.close()
+
+
+NEW_ONE = {"space": "Kites"}
+
+
+async def test_a_session_that_does_not_exist_yet_finds_a_process_ready():
+    engine, threads = make()
+    assert await engine.warm(TurnRequest(NEW, "", **NEW_ONE)) is True
+    assert await engine.warm(TurnRequest(NEW, "", **NEW_ONE)) is False  # one is enough
+    await asyncio.sleep(0)
+    assert started() == 1 and FakeClient.last.prompt is None and not threads.list()
+    options = FakeClient.last.options
+    assert isinstance(await options.can_use_tool("mcp__oni__search_vault", {"query": "x"}, Agentless()), PermissionResultDeny)
+    s = threads.session_for("Kites")
+    for text in ("one", "two"):
+        assert (await say(engine, s.id, text, preamble="You are in the Space **Kites**", **NEW_ONE))[-1].data["text"].endswith(text)
+    first, second = FakeClient.last.prompts
+    assert started() == 1 and first.startswith("You are in the Space") and second == "two"  # from now on it is this session's
+    assert threads.get(s.id).session_id == "sdk-0"
+    await engine.close()
+
+
+async def test_a_session_that_has_not_been_answered_yet_uses_the_same_kind_of_process():
+    engine, threads = make()
+    s = threads.session_for("Kites")
+    threads.append(s.id, "user", "moved here")
+    assert await engine.warm(TurnRequest(s.id, "", **NEW_ONE)) is True and s.id not in engine._live
+    assert "re: " in (await say(engine, s.id, "one", **NEW_ONE))[-1].data["text"] and started() == 1
+    assert "moved here" in FakeClient.last.prompt
+    await engine.close()
+
+
+@pytest.mark.parametrize("change", [{"space": "Tea"}, {"cwd": "elsewhere"}, {"model": "opus"}, {"background": True}, {"allowlist": ("search_vault",)},
+                                    {"pre_approved": (PreApproval("send_email", ("me@x.com",)),)}])
+async def test_a_ready_process_is_only_for_a_new_conversation_exactly_like_it(tmp_path, change):
+    engine, threads = make()
+    where = {**NEW_ONE, "cwd": str(tmp_path / "k")}
+    await engine.warm(TurnRequest(NEW, "", **where))
+    await asyncio.sleep(0)
+    ready = FakeClient.last
+    asked = {**where, **{k: str(tmp_path / v) if k == "cwd" else v for k, v in change.items()}}
+    await say(engine, threads.session_for("Any").id, "one", **asked)
+    assert started() == 2 and ready.prompt is None
+    await engine.close()
+
+
+async def test_a_session_with_a_past_never_takes_the_process_for_a_new_one():
+    engine, threads = make()
+    s = threads.session_for("Kites")
+    await say(engine, s.id, "one", **NEW_ONE)
+    await engine.close()
+    await engine.warm(TurnRequest(NEW, "", **NEW_ONE))
+    await say(engine, s.id, "two", **NEW_ONE)
+    assert started() == 3 and FakeClient.last.options.resume == "sdk-0" and FakeClient.started[1].prompt is None
+    await engine.close()
+
+
+async def test_a_used_process_is_never_given_to_a_new_session():
+    engine, threads = make()
+    await engine.warm(TurnRequest(NEW, "", **NEW_ONE))
+    a = threads.session_for("Kites")
+    await say(engine, a.id, "one", **NEW_ONE)
+    threads.close_session(a.id)
+    await say(engine, threads.session_for("Kites").id, "two", **NEW_ONE)
+    assert started() == 2 and FakeClient.started[0].prompts == ["one"]
+    await engine.close()
+
+
+async def test_the_turn_that_takes_a_ready_process_brings_its_own_taint_and_cards():
+    seen = []
+
+    async def script(options, client):
+        seen.append((engine._turns[s.id].state.tainted, type(await options.can_use_tool(WRITE, OUTSIDE, Agentless()))))
+        if client.prompt == "one":
+            await read_the_web(options)
+        yield result(session_of(client))
+
+    engine, threads = make(script, ApprovalBroker(timeout_s=0.02))
+    await engine.warm(TurnRequest(NEW, "", **NEW_ONE))
+    s = threads.session_for("Kites")
+    threads.add_taint(s.id, "a page from a stranger")  # tainted before it was ever answered: a message moved here, say
+    assert "approval_request" in kinds(await say(engine, s.id, "one", **NEW_ONE))
+    assert seen == [(True, PermissionResultDeny)] and started() == 1
+    await engine.warm(TurnRequest(NEW, "", space="Tea"))
+    other, s = s, threads.session_for("Tea")
+    await say(engine, s.id, "two", space="Tea")
+    assert seen[1:] == [(False, PermissionResultAllow)] and threads.get(other.id).taint_reasons and not threads.get(s.id).taint_reasons
+    await engine.close()
+
+
+async def test_only_one_process_waits_on_a_guess_and_conversations_keep_theirs():
+    engine, threads = make()
+    a, b = threads.session_for("Kites"), threads.session_for("Tea")
+    for s in (a, b):
+        await say(engine, s.id, "one", space=s.project_id)
+    for space in ("Harbour", "Bread", "Clay"):
+        assert await engine.warm(TurnRequest(NEW, "", space=space))
+        await asyncio.sleep(0.01)
+    assert [c.closed for c in FakeClient.started] == [False, False, True, True, False]
+    await say(engine, a.id, "two", space="Kites")
+    await say(engine, threads.session_for("Clay").id, "one", space="Clay")
+    assert started() == 5 and len(engine._live._idle) == 3
+    await engine.close()
+    assert all(c.closed for c in FakeClient.started)
+
+
+async def test_a_ready_process_that_died_costs_nothing_but_the_wait():
+    engine, threads = make()
+    await engine.warm(TurnRequest(NEW, "", **NEW_ONE))
+    await asyncio.sleep(0)
+    FakeClient.last.die()
+    await asyncio.sleep(0.01)
+    assert await engine.warm(TurnRequest(NEW, "", **NEW_ONE)) is True  # and is replaced as soon as anyone asks again
+    await asyncio.sleep(0)
+    FakeClient.last.die()
+    events = await say(engine, threads.session_for("Kites").id, "one", **NEW_ONE)
+    assert "error" not in kinds(events) and events[-1].data["text"] == "re: one" and started() == 3
     await engine.close()
 
 
