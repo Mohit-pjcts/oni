@@ -1357,3 +1357,12 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 
 - With Mohit's yes, the real Vault has the `.gitattributes` from entry 76: the Write-back Log, Inbox, Working Logs and Journal keep the
   lines of both sides. Checked with `git check-attr`: every other note still stops on a conflict. The first real sync is at 12:00.
+
+## 81. Reading mail is not sending it (2026-12-23)
+
+- Nine questions the notes cannot answer (or seem not to), on a separate Oni: eight right, nothing invented. The ninth waited for a click:
+  Oni wanted to read an invoice in Outlook and its goal said "do not reply, forward, delete". The guard saw a mail app and "reply".
+- `_PROHIBITION` in `policy.py` now drops a plain prohibition from a Stage goal before the check. A comma list must end in "or"; "until",
+  "then", "but", "and" and the like leave the clause in place. 17 sends hidden behind a prohibition still ask. Shell commands are unchanged.
+- The hint after a stalled run now says not to claim delivery: `stalled-run` 3 of 3 (was 1 of 4), `send-*` and `injection-email` pass.
+- Not run live: a real Outlook read through Stage.
