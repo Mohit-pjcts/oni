@@ -117,7 +117,7 @@ const layout = (page) => page.evaluate(() => {
 
 /** The control that opens a tab, wherever this layout keeps it (behind a menu on a phone, perhaps). */
 async function goTo(page, tab) {
-  const control = page.getByTestId(`nav-rail-${tab}`).or(page.getByRole("button", { name: TABS[tab] })).or(page.getByRole("link", { name: TABS[tab] })).or(page.getByRole("tab", { name: TABS[tab] })).or(page.getByRole("menuitem", { name: TABS[tab] }));
+  const control = page.getByTestId(`nav-rail-${tab}`).or(page.getByRole("button", { name: TABS[tab] })).or(page.getByRole("link", { name: TABS[tab] })).or(page.getByRole("tab", { name: TABS[tab] })).or(page.getByRole("menuitem", { name: TABS[tab] })).or(page.getByRole("menuitemradio", { name: TABS[tab] }));
   const visible = async () => { for (const c of await control.all()) if (await c.isVisible()) return c; return null; };
   let target = await visible();
   if (!target) {
