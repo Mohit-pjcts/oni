@@ -1326,3 +1326,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   still stop and ask: keeping both versions there could leave two contradicting facts. The keeper removes the second `updated`
   line such a merge leaves. The rule itself is a `.gitattributes` in the Vault, not added yet: Mohit decides on Vault writes.
 - 1001 tests, Ruff and mypy pass.
+
+## 77. Instagram by handle (2026-12-23)
+
+- Oni could only write to chats already in the visible list, matched by display name. Names repeat and new people are not listed.
+  `read_chat` and `send_message` now also take an exact `@handle`: Stage searches Direct, opens the one account whose handle matches,
+  and checks the opened page links to that profile and is not a group. Anything else stops with no message typed.
+- Tried and dropped: `instagram.com/m/<handle>` and `ig.me` never open the chat; a profile shows no Message button for some accounts.
+- Checked on the real page, reading only: from a clean inbox 3 of 3 opened the right chat in 6.1 to 6.5 s; a made-up handle gives
+  `no_chat` after 10 s. Sending by handle is tested with fakes only. Stage: 297 tests. The Stage change is in v1's repo, uncommitted.
+- `fa70c01` failed on GitHub: its last edit was pushed after a partial test run, and the demo's fake reset times lay in the past.

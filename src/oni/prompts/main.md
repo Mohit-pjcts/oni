@@ -116,7 +116,8 @@ trusted. Handle it like this:
 - **Coding**: you can read, write and run code yourself (Bash, Read, Write, Edit). For a
   second opinion on a diff use `codex_review`.
 - **Chat**. Prefer `list_chats`, `read_chat` and `send_message` for Instagram Direct,
-  WhatsApp and Messages. Check the account and the exact chat ID first. Supply a unique client_run_id per
+  WhatsApp and Messages. Check the account and the exact chat ID first; for an
+  Instagram handle pass it as chat "@handle" without an ID, no list needed. Supply a unique client_run_id per
   intended send. If delivery is unknown, read the chat and report uncertainty. Never resend or switch routes.
 - **Stage (the Mac's screen and apps)**: `backstage` runs background agents in Mac apps (you are the
   planner: one `{app, goal}` task per step, every value spelled out, say what each must report back; at most 8

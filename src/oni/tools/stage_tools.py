@@ -360,13 +360,15 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     @server.tool()
     async def read_chat(app: ChatApp, chat: str, id: str = "", limit: int = 12) -> str:
-        """Read recent messages in one conversation. Use its exact name and the ID from list_chats."""
+        """Read recent messages in one conversation. Use its exact name and the ID from list_chats.
+        On Instagram a person's exact "@handle" (no ID) opens their one-to-one chat, listed or not."""
         return await chat_call("/api/chat/read", {"app": app, "chat": chat, "id": id, "limit": max(1, min(limit, 50))})
 
     @server.tool()
     async def send_message(app: ChatApp, chat: str, text: str, client_run_id: str, id: str = "", account: str = "") -> str:
         """Send exact text once. Give each intended send a unique client_run_id. Never change it to retry.
-        Pass the chat ID and expected account from list_chats. If delivery is unknown, do not resend."""
+        Pass the chat ID and expected account from list_chats. On Instagram the chat can be a person's exact "@handle"
+        with no ID: use it when Mohit gives a handle or the person is not in the list. If delivery is unknown, do not resend."""
         if not all(value.strip() for value in (chat, text, client_run_id)):
             return "Error: chat, text and a unique client_run_id are required."
         return await chat_call("/api/chat/send", {"app": app, "chat": chat, "id": id, "text": text,
