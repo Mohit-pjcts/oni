@@ -1,21 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-// Theme provider for the Phase 14 visual pass. Three states: explicit light,
-// explicit dark, or "system" which follows the OS preference and stays live
-// if the OS preference changes mid-session. Persisted to localStorage so the
-// choice survives a relaunch of the Tauri window.
-//
-// Default for a fresh install (nothing in localStorage yet) is "dark", not
-// "system" — a real gap found live during Phase 28's own fix pass
-// (instrument/FIX_PLAN.md): the Obsidian-violet theme
-// (oniObsidianTheme.ts) is dark-mode-first BY DESIGN (the mockup this was
-// ported from is dark-only; light mode is new invention this project took
-// on, not a port), and "system" was silently handing a light-preference
-// Mac a first impression that reads as generic pale SaaS instead of the
-// intended identity. "System"/"Light" both stay fully available via the
-// existing toggle — this only changes what a NEVER-configured install
-// opens to. Anyone with an existing stored preference (including an
-// existing explicit "system" choice) is completely unaffected.
+// Light, dark, or whatever the system is set to (and then it follows a change at once). Remembered in this browser.
+// A first visit starts in the dark theme rather than the system's: a choice made in v1 and kept.
 export type Theme = "light" | "dark" | "system";
 type ResolvedTheme = "light" | "dark";
 

@@ -28,7 +28,7 @@
   --quick: 120ms; --calm: 240ms; --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* ---- the frame ---- */
-  --bar: 4.75rem; --edge: 1.75rem; --gutter: 3.25rem; --foot: 0rem;
+  --bar: 4.75rem; --edge: 1.75rem; --gutter: 3.25rem;
   --col: clamp(35rem, 48vw, 54rem);
 
   /* ---- colour, by day ----

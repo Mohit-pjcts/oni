@@ -1,15 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-// App-wide font/UI size control, Cmd/Ctrl +/- (browser-zoom-style), bound
-// globally rather than per-panel — same persisted-preference shape as
-// theme.tsx (localStorage, applied to <html>, survives a Tauri relaunch).
-// Deliberately scales the DOCUMENT root font-size rather than a CSS
-// transform/zoom: Astryx's whole design system is rem-based (its own Icon
-// component's docs say sizes are "expressed in rem... so icons scale in
-// step with text when the document font-size changes, matching the rest
-// of the design system's rem-based type scale") — so this one change
-// cascades through spacing, icons, and type across the entire app without
-// touching individual components.
+// Cmd or Ctrl with + and - makes everything larger or smaller, and it is remembered. It changes the root font size: every size in
+// styles/tokens.css is in rem, so type, icons, space and the points where the layout folds all follow.
 
 const STORAGE_KEY = "pa-ui-scale";
 const BASE_FONT_SIZE_PX = 16;
