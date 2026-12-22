@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
-import { asksQuestion, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
+import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
 import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
+import { firstOrder, isEmailSend, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
 import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
 import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
@@ -57,6 +58,13 @@ export function clearButtonOf(els: AxElement[], f: AxElement): AxElement | undef
 }
 
 export interface TaskCtx {
+  /** live mode: the goal is being spoken while the task runs (src/live.ts) */
+  live?: LiveTalk;
+  /** live mode: go to another app (or, for a web address, to a browser), in front of the user */
+  openApp?: (name: string) => Promise<{ win: WindowRef; app: string; bundleId: string }>;
+  /** live mode: the installed app a spoken name means exactly, and the browser that opens spoken web addresses */
+  appNamed?: (name: string) => string | undefined;
+  browser?: string;
   runId: string;
   driver: Driver;
   brain: Brain;
@@ -79,6 +87,8 @@ const topOf = (p?: Record<string, number>) =>
 const BROWSERS = /safari|chrome|brave|arc|edge|firefox|vivaldi|opera/i;
 // a field whose label says it searches (strict: not SEARCH_FIELD's "address"/"location" or FIND_FIELD's "name"/"number",
 // where Enter could submit a form), and a goal that is a search
+/** live mode starts in whatever app is in front: what these show is never read out to a model */
+const PRIVATE_APPS = /^(terminal|iterm2?|1password.*|passwords|keychain access|bitwarden|warp|ghostty)$/i;
 const SEARCH_BOX = /\b(search|find|filter)\b/i;
 const SINGLE_LINE = new Set(["AXTextField", "AXSearchField", "AXComboBox"]);
 const SEARCH_GOAL = /\b(search(es|ing)?|look(s|ing)? up|find|google)\b/i;
@@ -117,9 +127,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const submittedSearch = new Set<string>(); // field|term already submitted with Enter (once each)
   const uncertainTyped = new Set<string>(); // field|text whose insert may or may not have happened
   const retriedTyping = new Set<string>(); // ... and was retried once already
-  const sendAsked = sendIntent(task.goal);
+  const live = ctx.live;
+  let sendAsked = sendIntent(task.goal);
   /** "send a message that says: hi" -> "hi": a goal that sends a message is not done until this task has sent one */
-  const sendText = sendAsked && /\b(message|dm|chat|conversation|whatsapp|instagram|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
+  const messageOf = () => sendAsked && /\b(message|dm|chat|conversation|whatsapp|instagram|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
+  let sendText = messageOf();
   let messageSent = false;
   // a text field is known by its POSITION, and what it is for by the FIRST label it had: some apps rename a field to
   // its contents (WhatsApp: "Name, number, @username" becomes "+91 83096 51677" once typed into)
@@ -170,7 +182,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const reached = new Set<string>(); // things the goal asks to reach that the agent already clicked (once each)
   const norm = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const sleep = ctx.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const max = ctx.maxSteps ?? (helper.pilot ? 60 : MAX_STEPS); // the pilot's steps are cheap and its calls have their own limit
+  const max = ctx.maxSteps ?? (live ? 1000 : helper.pilot ? 60 : MAX_STEPS); // the pilot's steps are cheap and its calls have their own limit
   const agent = task.agent;
   const t0 = performance.now();
   task.status = "running";
@@ -198,7 +210,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   let lastSig = "";
   // a goal that only asks to click named controls (see clickGoal) is finished in code: the clicks made on them, each with
   // the screen it was made on, and how many times a named control has been missing from the window
-  const clickWanted = clickGoal(task.goal);
+  const clickWanted = live ? undefined : clickGoal(task.goal);
   const clicksMade: { label: string; role: string; ok: boolean; sigBefore: string }[] = [];
   const controlMisses = new Map<string, number>();
   let clickFronted = false; // ... and the one foreground press after that
@@ -498,26 +510,88 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
       if (web && !changed && pageLoading(n)) continue; // the next page is on its way: what is shown is still the old one
       if (web && changed && !same && performance.now() - t > 5000) break; // a page that never sits still (a feed, an advert)
+      if (web && acted && changed && !pageLoading(n)) break; // the next page is there and the browser has stopped loading
       if (same && (!acted || now !== printBefore || performance.now() - t > patience)) break;
     }
     return o;
   };
+  // live mode: nothing said so far is left to do (it starts by listening), something was done since the last look, and what
+  // the pilot last had to say
+  let caughtUp = true, unlooked = false, plainPlan = false, liveSaid = "";
+  const pilotMax = live ? 120 : PILOT_MAX;
+  const switchApp = async (name: string): Promise<string> => {
+    try {
+      const r = await ctx.openApp!(name);
+      win = r.win; ctx.win = r.win; task.windowId = r.win.windowId; task.app = r.app; task.bundleId = r.bundleId;
+      opened = undefined; slowOpts = undefined; printBefore = undefined; carried = undefined; lastTyped = undefined;
+      return `opened ${r.app}`;
+    } catch (e: any) { return `could not open ${name}: ${String(e?.message ?? e).slice(0, 120)}`; }
+  };
+  /** a step that sends or cannot be taken back waits until the user has finished the sentence */
+  const holdsForWords = (s: PlanStep) =>
+    /^(send|post|submit|reply|delete|remove|discard|publish|share|call|confirm|place order|buy|pay)\b/i.test((s.action === "click" ? s.target ?? "" : "").trim()) ||
+    ((s.action === "press_enter" || s.action === "type") && sendAsked && MESSAGE_FIELD.test(s.target ?? "") && !FIND_FIELD.test(s.target ?? ""));
   /** one call of the pilot on the window as it is now. A finished task, or undefined to carry on with the loop */
   const pilotTurn = async (first: Awaited<ReturnType<Driver["observe"]>>, stepNo: number): Promise<Task | undefined> => {
-    if (pilotTurns >= PILOT_MAX) return finish("not_achieved", `not finished after ${PILOT_MAX} looks at the window${pilotNote ? `: ${pilotNote}` : ""}`);
+    let fresh = "", heard = 0, settled = false;
+    if (live) {
+      if (caughtUp) {
+        update("listening");
+        const more = await live.next(signal);
+        if (signal.aborted) return finish("stopped", "stopped by the user");
+        if (!more && !unlooked) return finish(null, "", liveSaid || (task.counts.actions ? "done" : "nothing to do was heard"));
+        first = await driver.observe(agent, win, slowOpts);
+        if (printBefore !== undefined) { first = await settle(first, true); printBefore = undefined; settled = true; } // the last order's page has to be there first
+      }
+      const before = live.text.slice(0, live.text.length - live.fresh.length);
+      fresh = live.fresh; heard = live.text.length;
+      task.goal = live.text;
+      sendAsked = sendIntent(task.goal);
+      const asked = messageOf();
+      if (asked !== sendText) { sendText = asked; messageSent = false; }
+      // a command that means exactly one thing needs no model
+      const one = firstOrder(fresh);
+      const sums = caughtUp && task.app === "Calculator" && fresh && (live.final || !one.more) ? calculatorPlan(fresh, perceive(first, fresh).items) : null;
+      if (sums) {
+        live.markSeen(heard);
+        log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "plan", detail: `[heard] ${sums.map(stepText).join(" → ")}`, costUsd: 0, ms: 0 });
+        for (const st of sums) { const el = first.elements.find((e) => e.token && e.role === "AXButton" && e.label === st.target); if (el) pilotEls.set(st, el); }
+        plan = sums; planPos = 0; pilotMiss = 0; caughtUp = true; plainPlan = false; liveSaid = "";
+        return undefined;
+      }
+      const plain = caughtUp && fresh ? plainCommand(one.order, ctx.appNamed ?? (() => undefined)) : undefined;
+      if (plain && !/\b(?:to|the|a|that says|saying|type|write|say)\s*$/i.test(before)) {
+        let steps: PlanStep[] | undefined;
+        if (plain.do === "open_app") steps = [{ action: "open_app", text: plain.app }];
+        else if (plain.do === "open_url") steps = [{ action: "open_url", text: plain.url }];
+        else if (plain.do === "click") {
+          const seen = outline(first, task.goal);
+          const hits = [...seen.names].filter(([, n]) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() === plain.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim());
+          if (hits.length === 1) { const st: PlanStep = { action: "click", target: hits[0]![1] }; pilotEls.set(st, seen.refs.get(hits[0]![0])!); steps = [st]; carried = first; }
+        } else if (plain.do === "back") { if (BROWSERS.test(task.app)) steps = [{ action: "hotkey", text: "cmd+[" }]; }
+        else steps = [{ action: plain.do }];
+        if (steps) {
+          live.markSeen(heard - fresh.length + one.length);
+          log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "plan", detail: `[heard] ${steps.map(stepText).join(" → ")}`, costUsd: 0, ms: 0 });
+          plan = steps; planPos = 0; pilotMiss = 0; caughtUp = true; plainPlan = true; liveSaid = "";
+          return undefined;
+        }
+      }
+    }
+    if (pilotTurns >= pilotMax) return finish("not_achieved", `not finished after ${pilotMax} looks at the window${pilotNote ? `: ${pilotNote}` : ""}`);
     const acted = printBefore !== undefined;
-    const o = acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted) : first;
+    const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted) : first;
     if (signal.aborted) return finish("stopped", "stopped by the user");
     const print = fingerprint(o, task.goal);
     if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
     printBefore = undefined;
-    const seen = outline(o, task.goal);
+    const seen = live && PRIVATE_APPS.test(task.app) ? { text: "(this app's contents are not read)", refs: new Map(), names: new Map() } : outline(o, task.goal);
     if (fileOps) seen.text += `\n(contents of ${fileOps.root}, read from the file system:)\n${listTree(fileOps.root).join("\n")}`;
     update("thinking");
     pilotTurns++;
     let turn: PilotTurn;
     try {
-      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, history: prev, note: pilotNote, ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
+      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, history: prev, note: pilotNote, ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
       turn = await ask().catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
       return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
@@ -529,6 +603,16 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const p = perceive(o, task.goal);
     const say = (what: "plan" | "verify", detail: string) => log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what, detail: detail.slice(0, 900), costUsd: turn.costUsd, ms: turn.ms });
     pilotNote = undefined;
+    if (live) {
+      live.markSeen(heard);
+      unlooked = false; plainPlan = false;
+      if (turn.answer) liveSaid = turn.answer;
+      caughtUp = turn.status !== "continue";
+      if (turn.status === "stuck" && /not a screen task/i.test(turn.answer) && !task.counts.actions) return finish("not_achieved", "not a screen task");
+      if (turn.status === "caught_up" && !turn.steps.length) { say("plan", `[live] caught up${turn.answer ? `: ${turn.answer}` : ""}`); return undefined; }
+      if ((turn.status === "done" || turn.status === "stuck") && (!live.final || live.fresh)) { say("plan", `[live] ${turn.status}: ${turn.answer}`); return undefined; }
+      if (turn.status === "stuck") return finish("stalled", turn.answer || "could not do that on this screen");
+    }
     if (turn.status === "done") {
       const reject = (why: string) => { say("verify", `pilot says done → NOT accepted: ${why}`); pilotNote = `You said done, but ${why}`; notDone++; carried = o; };
       // the same rules in code as for any other "done": a message must really have been sent, a sum really computed, an
@@ -557,20 +641,37 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       return undefined;
     }
     const steps: PlanStep[] = [];
+    let already = 0;
     for (const s of turn.steps) {
+      if (s.do === "compute") {
+        // a sum is pressed by code: the model mixes up a keypad's keys (live: 128 × 37 came out as 83 × 29, four times of four)
+        const keys = calculatorPlan(`compute ${s.text ?? ""}`, perceive(o, "clear", 200).items);
+        if (!keys) { pilotNote = `"${s.text ?? ""}" is not a sum that can be pressed: give numbers and + - * / only`; break; }
+        for (const k of keys) { const e = o.elements.find((x) => x.token && x.role === "AXButton" && x.label === k.target); if (e) pilotEls.set(k, e); steps.push(k); }
+        continue;
+      }
       const ref = controlFor(s, seen.refs, seen.names);
       const el = ref === undefined ? undefined : seen.refs.get(ref);
-      if ((s.do === "click" || s.do === "type" || s.do === "choose") && !el) { pilotNote = `there is no control [${s.ref ?? "?"}] "${s.name ?? ""}" on the screen: use only the numbers in the outline`; break; }
+      const sets = s.do === "tick" || s.do === "untick";
+      if ((s.do === "click" || s.do === "type" || s.do === "choose" || sets) && !el) { pilotNote = `there is no control [${s.ref ?? "?"}] "${s.name ?? ""}" on the screen: use only the numbers in the outline`; break; }
       const target = el ? seen.names.get(ref!) : undefined;
-      const st: PlanStep = { action: s.do, ...(target ? { target } : {}), ...(s.text !== undefined ? { text: s.text } : {}) };
+      // code reads the box, so a wrong guess about its state can never flip it the wrong way
+      if (sets && /^(1|true)$/.test(String(el!.value ?? "")) === (s.do === "tick")) { prev.push(`'${target}' is already ${s.do === "tick" ? "on" : "off"}`); already++; continue; }
+      const st: PlanStep = { action: sets ? "click" : s.do as PlanStep["action"], ...(target ? { target } : {}), ...(s.text !== undefined ? { text: s.text } : {}) };
       if (el) pilotEls.set(st, el);
       steps.push(st);
     }
-    const key = `${steps.map(stepText).join(";")}@${print}`;
+    if (already && !steps.length && !pilotNote) {
+      if (live) { say("plan", "[live] already set"); return undefined; }
+      pilotNote = "Those boxes already are as asked. If nothing else is left, say done.";
+      if (++pilotMiss < 3) { carried = o; return undefined; }
+    }
+    const key = `${steps.map(stepText).join(";")}@${print}${live ? `@${heard}` : ""}`;
     const waits = steps.length > 0 && steps.every((x) => x.action === "wait"); // waiting for a slow page is not going round in circles
     const again = (pilotBatches.get(key) ?? 0) + (waits && (pilotBatches.get(key) ?? 0) < 3 ? 0.4 : 1);
     pilotBatches.set(key, again);
     say("plan", `[pilot${pilotStrong ? "+" : ""}] ${steps.map(stepText).join(" → ") || "(no steps)"}${again >= 2 ? " (the same steps on the same screen again)" : ""}`);
+    if (live && again >= 2) { caughtUp = true; prev.push("(the same steps again on an unchanged screen: not repeated)"); return undefined; }
     if (again >= 2 || !steps.length) {
       // the same steps on the same screen: never carried out again. The better model gets one go, then the task ends
       if (pilotStrong && again >= 2) return finish("stalled", `the same steps were chosen again on an unchanged screen (${steps.map(stepText).join(", ").slice(0, 160)})`);
@@ -651,7 +752,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const p = perceive(obs, task.goal, undefined, nextStep?.target ?? "");
     if (!baseline) baseline = p.screen;
     const targets = goalValues(task.goal).targets;
-    if (targets.length === 1 && isOpen(obs.elements, targets[0])) {
+    if (!live && targets.length === 1 && isOpen(obs.elements, targets[0])) {
       reached.add(compact(targets[0]));
       notReached.delete(compact(targets[0]));
       if (/^(?:please )?(?:open|show|select|click(?: on)?)\b/i.test(task.goal) && /\b(chat|conversation|thread)\b/i.test(task.goal)
@@ -659,7 +760,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         return finish(null, "", "Conversation open");
       }
     }
-    if (!sendAsked && /\b(?:read|show|tell me)\b/i.test(task.goal) && /\b(?:last|latest|most recent) message\b/i.test(task.goal)
+    if (!live && !sendAsked && /\b(?:read|show|tell me)\b/i.test(task.goal) && /\b(?:last|latest|most recent) message\b/i.test(task.goal)
       && /instagram/i.test(obs.window.title) && !/\b(?:send|type|write|delete|click|scroll|reply)\b/i.test(task.goal)) {
       try {
         const page = parseChats("instagram", obs);
@@ -714,6 +815,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
 
     curObs = obs;
+    if (live && !plan) takeOver();
     if (usePlan && !plan) {
       try {
         if (llmHelper) noteLlm("plan");
@@ -747,6 +849,25 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       continue;
     }
 
+    if (live && planPos < plan!.length) {
+      // the words changed what was asked ("no, the other one"): the rest of the old plan is dropped
+      if (live.changedMind) { plan = []; planPos = 0; caughtUp = true; prev.push("(the user changed their mind: the rest of those steps was dropped)"); continue; }
+      const st: PlanStep = plan![planPos]!;
+      if (holdsForWords(st)) {
+        if (!live.final) { update("waiting for you to finish the sentence"); await live.whole(signal); }
+        if (signal.aborted) return finish("stopped", "stopped by the user");
+        if (live.fresh) { plan = []; planPos = 0; caughtUp = true; continue; } // the rest of the sentence belongs to it
+        if (isEmailSend(task.goal) || (sendAsked && (/^(mail|microsoft outlook)$/i.test(task.app) || /gmail|outlook/i.test(obs.window.title)))) return finish("not_achieved", "the email is ready but not sent: sending an email needs your OK in Oni");
+      }
+      if (!plainPlan) unlooked = true; // (a plain command needs no look to know it was carried out)
+      if (st.action === "open_app" || (st.action === "open_url" && !BROWSERS.test(task.app) && ctx.browser)) {
+        const said = await switchApp(st.action === "open_app" ? st.text ?? "" : ctx.browser!);
+        task.counts.actions++;
+        log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: [], decision: codeDecision("open_app"), acted: said, results: [], ms: { observe: obs.ms, decide: 0, act: 0 } });
+        if (st.action === "open_app" || said.startsWith("could not")) { prev.push(said); planPos++; if (said.startsWith("could not")) { plan = []; planPos = 0; caughtUp = false; pilotNote = said; } }
+        continue;
+      }
+    }
     if (piloting && plan![planPos]?.action === "wait") { planPos++; await sleep(900); continue; }
     if (piloting) printBefore = fingerprint(obs, task.goal);
     // a planned open_url needs no decision: the code opens the address without the keyboard
@@ -886,7 +1007,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         }
         continue;
       }
-      await sleep(task.app === "Stocks" ? 2000 : 1200); // let the page start loading
+      await sleep(task.app === "Stocks" ? 2000 : piloting ? 100 : 1200); // let the page start loading
       continue;
     }
 
@@ -1195,7 +1316,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // the pilot's step: the same control on this read of the window, carried out through the same guards as any other
     const own = piloting ? plan![planPos] : undefined;
     if (own) {
-      const was = pilotEls.get(own);
+      const was = pilotEls.get(own) ?? (own.action === "click" && own.target ? obs.elements.find((e) => e.token && e.role === "AXButton" && e.label === own.target) : undefined);
+      if (!was && own.action === "click") { planPos++; continue; } // (a "Clear" that is not there: nothing to clear)
       const el = was ? (obs.elements.includes(was) ? was : refind(obs.elements, was)) : undefined;
       if (was && !el?.token) {
         // not drawn yet, or gone because an earlier step changed the page: look a few times, then decide anew
@@ -1367,7 +1489,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           PLACEHOLDER.test((chosen.value ?? "").trim()) && [chosen.text, purpose].some((l) => norm(l) === norm(chosen.value ?? ""))) ||
           // a web box that shows its prompt under another label ("New Todo" holding "What needs to be done?"), on a page this
           // task opened itself, not typed into yet: a question or a "..." is a prompt, never someone's saved name or address
-          (!wrote.has(id) && !!(task.startUrl || opened) && (chosen.value ?? "").trim().length <= 60 && /(?:\?|…|\.\.\.)$/.test((chosen.value ?? "").trim()) && !!chosenEl && inWebPage(obs.elements, chosenEl));
+          (!owns(id, chosen.value ?? "") && !!(task.startUrl || opened) && (chosen.value ?? "").trim().length <= 60 && /(?:\?|…|\.\.\.)$/.test((chosen.value ?? "").trim()) && !!chosenEl && inWebPage(obs.elements, chosenEl));
         const before = placeholder ? "" : chosen.value ?? "";
         // SAFETY: never add to text the agent did not write (e.g. the body of one of the user's existing notes): its own
         // text is a field still holding exactly what the agent left there; the goal may name the text to edit
@@ -1649,7 +1771,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (piloting && (desc.startsWith("blocked") || desc.startsWith("typing "))) {
       // the pilot sees why in what was done so far, and decides anew; a goal the safety rules do not allow ends here
       plan = []; planPos = 0; printBefore = undefined;
-      if (++pilotBlocked >= 4) return finish("stalled", desc);
+      if (live) caughtUp = ++pilotBlocked % 2 === 0; // one other way is tried, then it waits for what the user says next
+      else if (++pilotBlocked >= 4) return finish("stalled", desc);
       continue;
     }
     if (desc.startsWith("blocked")) {
@@ -1677,6 +1800,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       continue;
     }
     if (plan && last?.ok && !holdPlan) planPos = Math.min(planPos + 1, plan.length);
+    // a keypad does not move: the next key is pressed without reading the window again (0.2 s a key)
+    if (last?.ok && !holdPlan && dec.kind === "click" && task.app === "Calculator" && !signal.aborted) {
+      const next = plan?.[planPos];
+      if (next?.action === "click" && /^(\d|Point|Add|Subtract|Multiply|Divide|Equals)$/.test(next.target ?? "") && !/clear/i.test(chosen?.text ?? "") && obs.elements.some((e) => e.token && e.label === next.target)) { carried = obs; focusOnly = true; }
+    }
     const bad = last && !last.ok ? last : undefined;
     if (bad) {
       const fatal = bad.error?.code === "permissions_pending" || (bad.error?.code === "minimized_or_hidden" && !allowForeground);

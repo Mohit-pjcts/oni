@@ -154,6 +154,28 @@ export async function userIdle(): Promise<number> {
     return Number(out.match(/"HIDIdleTime" = (\d+)/)?.[1] ?? 0) / 1e9;
   } catch { return 0; }
 }
+/** live mode: bring an app in front of the user, opening it (and a window) when needed. ~0.5 s for a running app */
+export async function showApp(driver: Driver, app: AppInfo): Promise<WindowRef> {
+  await Bun.spawn(["/usr/bin/open", "-b", app.bundle_id], { stdout: "ignore", stderr: "ignore" }).exited;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000) {
+    const w = (await windowsOf(driver, app.name))[0];
+    if (w && ((await frontApp()) === app.name || Date.now() - t0 > 1500)) return w;
+    await Bun.sleep(80);
+  }
+  throw new Error(`${app.name} opened no window it could read`);
+}
+/** the browser web links open in on this Mac */
+export async function defaultBrowser(apps: AppInfo[]): Promise<string> {
+  try {
+    const plist = join(homedir(), "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist");
+    const out = JSON.parse(await new Response(Bun.spawn(["plutil", "-convert", "json", "-o", "-", plist], { stdout: "pipe", stderr: "ignore" }).stdout).text());
+    const id = (out.LSHandlers as any[]).find((h) => h.LSHandlerURLScheme === "https")?.LSHandlerRoleAll?.toLowerCase();
+    const app = apps.find((a) => a.bundle_id?.toLowerCase() === id);
+    if (app) return app.name;
+  } catch { /* no record of a choice: Safari */ }
+  return "Safari";
+}
 async function activate(name: string) {
   if (!name) return;
   await Bun.spawn(["osascript", "-e", `tell application ${JSON.stringify(name)} to activate`], { stdout: "ignore", stderr: "ignore" }).exited;

@@ -5,11 +5,12 @@
 //     -> one coloured agent per task, all running at the same time
 // Agents think in parallel. With the fast lane (src/fastlane.ts) their clicks and native text inserts are parallel too;
 // what still goes through Cua (web typing, keys, launching) shares its single input lane.
+import type { LiveTalk } from "./live.ts";
 import { CLAUSE_JOIN, WORD_DOC } from "./compile.ts";
 import { folderIn } from "./fsops.ts";
 import type { AppInfo, Brain, BrainKind, Driver, Helper, Logger, RunTotals, Task } from "./contracts.ts";
 import { AGENT_NAMES } from "./contracts.ts";
-import { prepareWindow, matchApp } from "./apps.ts";
+import { prepareWindow, matchApp, defaultBrowser, frontApp, resolveAppStrict, showApp, windowsOf } from "./apps.ts";
 import { HELPER_MODEL, callTool, hasClaude } from "./llm.ts";
 import { JevBrain } from "./decide.ts";
 import { nowIso } from "./logger.ts";
@@ -353,4 +354,50 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
   totals.helperUsd += planCostUsd;
   o.log.write({ type: "run_end", runId: o.runId, t: nowIso(), totals, tasks });
   return { tasks, totals, plan: merged, planCostUsd };
+}
+
+export interface LiveOpts {
+  runId: string; talk: LiveTalk; helper: Helper; makeBrain: () => Brain; driver: Driver; log: Logger; signal: AbortSignal;
+  onUpdate?: (tasks: Task[]) => void; agentOffset?: number;
+}
+/**
+ * live mode: one agent that works in front of the user while they speak, starting in the app they are looking at and moving
+ * to whichever app they name. One task from the first word to the last.
+ */
+export async function runLive(o: LiveOpts): Promise<{ task: Task; totals: RunTotals }> {
+  const t0 = performance.now();
+  const agent = AGENT_NAMES[(o.agentOffset ?? 0) % AGENT_NAMES.length]!;
+  const [apps, front] = await Promise.all([o.driver.listApps(), frontApp(), o.driver.ensureSession(agent)]);
+  const find = (name: string) => resolveAppStrict(apps, name) ?? undefined;
+  const start = find(front) ?? apps.find((a) => a.name === "Finder")!;
+  const task: Task = {
+    id: "t1", agent, app: start.name, bundleId: start.bundle_id, goal: o.talk.text || "(listening)", brain: "jev", status: "queued", steps: 0, seconds: 0,
+    cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
+  };
+  o.log.write({ type: "run_start", runId: o.runId, t: nowIso(), command: "(live)", brain: "jev", tasks: [task], source: "live" });
+  o.onUpdate?.([task]);
+  try {
+    const win = (await windowsOf(o.driver, start.name))[0] ?? (await showApp(o.driver, start));
+    task.windowId = win.windowId;
+    const browser = /safari|chrome|brave|arc|edge|firefox/i.test(start.name) ? start.name : await defaultBrowser(apps);
+    await runTask({
+      runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, onUpdate: () => o.onUpdate?.([task]),
+      live: o.talk, browser, appNamed: (n) => find(n)?.name,
+      openApp: async (n) => {
+        const app = find(n);
+        if (!app) throw new Error(`no installed app is called "${n}"`);
+        return { win: await showApp(o.driver, app), app: app.name, bundleId: app.bundle_id };
+      },
+    }, task);
+  } catch (e: any) {
+    task.status = "failed";
+    task.exception = { code: "error", reason: String(e?.message ?? e).slice(0, 240) };
+    o.log.write({ type: "task_end", runId: o.runId, t: nowIso(), task });
+  } finally {
+    await o.driver.endSession(agent).catch(() => {});
+    o.onUpdate?.([task]);
+  }
+  const totals = totalsOf([task], (performance.now() - t0) / 1000);
+  o.log.write({ type: "run_end", runId: o.runId, t: nowIso(), totals, tasks: [task] });
+  return { task, totals };
 }

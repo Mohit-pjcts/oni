@@ -9,7 +9,7 @@ import { KNOWN_SITES, sendIntent } from "./compile.ts";
 export const PAUSE_MS = 350;
 const CHANGE_OF_MIND = /\b(no|nope|wait|stop|actually|instead|not that|never mind|sorry|i mean|rather|undo)\b/i;
 /** a sentence that breaks off here is not an instruction yet: "open", "click on the", "and then" */
-const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add)[\s,]*$/i;
+const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|tick|untick|check|work out|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,]*$/i;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -87,10 +87,24 @@ export const isEmailSend = (goal: string) => /\b(e-?mails?|gmail|outlook)\b/i.te
 export type Plain =
   | { do: "open_app"; app: string }
   | { do: "open_url"; url: string }
-  | { do: "scroll_down" | "scroll_up" | "press_enter" | "press_escape" }
+  | { do: "scroll_down" | "scroll_up" | "press_enter" | "press_escape" | "back" }
   | { do: "click"; name: string };
 
+/** words that point at a place instead of naming a control: only the pilot can work those out */
+const VAGUE = /\b(first|second|third|last|other|next|previous|next to|under|above|below|and|then|it|that|this|one)\b/i;
 const LEAD = /^(?:(?:and|then|now|okay|ok|please|next|also|so|um|uh|can you|could you)[\s,]+)*/i;
+
+/** where one spoken order ends and the next begins: "open Safari and go to …", "click Travel, then scroll down". Only before
+ *  a word that starts an order, so "click Save and Close" stays one name */
+const NEXT_ORDER = /[\s,.;]+(?:(?:and then|and|then|now|next|after that)[\s,]+)+(?=(?:open|go|click|press|tap|type|scroll|tick|untick|check|uncheck|select|choose|search|look|find|play|write|switch|launch|work|calculate|compute|add|fill|tell|show|put|set|turn|make|send)\b)/i;
+/** the first order in some words, and how many characters it takes up */
+export function firstOrder(words: string): { order: string; length: number; more: boolean } {
+  // an address ends at its first space: "go to example.com/list tick the first one"
+  const site = words.match(/^((?:\W*(?:and|then|now|next|okay|please)\b[\s,]*)*(?:open|go to|visit)\s+(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)[\s,]+(?=\S)/i);
+  if (site) return { order: site[1]!, length: site[0].length, more: true };
+  const m = words.replace(LEAD, (x) => " ".repeat(x.length)).match(NEXT_ORDER);
+  return m ? { order: words.slice(0, m.index), length: m.index! + m[0].length, more: true } : { order: words, length: words.length, more: false };
+}
 
 /**
  * The commands that mean exactly one thing, read without a model (~0 ms instead of ~1.2 s). Only when the unread words are
@@ -102,19 +116,22 @@ export function plainCommand(words: string, app: (name: string) => string | unde
   if (/^scroll (?:back )?up(?: (?:a (?:bit|little)|more))?$/i.test(w)) return { do: "scroll_up" };
   if (/^(?:press|hit) (?:enter|return)$/i.test(w)) return { do: "press_enter" };
   if (/^(?:press|hit) escape$/i.test(w)) return { do: "press_escape" };
-  if (/^go back$/i.test(w)) return { do: "click", name: "Back" };
+  if (/^go back(?: (?:a|one) page)?$/i.test(w)) return { do: "back" };
   const open = w.match(/^(?:open|open up|launch|start|switch to|go to|bring up|show me)\s+(?:the\s+)?(.+?)(?:\s+(?:app|website|site))?$/i)?.[1];
   if (open) {
     const found = app(open);
     if (found) return { do: "open_app", app: found };
-    const site = open.replace(/\s*(?:dot|\.)\s*(com|org|net|io|ai|hk|co|dev|app)\b/gi, ".$1").replace(/\s+/g, "");
-    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(site)) return { do: "open_url", url: `https://${site}` };
+    const site = open.replace(/\s*(?:dot|\.)\s*(com|org|net|io|ai|hk|co|dev|app)\b/gi, ".$1").trim();
+    if (!/\s/.test(site) && /^(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(site)) return { do: "open_url", url: /^https?:/i.test(site) ? site : `https://${site}` };
     if (open.split(" ").length <= 2) {
       const known = KNOWN_SITES.find(([re]) => { const m = open.match(re); return m && m[0].length === open.length; })?.[1];
       if (known) return { do: "open_url", url: known };
     }
   }
   const click = w.match(/^(?:click|press|tap)(?: on)?\s+(?:the\s+)?(.+?)(?:\s+(?:button|link|tab))?$/i)?.[1];
-  if (click && click.length <= 60 && !/\b(first|second|third|last|next to|under|above|below|and|then)\b/i.test(click)) return { do: "click", name: click };
+  // "open the travel category": something on the page with that name (the caller looks; nothing there = the pilot decides)
+  const thing = open?.match(/^(.+?)\s+(?:category|section|page|link|tab|article|menu|button)$/i)?.[1];
+  if (thing && thing.length <= 60 && !VAGUE.test(thing)) return { do: "click", name: thing };
+  if (click && click.length <= 60 && !VAGUE.test(click)) return { do: "click", name: click };
   return undefined;
 }

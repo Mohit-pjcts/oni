@@ -103,7 +103,7 @@ export interface Facts {
 }
 
 export interface PlanStep {
-  action: "click" | "type" | "press_enter" | "press_escape" | "scroll_down" | "scroll_up" | "open_url" | "make_folder" | "move_file" | "sort_into" | "save_as" | "pick_city" | "hotkey" | "save_dialog" | "choose" | "wait";
+  action: "click" | "type" | "press_enter" | "press_escape" | "scroll_down" | "scroll_up" | "open_url" | "make_folder" | "move_file" | "sort_into" | "save_as" | "pick_city" | "hotkey" | "save_dialog" | "choose" | "wait" | "open_app";
   target?: string;
   text?: string;
 }
