@@ -6,6 +6,8 @@ Descriptions here are what the model reads, so they state the citation and write
 
 from __future__ import annotations
 
+from typing import Literal
+
 from mcp.server.mcpserver import MCPServer
 
 from oni.tools.context import ToolContext
@@ -46,11 +48,14 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         return vault.read(note, query=query, section=section)
 
     @server.tool()
-    def write_vault_note(title: str, content: str) -> str:
+    def write_vault_note(
+        title: str, content: str, about: Literal["person", "project", "course", "life", "subject"] = "subject",
+    ) -> str:
         """Create a NEW Vault note (Markdown body, no frontmatter; it is added). Related notes are
-        linked automatically. Fails if the title exists. For a small new fact about Mohit, prefer
+        linked automatically. Fails if the title exists. `about` files it: a person, a project, a
+        course, "life" (Mohit's own admin, career, preferences), or "subject" for the rest. For a small new fact about Mohit, prefer
         `vault_writeback` instead of creating a note."""
-        return vault.create(title, content)
+        return vault.create(title, content, about)
 
     @server.tool()
     def update_vault_note(note: str, content: str) -> str:

@@ -1258,3 +1258,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   is not a refusal, and is never retried.
 - 296 Stage tests pass. Live-verified: list, read of a one-to-one chat. Not live-verified: a send that needs no help, and
   the second press. Stage's files are in PA, not committed there.
+
+## 72. New notes go to the folder they belong in (2026-12-23)
+
+- Reviewing the reorganized Vault copy showed that Oni would put every new note in `Subjects`, so People, Projects, Courses and
+  Life would stop growing and the pile would come back. `write_vault_note` now takes `about` (person, project, course, life or
+  subject) and files by it. Titles stay unique across folders. A vault in the older layout is written to as before.
+- `Subjects` stays, although it holds only two notes: the code recognises the organized layout by it and keeps calendar events
+  and Spaces there.
+- 977 tests, Ruff and mypy pass. Tried through the tool on a throwaway copy of the review vault. Not live yet: the running
+  tools server has not been restarted, and the real Vault still has the older layout.

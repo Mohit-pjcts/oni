@@ -33,7 +33,7 @@ from oni.vault.index import (
     read_section,
     strip_frontmatter,
 )
-from oni.vault.layout import folder, organized
+from oni.vault.layout import HOMES, folder, organized
 from oni.vault.rerank import Reranker
 
 TRASH_DIR_NAME = "_trash"
@@ -328,7 +328,8 @@ class Vault:
         return [t for _, t in scored[:MAX_RELATED]]
 
     @_mutates
-    def create(self, title: str, content: str) -> str:
+    def create(self, title: str, content: str, about: str = "") -> str:
+        """``about`` (a key of ``HOMES``) picks the folder in an organized vault; the older layout ignores it."""
         self.root.mkdir(parents=True, exist_ok=True)
         try:
             clean = _sanitize_title(title)
@@ -340,8 +341,10 @@ class Vault:
         body = content.rstrip("\n") + "\n"
         if related:
             body += "\n## Related Notes\n\n" + "\n".join(f"- [[{t}]]" for t in related) + "\n"
-        dest = folder(self.root, "Subjects") / f"{clean}.md"
-        meta = _frontmatter_block(created=date.today().isoformat(), kind="subject" if organized(self.root) else "")
+        kind = about if about in HOMES else "subject"
+        dest = folder(self.root, HOMES.get(kind, "Subjects")) / f"{clean}.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        meta = _frontmatter_block(created=date.today().isoformat(), kind=kind if organized(self.root) else "")
         _atomic_write(dest, meta + body)
         if related:
             return f"Created '{self.rel(dest)}', linked to {len(related)} related note(s): {', '.join(related)}."

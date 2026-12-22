@@ -4,6 +4,7 @@ from oni import calendar_store, diary_store
 from oni.config import get_settings
 from oni.spaces import SpaceRegistry
 from oni.vault import Vault
+from oni.vault.layout import HOMES
 
 
 def test_new_layout_only_when_present():
@@ -29,3 +30,18 @@ def test_new_layout_only_when_present():
     assert diary_store.list_diary_entries()[0].content == "First trip"
     assert len(list((root / "Journal/Diary").glob("*.md"))) == 1
     assert not list(root.glob("*.md"))
+
+
+def test_new_notes_are_filed_by_what_they_are_about():
+    root = get_settings().vault_dir
+    vault = Vault(root)
+    vault.create("Guest", "Plays chess", "person")
+    assert (root / "Guest.md").exists()  # the older layout has no homes
+    (root / "System").mkdir()
+    (root / "System/Guide.md").touch()
+    (root / "Subjects").mkdir()
+    for title, about, home in (("Ann", "person", "People"), ("Kite", "project", "Projects"), ("Algebra", "course", "Courses"),
+                               ("Dentist", "life", "Life"), ("Tides", "subject", "Subjects"), ("Odd", "../x", "Subjects")):
+        vault.create(title, "Body", about)
+        assert f"type: {about if about in HOMES else 'subject'}" in (root / home / f"{title}.md").read_text()
+    assert vault.create("Ann", "Again", "project").startswith("Error")

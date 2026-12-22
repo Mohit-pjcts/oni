@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+# What a new note is about -> its folder. Anything else is a general subject.
+HOMES = {"person": "People", "project": "Projects", "course": "Courses", "life": "Life"}
+
 
 def organized(root: Path) -> bool:
     return (root / "System/Guide.md").is_file() and (root / "Subjects").is_dir()
