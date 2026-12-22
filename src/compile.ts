@@ -546,7 +546,9 @@ export function wikipediaTopic(g: string): string {
     g.replace(/^(?:please\s+)?(?:open|go\s+to|visit)\s+(?:the\s+)?(?:english\s+)?wikipedia(?:\s+(?:site|website|homepage))?\s*(?:,|and\s+then|and|then)\s+/i, "")
       .replace(/^.*?\b(?:look up|search(?: for)?|find|open)\s+/i, "")
       .replace(/\s+(?:on|in|from)\s+(?:the\s+)?(?:english\s+)?wikipedia\b.*$/i, "")
-      .replace(PAGE_LEAD, ""),
+      .replace(PAGE_LEAD, "")
+      // "find out who the architect of X is": the page is X's, and the search box knows names, not questions
+      .replace(/^(?:out\s+)?(?:who|what|when|where|which)\s+(?:(?:is|was|are|were)\s+)?(?:the\s+)?(?:\w+\s+){1,2}of\s+(?:the\s+)?(.+?)(?:\s+(?:is|was|are|were))?[?.\s]*$/i, "$1"),
   );
 }
 

@@ -12,7 +12,8 @@ import { CliDriver } from "./driver.ts";
 import { folderIn } from "./fsops.ts";
 import { LLM_BRAIN_MODEL, hasClaude } from "./llm.ts";
 import { RunLogger } from "./logger.ts";
-import { planTasks, runCommand, type PlannedTask } from "./manager.ts";
+import { LiveTalk, isEmailSend, startsLive } from "./live.ts";
+import { planTasks, runCommand, runLive, type PlannedTask } from "./manager.ts";
 import { Explainer, type ToOverlay } from "./explain.ts";
 import { perceive } from "./perceive.ts";
 import { askOni, localControl, speakable, stopOni, viaOni } from "./hotkey.ts";
@@ -142,6 +143,8 @@ export interface PanelDeps {
   chatDb?: string;
   direct?: Pick<AgentBrowser, "inbox" | "directInput">;
   run?: typeof runCommand;
+  /** the live session behind the talk key (tests pass a fake) */
+  live?: typeof runLive;
   onstage?: (send: (m: ToOverlay) => void) => Explainer;
   /** whether the Mac's screen is locked (the real check reads the login session) */
   locked?: () => Promise<boolean>;
@@ -154,6 +157,7 @@ export interface PanelDeps {
 export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", deps: PanelDeps = {}) {
   const driver = deps.driver ?? new CliDriver();
   const run = deps.run ?? runCommand;
+  const live = deps.live ?? runLive;
   const isLocked = deps.locked ?? screenLocked;
   let helper: ReturnType<typeof makeHelper> | undefined;
   const forms = deps.forms ?? new AgentBrowser();
@@ -206,7 +210,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
    * start a run (the caller has checked guard() and set busy). Everything up to the first await is synchronous, so the
    * returned record is already in `runs` when this returns. Never throws: a failure is recorded on the run.
    */
-  function execute(command: string, brain: BrainKind, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; compareGroup?: string; clientRunId?: string } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
+  function execute(command: string, brain: BrainKind, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; compareGroup?: string; clientRunId?: string; live?: LiveTalk } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
     const runId = `run-${brain}-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
     const rec: RunRecord = {
       runId, command, brain, model: brain === "jev" ? jevModel() : LLM_BRAIN_MODEL, source, clientRunId: opts.clientRunId,
@@ -225,7 +229,10 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           send("line", l);
         });
         changed(rec);
-        const res = await run({
+        const res = opts.live ? await live({
+          runId, talk: opts.live, makeBrain: () => new JevBrain(), helper: helper ??= makeHelper(), driver, log, signal: abort.signal,
+          onUpdate: (tasks) => { rec.tasks = tasks; rec.command = opts.live!.text || command; changed(rec); },
+        }).then((r) => ({ tasks: [r.task], totals: r.totals })) : await run({
           runId, command, brainKind: brain,
           makeBrain: () => (brain === "llm" ? new LlmBrain() : new JevBrain()),
           helper: helper ??= makeHelper(), driver, log, signal: abort.signal, plan: opts.plan, merge: opts.merge,
@@ -364,6 +371,52 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     }
   }
 
+  /** the hold of the talk key that is being carried out while the user speaks */
+  let speaking: { talk: LiveTalk; done: Promise<RunRecord> } | undefined;
+  let holdOver = true; // no words of a hold that has ended (or was handed on) may start anything
+
+  /**
+   * the words so far, sent while the talk key is still held. An order for the screen starts the agents at once (live mode);
+   * anything else waits for the whole sentence and goes to Oni as before.
+   */
+  function hearing(text: string) {
+    if (speaking) {
+      speaking.talk.hear(text);
+      if (/^\W*stop\W*$/i.test(speaking.talk.fresh)) stop();
+      return;
+    }
+    if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text) || isEmailSend(text) || guard("jev")) return;
+    busy = true;
+    onstage.discard();
+    const talk = new LiveTalk();
+    talk.hear(text);
+    console.log("[live] started while the user is speaking");
+    const { done } = execute(text, "jev", "hotkey", { live: talk });
+    speaking = { talk, done };
+    void done.finally(() => { busy = false; changed(); });
+  }
+
+  /** the talk key was let go. true: the live session has it (it finishes what was said and answers) */
+  async function heardAll(text: string, cursor?: { x: number; y: number }): Promise<boolean> {
+    holdOver = true;
+    const s = speaking;
+    if (!s) return false;
+    speaking = undefined;
+    s.talk.hear(text, true);
+    const rec = await s.done;
+    const t = rec.tasks[0];
+    const reason = t?.exception?.reason ?? "";
+    // not for the screen after all, or an email that needs the user's yes: Oni has both the words and what was already done
+    if (rec.status === "finished" && /^not a screen task$/i.test(reason)) { await hotkey(text, cursor); return true; }
+    if (rec.status === "finished" && /sending an email needs your OK/.test(reason)) {
+      await hotkey(`${text}\n(Stage already did this on the screen while I was speaking: ${(t?.answer ?? "it wrote the email but did not send it").slice(0, 300)}. Only what is left needs doing.)`, cursor);
+      return true;
+    }
+    const quiet = rec.status === "finished" && t?.status === "done" && (!t.answer || t.answer === "done");
+    onstage.say(quiet ? "Done." : spokenSummary(rec.tasks, rec.status, rec.error), quiet ? 1500 : 12000);
+    return true;
+  }
+
   /** the old local router, kept for when Oni isn't running (or STAGE_HOTKEY_VIA_ONI=0): a job for Backstage, or a question for Onstage */
   async function localHotkey(q: string, cursor?: { x: number; y: number }) {
     const r = await route(q, { lesson: onstage.inLesson, agentsBusy: busy });
@@ -410,15 +463,17 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       message(_ws, raw) {
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
-        if (m.type === "begin") onstage.begin(); // hotkey down: capture the screen now (dropped if it's a job for the agents)
+        if (m.type === "begin") { holdOver = false; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
         else if (m.type === "stop") stop(); // the overlay's menu: Stop agents
         else if (m.type === "step") onstage.go(m.go === "back" ? "back" : m.go === "repeat" ? "repeat" : "next"); // ⌃⌥ → / ←
         else if (m.type === "dismiss") onstage.dismiss(); // Esc twice
         else if (m.type === "key") console.log(`[keys] ${String(m.what ?? "").slice(0, 60)}`);
         else if (m.type === "ask") {
           console.log(`[hotkey] "${String(m.text ?? "").slice(0, 80)}"`);
-          void hotkey(String(m.text ?? ""), m.cursor).catch((e) => console.error("[hotkey]", e));
-        }
+          const text = String(m.text ?? "");
+          void (async () => { if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
+        } else if (m.type === "partial") hearing(String(m.text ?? "").slice(0, 4000));
+        else if (m.type === "unheard") { holdOver = true; speaking?.talk.hear(speaking.talk.text, true); speaking = undefined; } // let go without a word
       },
     },
     error(e) {

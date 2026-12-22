@@ -184,6 +184,16 @@ export class CliDriver implements Driver {
     return (await import("./apps.ts")).wakePage(app, title);
   }
 
+  async closeMenu(agent: AgentName, w: WindowRef, app: string): Promise<boolean> {
+    const { appAnswers } = await import("./apps.ts");
+    for (let i = 0; i < 3; i++) {
+      if (await appAnswers(app)) return true; // no menu in the way: Escape is never sent to the page itself
+      await this.pressKey(agent, w, "escape");
+      await Bun.sleep(150);
+    }
+    return appAnswers(app);
+  }
+
   async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation> {
     const args: any = { pid: w.pid, window_id: w.windowId, session: agent, include_screenshot: false, timeout_ms: opts?.timeoutMs ?? 3000 };
     if (opts?.maxDepth) args.max_depth = opts.maxDepth;

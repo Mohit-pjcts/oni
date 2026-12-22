@@ -89,7 +89,8 @@ export function controlsOf(els: AxElement[], goal: string): (e: AxElement) => bo
     return r;
   };
   // an app built on web pages (WhatsApp, Slack) has no tab strip to leave out; a browser has its address bar outside the page
-  const browser = pages.length > 0 && els.some((e) => TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? "") && !inPage(e));
+  // (on a very long page the read ends before the address bar: the tab strip's own buttons say it too)
+  const browser = pages.length > 0 && els.some((e) => !inPage(e) && ((TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? "")) || (e.role === "AXButton" && /^close tab$/i.test((e.label ?? "").trim()))));
   if (!browser || ABOUT_BROWSER.test(goal) || !els.some((e) => e.token && inPage(e))) return () => true;
   return (e) => inPage(e) || ((e.role === "AXButton" || e.role === "AXSheet") && BROWSER_OWN.test((e.label ?? "").trim()));
 }

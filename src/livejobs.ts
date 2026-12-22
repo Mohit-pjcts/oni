@@ -14,10 +14,11 @@ import { outline } from "./pilot.ts";
 const WORDS_PER_S = 2.6; // ordinary speech
 /** say: the sentence, "|" = a pause of 0.7 s */
 interface Case { name: string; say: string; check: (text: string, answer: string) => boolean }
+const A = 101 + Math.floor(Math.random() * 800), B = 12 + Math.floor(Math.random() * 80); // new numbers each time: an old result cannot pass
 const CASES: Case[] = [
   { name: "books", say: "open Safari and go to books.toscrape.com | then open the travel category | now go back and open the mystery category", check: (t) => /Mystery/.test(t) && /\b32\b/.test(t) },
   { name: "change", say: "open Safari and go to the-internet.herokuapp.com/checkboxes | tick the first checkbox | no wait untick both of them", check: (t) => (t.match(/checkbox "checkbox \d" \(off\)/g) ?? []).length === 2 },
-  { name: "sum", say: "open Calculator | and work out 128 times 37", check: (t) => /4,?736/.test(t) },
+  { name: "sum", say: `open Calculator | and work out ${A} times ${B}`, check: (t) => t.replace(/,/g, "").includes(String(A * B)) },
 ];
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 if (!process.argv.includes("--here") && (await userIdle()) < 90) {
@@ -62,5 +63,7 @@ for (const c of CASES.filter((x) => !arg("--only") || x.name === arg("--only")))
   const ok = c.check(text, task.answer ?? "");
   console.log(`${ok ? "PASS" : "FAIL"} ${c.name}: finished ${after.toFixed(1)} s after the talking stopped, $${(totals.helperUsd + totals.decisionsUsd).toFixed(5)}, ${task.llmCalls.length} looks. ${task.status}: ${(task.answer ?? task.exception?.reason ?? "").slice(0, 120)}\n`);
 }
+// the tabs this test opened
+await Bun.spawn(["osascript", "-e", 'tell application "Safari" to if it is running then close (every tab of every window whose URL contains "books.toscrape.com" or URL contains "the-internet.herokuapp.com")'], { stderr: "ignore" }).exited;
 if (was) await Bun.spawn(["osascript", "-e", `tell application ${JSON.stringify(was)} to activate`]).exited;
 process.exit(0);

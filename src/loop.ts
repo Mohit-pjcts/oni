@@ -14,7 +14,7 @@ import { nowIso } from "./logger.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
 import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
-import { firstOrder, isEmailSend, plainCommand, type LiveTalk } from "./live.ts";
+import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
 import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
 import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
@@ -89,6 +89,7 @@ const BROWSERS = /safari|chrome|brave|arc|edge|firefox|vivaldi|opera/i;
 // where Enter could submit a form), and a goal that is a search
 /** live mode starts in whatever app is in front: what these show is never read out to a model */
 const PRIVATE_APPS = /^(terminal|iterm2?|1password.*|passwords|keychain access|bitwarden|warp|ghostty)$/i;
+const CHROMIUM_APP = /chrome|brave|edge|arc|chromium|vivaldi|opera/i;
 const SEARCH_BOX = /\b(search|find|filter)\b/i;
 const SINGLE_LINE = new Set(["AXTextField", "AXSearchField", "AXComboBox"]);
 const SEARCH_GOAL = /\b(search(es|ing)?|look(s|ing)? up|find|google)\b/i;
@@ -192,8 +193,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     ctx.onUpdate?.(task);
   };
   // an app that was brought forward for a goal with a dropdown (see wantsMenu), and the app the user had in front
+  // a drop-down of a Chromium browser was opened: an option clicked from the background is chosen, but its menu stays open and
+  // the whole browser hangs until it closes (live: Brave opened no page and answered nothing for minutes)
+  let menuOpen = false;
   let frontedFrom: { app: string | undefined } | undefined;
   const finish = (code: ExceptionCode | null, reason = "", answer?: string): Task => {
+    if (menuOpen && driver.closeMenu) { menuOpen = false; void driver.closeMenu(agent, win, task.app).catch(() => undefined); }
     if (frontedFrom) { void (ctx.saveDeps?.front ?? macFront).restore(frontedFrom.app).catch(() => undefined); frontedFrom = undefined; }
     task.seconds = (performance.now() - t0) / 1000;
     task.status = code ? "failed" : "done";
@@ -485,11 +490,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   };
 
   /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
-  const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean) => {
+  const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean) => {
     const web = BROWSERS.test(task.app);
     const t = performance.now();
     let print = fingerprint(o, task.goal);
     let woken = false;
+    if (until && print !== printBefore && until(o)) return o;
     while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
       await sleep(web ? 200 : 120);
       const n = await driver.observe(agent, win, slowOpts);
@@ -500,6 +506,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
       const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
       const changed = !acted || now !== printBefore;
+      if (until && changed && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
         if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > 500) {
           woken = true;
@@ -517,6 +524,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   };
   // live mode: nothing said so far is left to do (it starts by listening), something was done since the last look, and what
   // the pilot last had to say
+  let shownOnce = false; // an app whose window could not be read was brought forward for a moment
+  let doubted = false; // a "done" before anything was done was questioned once
   let caughtUp = true, unlooked = false, plainPlan = false, liveSaid = "";
   const pilotMax = live ? 120 : PILOT_MAX;
   const switchApp = async (name: string): Promise<string> => {
@@ -531,6 +540,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const holdsForWords = (s: PlanStep) =>
     /^(send|post|submit|reply|delete|remove|discard|publish|share|call|confirm|place order|buy|pay)\b/i.test((s.action === "click" ? s.target ?? "" : "").trim()) ||
     ((s.action === "press_enter" || s.action === "type") && sendAsked && MESSAGE_FIELD.test(s.target ?? "") && !FIND_FIELD.test(s.target ?? ""));
+  /** the controls on the screen with exactly this name */
+  const named = (o: Awaited<ReturnType<Driver["observe"]>>, name: string) => {
+    const bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const seen = outline(o, task.goal);
+    return [...seen.names].filter(([, n]) => bare(n) === bare(name)).map(([ref, n]) => ({ name: n, el: seen.refs.get(ref)! }));
+  };
   /** one call of the pilot on the window as it is now. A finished task, or undefined to carry on with the loop */
   const pilotTurn = async (first: Awaited<ReturnType<Driver["observe"]>>, stepNo: number): Promise<Task | undefined> => {
     let fresh = "", heard = 0, settled = false;
@@ -541,7 +556,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (signal.aborted) return finish("stopped", "stopped by the user");
         if (!more && !unlooked) return finish(null, "", liveSaid || (task.counts.actions ? "done" : "nothing to do was heard"));
         first = await driver.observe(agent, win, slowOpts);
-        if (printBefore !== undefined) { first = await settle(first, true); printBefore = undefined; settled = true; } // the last order's page has to be there first
+        const asks = plainCommand(firstOrder(live.fresh).order, () => undefined);
+        const there = asks?.do === "click" ? (n: Awaited<ReturnType<Driver["observe"]>>) => named(n, asks.name).length === 1 : undefined;
+        if (printBefore !== undefined) { first = await settle(first, true, there); printBefore = undefined; settled = true; } // the last order's page has to be there first
       }
       const before = live.text.slice(0, live.text.length - live.fresh.length);
       fresh = live.fresh; heard = live.text.length;
@@ -551,7 +568,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (asked !== sendText) { sendText = asked; messageSent = false; }
       // a command that means exactly one thing needs no model
       const one = firstOrder(fresh);
-      const sums = caughtUp && task.app === "Calculator" && fresh && (live.final || !one.more) ? calculatorPlan(fresh, perceive(first, fresh).items) : null;
+      const sum = lastOrder(live.text);
+      const sums = caughtUp && task.app === "Calculator" && /\d/.test(fresh) && fresh.length <= sum.length + 12 ? calculatorPlan(sum, perceive(first, sum).items) : null;
       if (sums) {
         live.markSeen(heard);
         log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "plan", detail: `[heard] ${sums.map(stepText).join(" → ")}`, costUsd: 0, ms: 0 });
@@ -565,9 +583,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (plain.do === "open_app") steps = [{ action: "open_app", text: plain.app }];
         else if (plain.do === "open_url") steps = [{ action: "open_url", text: plain.url }];
         else if (plain.do === "click") {
-          const seen = outline(first, task.goal);
-          const hits = [...seen.names].filter(([, n]) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() === plain.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim());
-          if (hits.length === 1) { const st: PlanStep = { action: "click", target: hits[0]![1] }; pilotEls.set(st, seen.refs.get(hits[0]![0])!); steps = [st]; carried = first; }
+          const hits = named(first, plain.name);
+          if (hits.length === 1) { const st: PlanStep = { action: "click", target: hits[0]!.name }; pilotEls.set(st, hits[0]!.el); steps = [st]; carried = first; }
         } else if (plain.do === "back") { if (BROWSERS.test(task.app)) steps = [{ action: "hotkey", text: "cmd+[" }]; }
         else steps = [{ action: plain.do }];
         if (steps) {
@@ -612,6 +629,13 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (turn.status === "caught_up" && !turn.steps.length) { say("plan", `[live] caught up${turn.answer ? `: ${turn.answer}` : ""}`); return undefined; }
       if ((turn.status === "done" || turn.status === "stuck") && (!live.final || live.fresh)) { say("plan", `[live] ${turn.status}: ${turn.answer}`); return undefined; }
       if (turn.status === "stuck") return finish("stalled", turn.answer || "could not do that on this screen");
+    }
+    // "open the ask section and tell me the first title" answered from the page it started on: the first half was skipped
+    if (!live && turn.status === "done" && !task.counts.actions && !doubted && /^\W*(?:please )?(open|click|go to|press|select|choose|switch|add|create|tick|untick|type|write|sort|move|rename)\b.*\b(and|then)\b/i.test(task.goal)) {
+      doubted = true;
+      pilotNote = "Nothing has been clicked or changed yet. Check each part of the goal in order: if a part such as opening a section is not already shown by the outline, give its steps now. Say done only if every part is already so.";
+      carried = o;
+      return undefined;
     }
     if (turn.status === "done") {
       const reject = (why: string) => { say("verify", `pilot says done → NOT accepted: ${why}`); pilotNote = `You said done, but ${why}`; notDone++; carried = o; };
@@ -726,6 +750,22 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
       obs = best;
       if (best === full) slowOpts = { timeoutMs: 10000 }; // the full read was the best: keep reading fully, with more time
+    }
+    if (obs.elements.length === 0) { await sleep(400); obs = await driver.observe(agent, win, slowOpts); }
+    if (obs.elements.length === 0 && obs.degraded === "ax_window_unresolved" && !shownOnce && !task.counts.actions && !signal.aborted && !(await screenLocked())) {
+      // an app opened behind a full-screen window has never drawn its own, and macOS describes nothing of it (live: TextEdit,
+      // Calculator). Showing it once is enough for good: it comes forward, is read, and the user's app gets the front back.
+      shownOnce = true;
+      update("showing the app for a moment (its window cannot be read yet)");
+      const front = ctx.saveDeps?.front ?? macFront;
+      const was = await front.current();
+      await front.bring(task.app);
+      task.counts.foreground++;
+      for (const t = performance.now(); performance.now() - t < 3000 && !obs.elements.length && !signal.aborted; ) {
+        await sleep(250);
+        obs = await driver.observe(agent, win, slowOpts);
+      }
+      if (was && was !== task.app && !live) await front.bring(was);
     }
     for (let retry = 0; obs.elements.length === 0 && retry < 2; retry++) {
       // often transient (an app that was just brought forward and back, a window still opening): wait, re-pick, re-read
@@ -851,14 +891,18 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
 
     if (live && planPos < plan!.length) {
       // the words changed what was asked ("no, the other one"): the rest of the old plan is dropped
-      if (live.changedMind) { plan = []; planPos = 0; caughtUp = true; prev.push("(the user changed their mind: the rest of those steps was dropped)"); continue; }
       const st: PlanStep = plan![planPos]!;
+      const goes = plainPlan && (st.action === "open_app" || st.action === "open_url"); // going somewhere is where the correction applies
+      if (live.changedMind && !goes) { prev.push(`(stopped by the user's next words, NOT done: ${plan!.slice(planPos).map(stepText).join(", ").slice(0, 200)})`); plan = []; planPos = 0; caughtUp = true; continue; }
       if (holdsForWords(st)) {
         if (!live.final) { update("waiting for you to finish the sentence"); await live.whole(signal); }
         if (signal.aborted) return finish("stopped", "stopped by the user");
         if (live.fresh) { plan = []; planPos = 0; caughtUp = true; continue; } // the rest of the sentence belongs to it
         if (isEmailSend(task.goal) || (sendAsked && (/^(mail|microsoft outlook)$/i.test(task.app) || /gmail|outlook/i.test(obs.window.title)))) return finish("not_achieved", "the email is ready but not sent: sending an email needs your OK in Oni");
       }
+      // an email never leaves without the user's yes in Oni, however the words were put
+      const mailing = /^(mail|microsoft outlook|spark|superhuman|airmail)/i.test(task.app) || (BROWSERS.test(task.app) && /\b(gmail|outlook|mail)\b/i.test(obs.window.title));
+      if (mailing && ((st.action === "click" && /^send\b/i.test((st.target ?? "").trim())) || (st.action === "hotkey" && /(return|enter|shift\+d)$/i.test(st.text ?? "")))) return finish("not_achieved", "the email is ready but not sent: sending an email needs your OK in Oni");
       if (!plainPlan) unlooked = true; // (a plain command needs no look to know it was carried out)
       if (st.action === "open_app" || (st.action === "open_url" && !BROWSERS.test(task.app) && ctx.browser)) {
         const said = await switchApp(st.action === "open_app" ? st.text ?? "" : ctx.browser!);
@@ -1631,6 +1675,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           // and did it land in the field itself? (when the app shows the field's contents) If not, paste it once
           const mine = after.elements.find((e) => fieldKey(e) === fieldKey(chosenEl) && e.token);
           landed = mine?.value;
+          // several lines are pasted, and TextEdit ignores a paste while it is behind other windows (the driver reports it as
+          // done): an empty page of a native app gets its text set instead. Never a message box: the app has to see the keys
+          if (mine?.token && chosen.role === "AXTextArea" && typed.includes("\n") && !messageField && !sendAsked && !BROWSERS.test(task.app) && !(mine.value ?? "").trim() && !signal.aborted) {
+            const sr = await driver.setValue(agent, win, mine.token, typed);
+            results.push(sr);
+            const now = (await driver.observe(agent, win)).elements.find((e) => fieldKey(e) === fieldKey(chosenEl) && e.token);
+            if (sr.ok && now && norm(now.value ?? "").includes(head)) { mine.value = now.value; landed = now.value; }
+          }
           if (mine?.token && mine.value !== undefined && !norm(mine.value).includes(head)) {
             const pr = driver.paste && !signal.aborted ? await driver.paste(agent, win, mine.token, typed) : undefined;
             if (pr) results.push(pr);
@@ -1799,11 +1851,15 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       prev.push(`(${desc}: its effect was uncertain; ${changed ? "the window changed: counted as done" : "still nothing visible changed: moving on"})`);
       continue;
     }
+    if (last?.ok && dec.kind === "click" && chosen && CHROMIUM_APP.test(task.app)) {
+      if (chosen.role === "AXPopUpButton") menuOpen = true;
+      else if (menuOpen && driver.closeMenu) { menuOpen = false; await driver.closeMenu(agent, win, task.app).catch(() => false); }
+    }
     if (plan && last?.ok && !holdPlan) planPos = Math.min(planPos + 1, plan.length);
     // a keypad does not move: the next key is pressed without reading the window again (0.2 s a key)
     if (last?.ok && !holdPlan && dec.kind === "click" && task.app === "Calculator" && !signal.aborted) {
       const next = plan?.[planPos];
-      if (next?.action === "click" && /^(\d|Point|Add|Subtract|Multiply|Divide|Equals)$/.test(next.target ?? "") && !/clear/i.test(chosen?.text ?? "") && obs.elements.some((e) => e.token && e.label === next.target)) { carried = obs; focusOnly = true; }
+      if (next?.action === "click" && /^(\d|Point|Add|Subtract|Multiply|Divide|Equals)$/.test(next.target ?? "") && !/clear/i.test(chosen?.text ?? "") && obs.elements.some((e) => e.token && e.label === next.target)) { carried = obs; focusOnly = true; tried.length = 0; }
     }
     const bad = last && !last.ok ? last : undefined;
     if (bad) {

@@ -58,6 +58,8 @@ export interface Driver {
   openQuick?(bundleId: string, urls: string[]): Promise<void>;
   /** optional: a browser page that reads as empty although it has loaded, made readable again (see wakePage) */
   wakePage?(app: string, title: string): Promise<boolean>;
+  /** optional: close a drop-down menu that still hangs a Chromium browser. true: it answers */
+  closeMenu?(agent: AgentName, w: WindowRef, app: string): Promise<boolean>;
   observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation>;
   /** foreground=true briefly fronts the window for the click (Cua's delivery_mode): the fallback when a background click is refused or lands nowhere */
   click(agent: AgentName, w: WindowRef, token: string, foreground?: boolean): Promise<ActionResult>;

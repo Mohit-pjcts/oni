@@ -41,20 +41,23 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
   const flush = () => {
     if (!run.length) return;
     const s = middle(run.join(" "), 420);
-    lines.push({ s, keep: words(s).filter((w) => goalWords.has(w)).length });
+    lines.push({ s, keep: 0 });
     run = [];
   };
   // text that is not a control has no index in the element list of some apps (Calculator's display): the outline Cua draws has it
   const listed = new Set(els.map((e) => tidy(e.value || e.label)));
-  for (const line of (obs.markdown ?? "").split("\n")) {
+  const browser = pageOf(els) !== undefined;
+  for (const line of browser ? [] : (obs.markdown ?? "").split("\n")) {
     const m = line.match(/^\s*- AX(StaticText|Heading)\b(?: \(([^)]*)\))?(?: = "(.*)")?/);
     const t = tidy(m?.[3] || m?.[2]);
     if (t && !listed.has(t)) { listed.add(t); run.push(t); }
   }
   flush();
-  const browser = pageOf(els) !== undefined;
+  // Chromium lists a table again, column by column: the rows have it all
+  const copies = new Set<number>();
+  if (browser) for (const e of els) if (e.role === "AXColumn" || (e.parent !== undefined && copies.has(e.parent))) copies.add(e.index);
   for (const [at, e] of els.entries()) {
-    if (!shown(e)) continue;
+    if (!shown(e) || copies.has(e.index)) continue;
     // the address bar is never typed into (open_url opens sites): not offered, so it is never tried
     if (browser && TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? "") && !inWebPage(els, e, byIndex)) continue;
     const isText = e.role === "AXStaticText" || e.role === "AXHeading";
@@ -63,6 +66,11 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
       const t = tidy(e.value || e.label);
       if (!t || t === last || (last && last.includes(t) && t.length > 3)) continue;
       if (e.role === "AXHeading") { flush(); lines.push({ s: `# ${cut(t, 200)}`, keep: 2 }); last = t; } else { run.push(middle(t, 420)); last = t; }
+      continue;
+    }
+    // a table on a page is text, read row by row ("Architect | Foster + Partners"), unless its rows are the controls (a mail list)
+    if (browser && (e.role === "AXRow" || e.role === "AXCell") && !e.actions.some((a) => /press/i.test(a))) {
+      if (e.role === "AXRow") { flush(); last = ""; } else if (run.length) run.push("|");
       continue;
     }
     if (!e.token || !(ACTIONABLE.has(e.role) || isText) || (e.role === "AXImage" && !e.actions.includes("AXOpen"))) continue;
@@ -80,12 +88,21 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
         : value && value !== name ? ` = "${cut(value, 80)}"` : "";
     refs.set(e.index, e);
     names.set(e.index, cut(name || "no label", 80));
-    lines.push({ s: `[${e.index}] ${ROLE_WORDS[e.role] ?? e.role.replace(/^AX/, "").toLowerCase()} "${cut(name || "no label", 140)}"${state}`, keep: words(name).filter((w) => goalWords.has(w)).length * 2 + (field ? 3 : 0) });
+    lines.push({ s: `[${e.index}] ${ROLE_WORDS[e.role] ?? e.role.replace(/^AX/, "").toLowerCase()} "${cut(name || "no label", 140)}"${state}`, keep: field ? 3 : 0 });
     last = name;
   }
   flush();
   let size = lines.reduce((a, l) => a + l.s.length + 1, 0);
   if (size > max) {
+    // a word of the goal counts by how rare it is here: on a page about X every line says X, and the one that says
+    // "architect" is what was asked for (live: that line was left out of a long Wikipedia page)
+    const has = lines.map((l) => new Set(words(l.s).filter((w) => goalWords.has(w))));
+    const often = new Map<string, number>();
+    for (const h of has) for (const w of h) often.set(w, (often.get(w) ?? 0) + 1);
+    lines.forEach((l, i) => { for (const w of has[i]!) l.keep += 8 / often.get(w)!; });
+    // what a line is about often stands right after it (the name of a fact, then the fact): the next two stay with it
+    const own = lines.map((l) => l.keep);
+    own.forEach((k, i) => { if (k) for (const d of [1, 2]) if (lines[i + d]) lines[i + d]!.keep = Math.max(lines[i + d]!.keep, k * 0.7); });
     // the start of the page and everything that relates to the goal; the rest goes, least related and furthest down first
     const order = lines.map((l, i) => ({ i, k: l.keep * 1000 - i + (i < 60 ? 100_000 : 0) })).sort((a, b) => a.k - b.k);
     const gone = new Set<number>();

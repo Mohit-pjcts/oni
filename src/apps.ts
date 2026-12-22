@@ -182,6 +182,14 @@ async function activate(name: string) {
 }
 const CHROMIUM = /chrome|brave|edge|arc|chromium|vivaldi|opera/i;
 
+/** the app reacts to requests (one with a menu open does not, until the menu closes) */
+export async function appAnswers(name: string, ms = 1200): Promise<boolean> {
+  const p = Bun.spawn(["osascript", "-e", `tell application ${JSON.stringify(name)} to count windows`], { stdout: "ignore", stderr: "ignore" });
+  const t = setTimeout(() => p.kill(), ms);
+  const code = await p.exited;
+  clearTimeout(t);
+  return code === 0;
+}
 /**
  * Make a page readable again. A Chromium browser that is behind other windows stops describing a page to accessibility once a
  * link in it was followed: the window reads as having no page at all, for as long as it stays behind (live: Brave, every link).

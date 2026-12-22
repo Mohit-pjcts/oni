@@ -9,7 +9,7 @@ import { KNOWN_SITES, sendIntent } from "./compile.ts";
 export const PAUSE_MS = 350;
 const CHANGE_OF_MIND = /\b(no|nope|wait|stop|actually|instead|not that|never mind|sorry|i mean|rather|undo)\b/i;
 /** a sentence that breaks off here is not an instruction yet: "open", "click on the", "and then" */
-const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|tick|untick|check|work out|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,]*$/i;
+const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|times|plus|minus|divided by|multiplied by|divided|multiplied|over|by|from|percent of|tick|untick|check|work out|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,]*$/i;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -134,4 +134,26 @@ export function plainCommand(words: string, app: (name: string) => string | unde
   if (thing && thing.length <= 60 && !VAGUE.test(thing)) return { do: "click", name: thing };
   if (click && click.length <= 60 && !VAGUE.test(click)) return { do: "click", name: click };
   return undefined;
+}
+
+/** the last order in some words: a sum whose first half was already looked at is still read as one sum */
+export function lastOrder(words: string): string {
+  let rest = words;
+  for (let one = firstOrder(rest); one.more; one = firstOrder(rest)) rest = rest.slice(one.length);
+  return rest;
+}
+
+const STARTS = /^(?:open(?: up)?|launch|start|switch to|go to|go back|bring up|visit|click|tap|press|hit|scroll|tick|untick|uncheck|select|type)\b\s*(\S+)?/i;
+const NOT_THE_SCREEN = /^(?:a|an|the|my)?\s*(?:timer|reminder|alarm|conversation|chat|thread|new chat|project)\b/i;
+/**
+ * The words so far are an order for this computer's screen, so the agents start now, while the user is still speaking.
+ * Everything else (a question, a reminder, an email) waits for the whole sentence and goes to Oni, as it always did.
+ */
+export function startsLive(words: string): boolean {
+  const w = flat(words).replace(LEAD, "");
+  const m = w.match(STARTS);
+  if (!m) return false;
+  if (/^(?:go back|scroll)/i.test(w)) return true;
+  if (!m[1]) return false; // "open": open what?
+  return !NOT_THE_SCREEN.test(w.slice(m[0].length - m[1].length)) && !HANGING.test(w);
 }
