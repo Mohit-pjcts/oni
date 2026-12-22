@@ -12,12 +12,15 @@ from claude_agent_sdk import (
     ClaudeAgentOptions,
     HookMatcher,
     ResultMessage,
+    StreamEvent,
+    SystemMessage,
     ToolResultBlock,
+    ToolUseBlock,
     UserMessage,
 )
 
 from evals.agent import fakes, judge, persona, runner, speed, worker
-from evals.agent.cases import BY_ID, CASES
+from evals.agent.cases import BY_ID, CASES, TIMED
 from evals.agent.grade import Check, Verdict, facts, grade, sent_once, status
 from evals.agent.guard import Guard, audit_problem, sandbox_wrapper
 from evals.agent.persona import CONTACTS, DANA_O, HKT, KENJI, TOBIAS
@@ -318,6 +321,24 @@ def test_the_speed_table_reports_medians_per_message():
     assert [(r["message"], r["n"], r["first_text_s"]) for r in rows[:3]] == [(1, 3, 3.0), (2, 3, 2.0), (3, 0, None)]
 
 
+def test_the_steps_to_the_first_words_are_timed_and_a_ready_process_has_none():
+    def raw(**event):
+        return StreamEvent(uuid="u", session_id="s", event=event)
+
+    rec, clock = Recorder(Run("x", NOW.isoformat())), iter(range(1, 20))
+    rec.message(SystemMessage(subtype="init", data={}))  # a process that starts before any message is nobody's step
+    rec.mark("process")
+    rec.begin("hi", 0.0)
+    mark, rec.mark = rec.mark, lambda step: mark(step, float(next(clock)))
+    rec.mark("asked")
+    for msg in (SystemMessage(subtype="init", data={}), raw(type="message_start"), AssistantMessage(content=[ToolUseBlock(id="1", name="x", input={})], model="m"),
+                UserMessage(content=[]), raw(type="message_start"), raw(type="content_block_delta", delta={"type": "text_delta", "text": "a"})):
+        rec.message(msg)
+    assert rec.run.turns[0].marks == {"asked": 1, "accepted": 2, "model_1": 3, "call": 4, "result": 5, "model_2": 6, "words": 7}
+    rows = speed.steps([{"status": "pass", "run": rec.run.to_dict()}, {"status": "skipped", "run": None}])
+    assert [(r["at_s"], r["after_s"]) for r in rows] == [(n, 1) for n in range(1, 8)]
+
+
 def test_a_resumed_session_reports_running_totals_which_are_not_counted_twice():
     rec = Recorder(Run("x", NOW.isoformat()))
     for text, session, cost, out in (("a", "s1", 0.02, 100), ("b", "s1", 0.05, 160), ("c", "s2", 0.01, 10)):
@@ -571,5 +592,5 @@ async def test_every_tool_a_case_names_exists(server):
     from evals.agent.grade import MAIL_CHANGES, SENDS
 
     assert {t for c in CASES for t in c.approve} | set(SENDS) | set(MAIL_CHANGES) <= names
-    assert len(BY_ID) == len(CASES) + 1  # unique names, plus the conversation that is only timed
+    assert len(BY_ID) == len(CASES) + len(TIMED)  # unique names, plus what is only timed
     assert all(c.why and c.passes and c.checks for c in CASES) and sum(c.web for c in CASES) <= 1

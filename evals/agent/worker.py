@@ -28,6 +28,8 @@ from evals.agent.persona import HKT
 
 TURN_TIMEOUT_S = 240.0
 FAKE_HANDLE = "+1 202 555 0100"
+TYPING_CPS = 5.0  # someone who types well, 60 words a minute
+DRAFT_S = 1.0  # how often the dashboard says what is in the box, as ready.ts does
 
 
 def check_environment(root: Path) -> None:
@@ -47,6 +49,16 @@ def client_factory(guard: guards.Guard, recorder: Any) -> Any:
     from claude_agent_sdk import ClaudeSDKClient, HookMatcher
 
     class RecordingClient(ClaudeSDKClient):
+        async def __aenter__(self):
+            recorder.mark("process")
+            client = await super().__aenter__()
+            recorder.mark("started")
+            return client
+
+        async def query(self, prompt, session_id="default"):
+            recorder.mark("asked")
+            await super().query(prompt, session_id)
+
         async def receive_messages(self):
             async for msg in super().receive_messages():
                 recorder.message(msg)
@@ -128,10 +140,23 @@ def read_notes(vault: Path) -> dict[str, str]:
     return {p.relative_to(vault).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in sorted(vault.rglob("*.md"))}
 
 
+async def write(client: Any, text: str, likely: str) -> None:
+    """What the dashboard does while someone writes this message (ready.ts): it asks Oni to get ready when the box gets
+    the focus, and again as the text grows, so that Oni can see where the message will go."""
+    began, asked = time.monotonic(), []
+    for n in range(0, len(text), max(1, round(TYPING_CPS * DRAFT_S))):
+        await asyncio.sleep(max(0.0, began + n / TYPING_CPS - time.monotonic()))
+        asked.append(asyncio.create_task(client._http.post("/stream/warm", params={"space": likely}, json={"text": text[:n]})))
+    await asyncio.sleep(max(0.0, began + len(text) / TYPING_CPS - time.monotonic()))
+    await asyncio.gather(*asked)
+
+
 async def ask_oni(client: Any, text: str, case: Case, recorder: Any) -> None:
     """One message, followed to its end; approval cards are answered as the case says and recorded."""
     from evals.agent.record import Approval, bare
 
+    if case.typed:
+        await write(client, text, recorder.run.turns[-1].space if recorder.run.turns else "none")
     turn, message_id = recorder.begin(text, time.monotonic()), None
     try:
         async with asyncio.timeout(TURN_TIMEOUT_S):

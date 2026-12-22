@@ -67,8 +67,8 @@ export const streamApi = {
   page: (opts: { after?: number; before?: number | null; limit?: number; space?: string | null; q?: string | null; since?: number | null } = {}) =>
     call<StreamPage>("GET", `/stream${q({ after: opts.after, before: opts.before, limit: opts.limit ?? 40, space: opts.space, q: opts.q, since: opts.since })}`),
   turn: (turnId: string) => call<ConversationTurn>("GET", `/stream/turn/${encodeURIComponent(turnId)}`),
-  /** You are about to write: let Oni get this Space's session ready. Costs no model call. */
-  warm: (space: string) => call<{ warm: boolean }>("POST", `/stream/warm${q({ space })}`),
+  /** You are about to write: let Oni get a session ready, in the Space the draft points to or else in this one. Costs no model call. */
+  warm: (space: string, draft = "") => call<{ warm: boolean }>("POST", `/stream/warm${q({ space })}`, { text: draft }),
   correct: (messageId: number, space: string) => call<{ message_id: number; space: string; queued: boolean; files: string[] }>("PATCH", `/stream/${messageId}`, { space }),
   cancel: (messageId: number) => call<void>("DELETE", `/stream/${messageId}`),
   answer: (approvalId: string, approved: boolean) => call<unknown>("POST", `/approvals/${approvalId}`, { approved }),

@@ -85,6 +85,11 @@ def get_settings() -> Settings:
     )
 
 
+# For a Claude process that nobody sits in front of. With telemetry on, a new process fetches its remote feature switches
+# before its first request and waits about a second for them; without it, it uses the ones it was built with.
+QUICK_START = {"DISABLE_TELEMETRY": "1"}
+
+
 def engine_env() -> dict[str, str]:
     """Environment for the Claude child process, with billing-forcing keys removed and none of Oni's own secrets.
 

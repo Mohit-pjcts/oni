@@ -241,7 +241,7 @@ def create_app(
                                model_down=lambda: outage.state() is not None)
     stream = SpaceStream(threads, turns, spaces, usage, settings, router=space_router.route,
                          vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest,
-                         notifier=notifier)
+                         notifier=notifier, guess=space_router.guess)
 
     task_runner = TaskRunner(TaskStore(), stream, notifier, outage, stand_in=usage.codex_answers)
     trusted = TrustedLedger(settings.vault_dir, settings.data_dir)

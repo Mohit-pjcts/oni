@@ -61,8 +61,9 @@ and on a phone the places move to the bottom. Space tabs are measured, and those
 - `src/lib`: the API clients, shortcuts, remembered settings, theme and scale.
 
 An answer arrives as `turn.delta` events, which are never stored. The whole text that follows replaces them, so a reload shows only
-what Oni really recorded. Before the first word, `turn.doing` says what Oni is at. Going to the message box calls `/stream/warm`, so the
-first word comes sooner. Drafts, unsent messages, the open Space, reading mode and your place in the conversation stay in this browser.
+what Oni really recorded. Before the first word, `turn.doing` says what Oni is at. While you write, `ready.ts` calls `/stream/warm`
+at most once a second, with the draft when no Space is chosen, so the first word comes sooner. Drafts, unsent messages, the open
+Space, reading mode and your place in the conversation stay in this browser.
 
 ## Keys
 

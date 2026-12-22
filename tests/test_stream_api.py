@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from oni.config import get_settings
+from oni.engine.base import NEW
 from oni.server import create_app
 from oni.threads import ThreadStore
 
@@ -143,11 +144,35 @@ async def test_warming_up_a_space_reaches_the_engine_as_its_next_message_would(a
 
     app.state.turns.engine.warm = ready
     async with app.router.lifespan_context(app), client(app) as c:
-        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": False}  # nothing to resume
-        assert threads.open_session("MATH2014") is None  # and no session made for it
+        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": False}
+        assert not list(tmp_path.rglob("Oni")) and not asked  # its folder is made by its first message, never by a guess
         await c.post("/stream", json={"text": "calculus: double integrals please"})
         await wait_idle(c)
         assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": True}
         turn = app.state.turns.engine.requests[0]
+        threads.close_session(turn.thread_id)
+        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": True}
+        new = asked.pop()
+        assert (new.thread_id, new.space, new.cwd) == (NEW, turn.space, turn.cwd) and threads.open_session("MATH2014") is None
         assert [(r.thread_id, r.space, r.cwd, r.model) for r in asked] == [(turn.thread_id, turn.space, turn.cwd, turn.model)]
-        assert (await c.post("/stream/warm")).json() == {"warm": False}
+        assert (await c.post("/stream/warm")).json() == {"warm": True}
+        assert (asked[-1].thread_id, asked[-1].space, asked[-1].cwd) == (NEW, None, None)
+
+
+async def test_a_draft_says_which_space_to_get_ready_and_leaves_no_trace(app_and_threads, tmp_path) -> None:
+    app, threads = app_and_threads
+    asked = []
+
+    async def ready(request):
+        asked.append((request.thread_id, request.space, request.prompt))
+        return True
+
+    app.state.turns.engine.warm = ready
+    (tmp_path / "files" / "Japan Trip" / "Oni").mkdir(parents=True)
+    async with app.router.lifespan_context(app), client(app) as c:
+        before = threads.last_user_message(), len(threads.list())
+        for text in ("what about", "what about japan in", " "):
+            assert (await c.post("/stream/warm", json={"text": text})).status_code == 200
+        assert asked == [(NEW, None, ""), (NEW, "Japan Trip", ""), (NEW, None, "")]
+        assert (threads.last_user_message(), len(threads.list())) == before and (await c.get("/stream")).json()["messages"] == []
+        assert (await c.get("/spaces/Japan Trip/examples")).json() == []

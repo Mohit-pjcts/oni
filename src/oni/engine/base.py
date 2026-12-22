@@ -14,6 +14,8 @@ from typing import Any, Protocol, runtime_checkable
 from oni.events import Event
 from oni.policy import PreApproval
 
+NEW = ""  # in place of a Thread's id, when an engine is asked to get ready for a session that does not exist yet
+
 
 @dataclass
 class DoneCall:

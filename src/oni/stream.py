@@ -31,7 +31,7 @@ from typing import Any
 
 from oni import policy, working_log
 from oni.config import Settings
-from oni.engine.base import TurnRequest
+from oni.engine.base import NEW, TurnRequest
 from oni.events import MUST_ARRIVE, Acts, Event, tool_names
 from oni.fanout import Watcher
 from oni.notify import Notifier
@@ -105,6 +105,7 @@ class SpaceStream:
         learn: Callable[[str, str, str], None] | None = None,
         suggest: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None,
         notifier: Notifier | None = None,
+        guess: Callable[[str], Awaitable[str]] | None = None,
     ) -> None:
         self.threads, self.turns, self.spaces, self.usage, self.settings = threads, turns, spaces, usage, settings
         self.router = router
@@ -113,6 +114,7 @@ class SpaceStream:
         self._vault_log = vault_log  # Write-back Log line for plain-code changes (re-files)
         self.learn = learn  # router learning: (text, space, source) for pins and corrections
         self.suggest = suggest  # "make a space?" for an unfiled message (background, Haiku)
+        self.guess = guess  # where a message still being written will probably go (local, remembers nothing)
         self.notifier = notifier  # tells Mohit when a restart cut something off
         self._sem = asyncio.Semaphore(max_concurrent)
         self._queues: dict[str, deque[Item]] = {}
@@ -506,13 +508,20 @@ class SpaceStream:
                          + "\n\n".join(lines))
         return "\n\n".join(parts)
 
-    async def warm(self, space: str) -> bool:
-        """Mohit is about to write in this Space: let the engine get its session ready. Changes nothing anyone can see."""
-        session = self.threads.open_session(space)
-        if session is None or space in self._running or not hasattr(self.turns.engine, "warm"):
+    async def warm(self, space: str, draft: str = "") -> bool:
+        """Mohit is about to write: let the engine get ready for that message. ``draft`` is what is in the box when no Space
+        was chosen for it, and says better than ``space`` where the message will go. Changes nothing anyone can see."""
+        if not hasattr(self.turns.engine, "warm"):
             return False
-        found, cwd = self._context(space)
-        return await self.turns.engine.warm(TurnRequest(session.id, "", space=found.id if found else None, cwd=cwd))
+        if draft.strip() and self.guess:
+            space = await self.guess(draft)
+        found = self.spaces.get(space)
+        space = found.id if found else NO_SPACE
+        if space in self._running or (found and not found.output_dir.is_dir()):  # its first message makes that folder, not a guess
+            return False
+        _, cwd = self._context(space)
+        session = self.threads.open_session(space)
+        return await self.turns.engine.warm(TurnRequest(session.id if session else NEW, "", space=found.id if found else None, cwd=cwd))
 
     async def _run(self, item: Item) -> Outcome:
         session = self.threads.session_for(item.space)

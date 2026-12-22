@@ -161,3 +161,16 @@ async def test_a_model_that_does_not_answer_cannot_hold_a_message_back(setup, mo
     assert (await asyncio.wait_for(router.route("budget plan", None), 2)).space == NO_SPACE and len(asked) == 1
     router.model_down = lambda: True  # Claude is known to be down: do not even ask
     assert (await router.route("budget plan", None)).space == NO_SPACE and len(asked) == 1
+
+
+async def test_a_guess_agrees_with_the_route_and_asks_no_model(setup) -> None:
+    router, threads, asked, _, clock = setup
+    for text in ("help with my Math 2014 final", "plan the japan itinerary", "hi", "ch 3 eigenvalues"):
+        assert await router.guess(text) == (await router.route(text, None)).space
+    router.scores = lambda text: {"Oni": (0.70, "match"), "Japan Trip": (0.69, "match")}  # a model would have to decide
+    assert await router.guess("the plan") == "Oni" and asked == []
+    s = threads.session_for("MATH2014")
+    threads.append(s.id, "user", "calculus question")
+    threads._conn.execute("UPDATE messages SET created_at=?", (clock[0],))
+    assert await router.guess("make it shorter") == "MATH2014"  # a follow-up stays where it was
+    assert router.examples() == []

@@ -203,4 +203,4 @@ def seed_vault(vault: Path, files: Path, now: datetime) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     for name in ("Kite Camera", "VOLC2207"):
-        (files / name).mkdir(parents=True, exist_ok=True)
+        (files / name / "Oni").mkdir(parents=True, exist_ok=True)  # both have been worked in before

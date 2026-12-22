@@ -17,7 +17,7 @@ from typing import Any
 
 from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ResultMessage, TextBlock, query
 
-from oni.config import engine_env, get_settings
+from oni.config import QUICK_START, engine_env, get_settings
 from oni.outage import ENGINE, failure_kind
 from oni.token_log import TokenLog, claude_use
 
@@ -40,7 +40,7 @@ async def call(system: str, prompt: str, model: str = QUICK_MODEL, kind: str = "
     scratch.mkdir(parents=True, exist_ok=True)
     options = ClaudeAgentOptions(
         model=model, system_prompt=system, tools=[], allowed_tools=[], mcp_servers={},
-        strict_mcp_config=True, setting_sources=[], max_turns=1, cwd=str(scratch), env=engine_env(),
+        strict_mcp_config=True, setting_sources=[], max_turns=1, cwd=str(scratch), env=engine_env() | QUICK_START,
     )
     texts: list[str] = []
     error: str | None = None
