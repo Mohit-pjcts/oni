@@ -1286,3 +1286,21 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Simulated an agent with an old copy: 42 notes edited and 4 added in the old folders, then merged into the new layout. All
   edits survived, in the right folders. Without `merge.directoryRenames=true` Git stops and asks about new notes.
 - 986 tests, Ruff and mypy pass. Measured on the review copy. Not live: servers not restarted, real Vault untouched.
+
+## 74. True summaries, and a live run that found a bug (2026-12-23)
+
+- **Checked the summaries:** Sonnet compared all of them with the start of their notes. 26 of the 344 for main notes were wrong or
+  misleading (7.6%) and were corrected, as were 7 of 219 for lectures and old documents.
+- **Summaries for main notes only.** With one on every note, held-out right-note-first fell to 20 of 26, while the tuning sets
+  showed nothing. Final: held-out 22 of 26 (18 before), dev 39 of 47 (35), real past searches 27 of 47 (17). The uncorrected set
+  scored 23. The held-out set has now been used for this choice, so it is no longer a clean test for the next one.
+- **`oni.vault_cards`** runs every six hours: up to eight `oni: true` notes with no summary, or whose text changed since theirs. The
+  model has no tools; its answer is checked, only the front matter is written, and never over a newer edit.
+- **Bug found by running it live:** the Inbox and Write-back Log take new lines above the first bullet, and in the reorganized
+  notes the first bullet was a tag in the front matter. Lines now go into the text only. Every writer was then run on a
+  copy: no header damaged, and Spaces, trusted sources, calendar and diary read the same as in the old layout.
+- The search result now says that a match is not an answer. The keeper flags a "Now" note older than seven days.
+- No confidence threshold separates questions with and without an answer, so it was left alone.
+- 996 tests, Ruff and mypy pass. Live-verified on a separate instance with a copy: a misplaced note moved and a missing summary
+  written without help, and five Haiku turns right (a nickname, two questions with no answer, a new person, an old path). That
+  run was before the last three changes: main notes only, the "Now" check, no summaries for lectures.

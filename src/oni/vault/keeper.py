@@ -29,6 +29,7 @@ OLD_FOLDERS = {
     "Spaces": "Subjects", "Calendar": "Subjects",
 }
 HEALTH = Path("System/Vault Health.md")
+NOW_DAYS = 7  # "Now" is what every agent reads first: older than this it misleads
 SETTLE_S = 120.0  # a note touched this recently may still be being written
 _LINK = re.compile(r"\[\[([^\]|#^]+)")
 _CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.DOTALL)  # x[["a"]] in R is not a link
@@ -88,7 +89,7 @@ def tidy(root: Path, now: float | None = None) -> list[tuple[str, str]]:
     return moved
 
 
-def check(root: Path) -> dict[str, list[str]]:
+def check(root: Path, today: date | None = None) -> dict[str, list[str]]:
     """What a person or an agent should look at, by kind."""
     titles: dict[str, list[str]] = defaultdict(list)
     names: dict[str, set[str]] = defaultdict(set)
@@ -117,7 +118,7 @@ def check(root: Path) -> dict[str, list[str]]:
             found["In the wrong folder"].append(rel)
         if not text.startswith("---\n") or not _TYPE.search(text[: len(text) - len(strip_frontmatter(text))]):
             found["No front matter or type"].append(rel)
-        if path.parts[0] in HOMES.values() and path.parts[0] != "Courses" and rel not in redirects and not card(text)[1]:
+        if path.parts[0] in HOMES.values() and path.parts[0] != "Courses" and rel not in redirects and not path.stem.endswith("Working Log") and not card(text)[1]:
             found["No summary line"].append(rel)
         if re.search(r"^(<{7} |>{7} )", text, re.MULTILINE):
             found["Unresolved merge"].append(rel)
@@ -127,6 +128,9 @@ def check(root: Path) -> dict[str, list[str]]:
                     title = Path(link).name.removesuffix(".md").casefold()
                     if title and title not in known and not (root / link).exists():
                         found["Link to a note that does not exist"].append(f"{rel} → {link}")
+    updated = re.search(r"^updated:\s*['\"]?(\d{4}-\d\d-\d\d)", texts.get("System/Now.md", ""), re.MULTILINE)
+    if updated and ((today or date.today()) - date.fromisoformat(updated[1])).days > NOW_DAYS:
+        found["Out of date"].append(f"System/Now.md, last updated {updated[1]}")
     for rels in titles.values():
         if len(rels) > 1:
             found["Two notes with one title"].append(" and ".join(rels))

@@ -66,6 +66,7 @@ from oni.turns import TurnManager
 from oni.usage import UsageTracker
 from oni.vault import Vault, keeper
 from oni.vault.embed import MODEL_NAME, Embedder, NullEmbedder, SentenceEmbedder
+from oni.vault_cards import CardWriter
 from oni.vault_graph import VaultGraph
 from oni.writeback_sweep import WritebackSweep
 
@@ -146,6 +147,7 @@ def create_app(
     phone = PhoneStore()
     vault = Vault(settings.vault_dir, embedder=NullEmbedder())  # write-back only; search lives in oni-tools
     vault_graph = VaultGraph(vault)
+    cards = CardWriter(vault, threads, turns, usage)
 
     async def keep_vault() -> None:
         await asyncio.to_thread(keeper.keep, settings.vault_dir, vault.log_change)
@@ -197,6 +199,7 @@ def create_app(
                     ("alerts", alerts.check, 300.0),
                     ("retention", retention.run, 86_400.0),
                     ("vault keeper", keep_vault, 3600.0),
+                    ("vault summaries", cards.run, 6 * 3600.0),
                     ("trusted sources", trusted_watch.check, 20.0),
                 ))
 

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import yaml
+
 from oni import calendar_store, diary_store
 from oni.config import get_settings
 from oni.spaces import SpaceRegistry
@@ -45,3 +47,19 @@ def test_new_notes_are_filed_by_what_they_are_about():
         vault.create(title, "Body", about)
         assert f"type: {about if about in HOMES else 'subject'}" in (root / home / f"{title}.md").read_text()
     assert vault.create("Ann", "Again", "project").startswith("Error")
+
+
+def test_log_and_inbox_lines_never_land_in_the_front_matter():
+    root = get_settings().vault_dir
+    root.mkdir(parents=True, exist_ok=True)
+    head = "---\noni: true\ntags:\n- changelog\n- agents\n---\n"
+    for name in ("Write-back Log", "Inbox"):
+        (root / f"{name}.md").write_text(head + "# Title\n\n- older\n")
+    vault = Vault(root)
+    vault.writeback("Bring boots", "test")
+    vault.log_change("moved a note")
+    for name in ("Write-back Log", "Inbox"):
+        text = (root / f"{name}.md").read_text()
+        front, body = text[4:].split("\n---\n", 1)
+        assert yaml.safe_load(front)["tags"] == ["changelog", "agents"]
+        assert body.index("- **20" if name.startswith("W") else "Bring boots") < body.index("- older")

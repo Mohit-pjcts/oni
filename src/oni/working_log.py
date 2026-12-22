@@ -23,6 +23,8 @@ from pathlib import Path
 from oni import quick
 from oni.spaces import Space, split_frontmatter
 from oni.threads import Thread, ThreadStore
+from oni.vault.core import set_card
+from oni.vault.index import card
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +101,9 @@ async def write(vault_dir: Path, space: Space, threads: ThreadStore, session: Th
     if line:
         lines.insert(0, f"- {date.today().isoformat()}: {line}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(space, now or read_now(vault_dir, space), lines), encoding="utf-8")
+    text = render(space, now or read_now(vault_dir, space), lines)
+    names, summary = card(old)
+    path.write_text(set_card(text, summary, names) if summary else text, encoding="utf-8")
     threads.set_logged(session.id)
     return True
 

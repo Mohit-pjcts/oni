@@ -124,6 +124,21 @@ def _set_updated(content: str, day: str) -> str:
     return "---" + fm + content[end:]
 
 
+def set_card(content: str, summary: str, aliases: list[str] | None = None) -> str:
+    """Set the ``summary`` (and ``aliases``, if given) in the front matter; every other line and the text stay as they are."""
+    if not content.startswith("---\n") or "\n---" not in content[3:]:
+        raise ValueError("the note has no front matter")
+    end = content.index("\n---", 3)
+    head, rest = content[: end + 1], content[end + 1 :]
+    fields: dict[str, object] = {"summary": " ".join(summary.split())}
+    if aliases:
+        fields["aliases"] = aliases
+    for name, value in fields.items():
+        head = re.sub(rf"^{name}:.*\n(?:[ \t]+.*\n|- .*\n)*", "", head, flags=re.MULTILINE)
+        head += f"{name}: {json.dumps(value, ensure_ascii=False)}\n"
+    return head + rest
+
+
 def _atomic_write(path: Path, text: str) -> None:
     """Write via a temp file + rename so a concurrent reader (or a git sync) never sees half a note."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,13 +159,14 @@ def _norm(text: str) -> str:
 def _insert_newest_first(content: str, line: str) -> str:
     """Insert a bullet above the first top-level bullet (the Inbox/Log are newest-at-top).
     Drops an ``- (empty ...)`` placeholder. Appends at the end if the note has no bullets."""
-    lines = content.split("\n")
-    lines = [ln for ln in lines if not ln.startswith("- (empty")]
+    body = strip_frontmatter(content)
+    head = content[: len(content) - len(body)]  # its lists (tags, aliases) are bullets too, and not ours to add to
+    lines = [ln for ln in body.split("\n") if not ln.startswith("- (empty")]
     for i, ln in enumerate(lines):
         if ln.startswith("- "):
             lines.insert(i, line)
-            return "\n".join(lines)
-    return "\n".join(lines).rstrip("\n") + "\n\n" + line + "\n"
+            return head + "\n".join(lines)
+    return head + "\n".join(lines).rstrip("\n") + "\n\n" + line + "\n"
 
 
 def _append_under_updates(content: str, line: str) -> str:
@@ -297,7 +313,8 @@ class Vault:
             return (f"LOW CONFIDENCE: nothing in the Vault clearly answers '{query}'. These are only the nearest notes; "
                     "do not rely on them unless one plainly matches. If none does, tell Mohit it is not in his notes "
                     "(or retry once with different words).\n" + "\n".join(h.line() for h in hits))
-        return "Cite these paths when you use them.\n" + "\n".join(h.line() for h in hits)
+        return ("Cite these paths when you use them. A match is not an answer: if none of these notes states it, "
+                "say it is not in his notes.\n") + "\n".join(h.line() for h in hits)
 
     # -------------------------------------------------------------------- read
 
@@ -397,12 +414,18 @@ class Vault:
         if organized(self.root):
             head = current[:current.index("\n---", 3) + 4]
             if summary.strip():
-                line = "summary: " + json.dumps(" ".join(summary.split()), ensure_ascii=False)
-                kept = re.sub(r"^summary:.*(?:\n[ \t]+.*)*\n", "", head, flags=re.MULTILINE)
-                head = kept[: kept.rindex("\n---")] + "\n" + line + "\n---"
+                head = set_card(head, summary)
             full = _set_updated(head, date.today().isoformat()) + "\n\n" + content.rstrip("\n") + "\n"
         _atomic_write(path, full)
         return f"Updated '{self.rel(path)}' ({len(current)} -> {len(full)} bytes)."
+
+    @_mutates
+    def replace_front_matter(self, path: Path, content: str) -> None:
+        """Write a note back with other front matter. Refuses if its text would change or Oni may not edit it."""
+        current = path.read_text()
+        if not is_oni_authored(current) or strip_frontmatter(current) != strip_frontmatter(content):
+            raise ValueError("only the front matter of an Oni note may change")
+        _atomic_write(path, content)
 
     @_mutates
     def delete(self, note: str) -> str:

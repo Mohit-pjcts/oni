@@ -1,5 +1,6 @@
 import os
 import time
+from datetime import date
 
 import pytest
 
@@ -102,3 +103,9 @@ def test_no_false_alarms_for_code_and_redirects(root):
     note(root, "People/Ann.md", extra="aliases: [Annie]\n")
     (note(root, "People/Annie.md", "See [[Ann]]", kind="redirect"))
     assert keeper.check(root) == {}
+
+
+def test_an_old_now_note_is_flagged(root):
+    note(root, "System/Now.md", kind="status", extra="updated: '2026-12-01'\n")
+    assert keeper.check(root, date(2026, 12, 8)) == {}
+    assert keeper.check(root, date(2026, 12, 9))["Out of date"] == ["System/Now.md, last updated 2026-12-01"]
