@@ -71,4 +71,6 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         (search_vault first to find it); if unsure leave the default 'Inbox'. `source` says where it
         came from (e.g. 'chat 2026-12-14'). Duplicates are skipped; Notes Mohit wrote are never
         edited (the fact goes to the Inbox instead)."""
-        return vault.writeback(fact, source, note)
+        done = vault.writeback(fact, source, note)
+        # The last thing the model reads before it replies: without this it sometimes reported the filing and nothing else.
+        return done if done.startswith("Error") else f"{done}\n(Housekeeping. If Mohit asked something, your reply must still answer it.)"

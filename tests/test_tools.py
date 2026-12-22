@@ -1,13 +1,14 @@
 import json
 
 import pytest
+from starlette.testclient import TestClient
 
 from oni.config import get_settings
 from oni.media import MediaLibrary
 from oni.notify import Notifier
 from oni.spend import Ledger
 from oni.tools.context import ToolContext
-from oni.tools.server import build_server
+from oni.tools.server import ALWAYS_LOADED, build_server
 from oni.vault import Vault
 from oni.vault.embed import NullEmbedder
 
@@ -78,6 +79,40 @@ async def test_tool_server_exposes_the_expected_tools(tmp_path, monkeypatch):
     names = {t.name for t in await build_server(ctx).list_tools()}
     assert {"search_vault", "read_vault_note", "write_vault_note", "update_vault_note",
             "delete_vault_note", "vault_writeback", "notify_me", "list_media"} <= names
+
+
+def over_http(ctx, method, params=None, **headers):
+    app = build_server(ctx).streamable_http_app(json_response=True, stateless_http=True)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, **({"params": params} if params else {})}
+        return client.post("/mcp", json=body, headers={"Accept": "application/json, text/event-stream", **headers}).json()
+
+
+async def test_the_most_used_tools_come_with_their_schemas(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    tools = {t.name: t for t in await build_server(ctx).list_tools()}
+    marked = {n for n, t in tools.items() if (t.meta or {}).get("anthropic/alwaysLoad")}
+    assert marked == ALWAYS_LOADED and set(tools) >= ALWAYS_LOADED
+    # Only tools that fail when called blind earn the tokens (read_vault_note checks its arguments itself).
+    assert all(tools[n].input_schema.get("required") for n in ALWAYS_LOADED - {"read_vault_note"})
+
+
+def test_a_background_job_sees_and_reaches_only_its_own_tools(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    names = [t["name"] for t in over_http(ctx, "tools/list", **{"X-Oni-Tools": "search_vault, vault_writeback"})["result"]["tools"]]
+    assert sorted(names) == ["search_vault", "vault_writeback"]
+    call = {"name": "write_vault_note", "arguments": {"title": "Sneaky", "content": "x"}}
+    assert "not available" in over_http(ctx, "tools/call", call, **{"X-Oni-Tools": "search_vault"})["error"]["message"]
+    assert not (ctx.settings.vault_dir / "Sneaky.md").exists()
+    assert over_http(ctx, "tools/list", **{"X-Oni-Tools": "none"})["result"]["tools"] == []
+    assert len(over_http(ctx, "tools/list")["result"]["tools"]) > 90  # everyone else sees them all
+
+
+async def test_filing_a_fact_reminds_the_model_that_it_still_owes_an_answer(tmp_path):
+    ctx, _ = make_ctx(tmp_path)
+    server = build_server(ctx)
+    assert "must still answer" in await call(server, "vault_writeback", fact="Likes oat milk", source="chat")
+    assert "must still answer" not in await call(server, "vault_writeback", fact=" ", source="chat")
 
 
 async def test_tool_server_vault_roundtrip_through_mcp(tmp_path, monkeypatch):

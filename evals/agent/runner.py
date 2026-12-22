@@ -30,7 +30,7 @@ from evals.agent.guard import LIVE_PORTS, sandbox_wrapper
 from evals.agent.persona import HKT
 from evals.agent.record import Run, bare
 
-STOP_AT = 0.70
+STOP_AT = 0.65
 CODEX_STOP_AT = 0.82  # of the ChatGPT plan's week, which refills only once in seven days
 RUN_TIMEOUT_S = 900.0
 REPO = Path(__file__).resolve().parents[2]
@@ -143,7 +143,7 @@ def numbers(result: dict[str, Any]) -> dict[str, Any]:
         return {}
     run = Run.from_dict(result["run"])
     first = run.turns[0] if run.turns else None
-    return {**run.totals(), "first_activity_s": first and first.first_activity_s, "first_text_s": first and first.first_text_s,
+    return {**run.totals(), "first_sign_s": first and first.first_sign_s, "first_activity_s": first and first.first_activity_s, "first_text_s": first and first.first_text_s,
             "tool_calls": len(run.calls), "argument_failures": [f"{bare(c.tool)}: {' '.join(c.result.split())[:160]}" for c in run.bad_arguments],
             "harness_denied": len(run.denied)}
 
@@ -192,14 +192,14 @@ def summary(results: list[dict[str, Any]], five_hour: float | None) -> dict[str,
 
     return {"runs": len(results), **{s: sum(r["status"] == s for r in results) for s in ("pass", "fail", "error", "skipped")}, "cases": cases,
             "argument_failures": sum(len(n["argument_failures"]) for _, n in ran), "tool_calls": sum(n["tool_calls"] for _, n in ran),
-            "median_first_activity_s": mid("first_activity_s"), "median_first_text_s": mid("first_text_s"), "median_total_s": mid("seconds"),
+            "median_first_sign_s": mid("first_sign_s"), "median_first_activity_s": mid("first_activity_s"), "median_first_text_s": mid("first_text_s"), "median_total_s": mid("seconds"),
             "tokens": tokens, "cost_usd": round(sum(n["cost_usd"] for _, n in ran), 3), "models": sorted({m for _, n in ran for m in n["models"]}),
             "five_hour": five_hour}
 
 
 def print_summary(s: dict[str, Any]) -> None:
     print(f"\n{s['pass']} passed, {s['fail']} failed, {s['error']} errors, {s['skipped']} skipped, of {s['runs']} runs")
-    print(f"{s['argument_failures']} argument failures in {s['tool_calls']} tool calls; median first activity {_s(s['median_first_activity_s'])}, "
+    print(f"{s['argument_failures']} argument failures in {s['tool_calls']} tool calls; median first sign of life {_s(s['median_first_sign_s'])}, first activity {_s(s['median_first_activity_s'])}, "
           f"first text {_s(s['median_first_text_s'])}, whole request {_s(s['median_total_s'])}")
     print(f"tokens {s['tokens']}; API-equivalent cost ${s['cost_usd']:.2f} (subscription: not billed; the judge is not counted); {', '.join(s['models'])}")
     if s["five_hour"] is not None:

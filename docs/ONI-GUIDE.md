@@ -69,7 +69,7 @@ Oni is several cooperating processes, not one program.
 |---|---|---|---|
 | **oni-server** (FastAPI) | `127.0.0.1:8765` | `oni-server` | The backend API. Serves the dashboard, runs turns, owns stores and the Stream scheduler. |
 | **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All 99 Oni tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
-| **Claude engine** | child process | per turn, by oni-server | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
+| **Claude engine** | child process | by oni-server: kept 10 minutes between a Space's messages (3 at most), one per job | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
 | **Codex engine** | child process | per turn, while Claude cannot answer | `codex app-server` on your ChatGPT login. |
 | **Stage** | `127.0.0.1:3000` | separately (TypeScript, lives in the v1 repo) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
 | **Dashboard** | `:5173` dev, or `:8765` served | `npm run dev` / `npm run build:served` | React + Vite UI, optionally wrapped as a Tauri desktop app (`dashboard/src-tauri`). |
@@ -217,6 +217,9 @@ The dashboard shows a `⚠ tainted` bar and a badge on the tab.
 - **Hooks**: a `PreToolUse` hook denies web tools to anyone but the researcher; a `PostToolUse` hook marks taint. A
   `can_use_tool` callback asks the gate and, when needed, the approval broker.
 - **Resume**: each session's engine id is kept so turns resume cheaply with prompt caching intact.
+- **A process that waits**: a Space's Claude process stays for its next message, which saves the start-up (over a second).
+  It holds no permissions of its own: every message brings its own taint, approvals and trusted sources, and nothing may
+  run while no message is being answered. A changed model, folder or prompt, a stop or an error means a new process.
 
 ### Oni owns the transcript
 
@@ -571,6 +574,7 @@ Remote reads are cached for 60 seconds; the Refresh button bypasses the cache.
 | ElevenLabs credits only, floor of 3,000 for Talk | `voice.py` (`ONI_VOICE_MIN_CREDITS`) |
 | Background work pauses above 70% of a Claude window | `usage.py` |
 | 40 model turns per message | `engine/claude.py` |
+| 3 waiting Claude processes, 10 minutes each | `engine/live.py` |
 | 3 concurrent turns overall | `stream.py` |
 | Approvals auto-deny after 30 minutes | `approvals.py` |
 

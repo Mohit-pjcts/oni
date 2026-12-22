@@ -40,7 +40,7 @@ JOB_KINDS = ("sweep", "brief", "automation")
 BAD_ARGS = re.compile(r"\d+ validation errors? for |InputValidationError|Input validation error|needs the arguments |Error: pass the note")
 # oni-tools return errors as data, so the call itself is "ok" and only its text says that it failed.
 ERROR_TEXT = re.compile(r"""^(?:\[\{'type': 'text', 'text': ['"])?(?:\{"result":\s*")?Error\b""")
-DENIED = re.compile(r"declined this action|not available to this background job|has no web access|Do not run subagents in the background")
+DENIED = re.compile(r"declined this action|Nobody answered the approval request|Mohit stopped this turn|not available to this background job|has no web access|Do not run subagents in the background")
 UNKNOWN_TOOL = re.compile(r"No such tool available")
 TASK_ID = re.compile(r"\[Scheduled task (\w+),")  # scheduled_tasks.framed()
 NOT_COUNTED = ("stopped", "running")  # neither a success nor a failure

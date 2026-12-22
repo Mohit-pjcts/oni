@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import uvicorn
+from mcp import MCPError
 from mcp.server.mcpserver import MCPServer
+from mcp.types import INVALID_PARAMS
 
 from oni.config import LOOPBACK_HOSTS, get_settings
 from oni.media import SPACE_MEDIA
@@ -40,6 +43,36 @@ log = logging.getLogger(__name__)
 # RunPod) append themselves here as they are built.
 MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools]
 
+# Claude Code normally shows the model tool NAMES only, and the model then guesses the arguments of its first call. These
+# are the tools it calls most among those that cannot work without arguments, so their schemas are always sent. Every one
+# costs tokens in every session: `list_board_tasks` and the like need no arguments and are not worth it.
+ALWAYS_LOADED = frozenset({
+    "search_vault", "read_vault_note", "vault_writeback", "search_conversations", "contacts_search", "send_imessage",
+    "schedule_add", "schedule_task", "add_board_task", "move_board_task", "google_calendar_create_event",
+    "reminders_create", "notify_me",
+})
+TOOLS_HEADER = "x-oni-tools"  # the only tools a restricted caller (a background job) may see, comma-separated
+
+
+def _header(ctx: Any, name: str) -> str:
+    """An HTTP header of the request behind an MCP call, or "" (in-process tests have none)."""
+    headers = getattr(getattr(ctx, "request", None), "headers", None)
+    return (headers.get(name) or "") if headers is not None else ""
+
+
+async def only_listed_tools(ctx: Any, call_next: Any) -> Any:
+    """Show a background job its own few tools instead of all of them (about 26,000 tokens of schemas), and refuse the rest
+    here as well as in the engine's gate."""
+    allowed = {t.strip() for t in _header(ctx, TOOLS_HEADER).split(",") if t.strip()}
+    if not allowed:
+        return await call_next(ctx)
+    if ctx.method == "tools/call" and (ctx.params or {}).get("name") not in allowed:
+        raise MCPError(INVALID_PARAMS, "that tool is not available to this background job")
+    result = await call_next(ctx)
+    if ctx.method == "tools/list":  # middleware sees the answer as it goes over the wire
+        return {**result, "tools": [t for t in result["tools"] if t["name"] in allowed]}
+    return result
+
 
 class SpaceAwareServer(MCPServer):
     """Reads the calling session's ``X-Oni-Space`` header so media lands in that Space's ``Oni/media/``.
@@ -49,8 +82,13 @@ class SpaceAwareServer(MCPServer):
     """
 
     def __init__(self, *args, spaces: SpaceRegistry | None = None, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, middleware=[only_listed_tools], **kwargs)
         self.spaces = spaces
+
+    async def list_tools(self):
+        """Every tool, with the most used ones marked so that Claude Code loads their schemas up front."""
+        return [t.model_copy(update={"meta": {**(t.meta or {}), "anthropic/alwaysLoad": True}}) if t.name in ALWAYS_LOADED else t
+                for t in await super().list_tools()]
 
     async def call_tool(self, name, arguments, context=None):
         space = None

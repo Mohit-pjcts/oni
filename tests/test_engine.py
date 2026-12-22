@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     PermissionResultAllow,
@@ -14,7 +15,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from oni.approvals import ApprovalBroker
+from oni.approvals import Answer, ApprovalBroker
 from oni.engine.base import TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.threads import ThreadStore
@@ -178,6 +179,19 @@ async def test_declined_approval_denies_the_tool():
     assert isinstance(outcome["r"].result(), PermissionResultDeny)
 
 
+async def test_the_model_is_told_nobody_answered_rather_than_declined():
+    outcome = {}
+
+    async def script(options, client):
+        outcome["r"] = await options.can_use_tool("mcp__oni__send_imessage", {"recipient": "+1", "message": "x"}, ctx())
+        yield result()
+
+    engine, threads, _ = make_engine(script, timeout_s=0.05)
+    events = await collect(engine, threads.create().id)
+    assert isinstance(outcome["r"], PermissionResultDeny) and outcome["r"].message == Answer.TIMED_OUT.value
+    assert next(e for e in events if e.type == "approval_resolved").data["timed_out"] is True
+
+
 async def test_quarantine_reader_does_not_taint_the_main_turn():
     outcome = {}
 
@@ -282,6 +296,32 @@ async def test_tool_events_and_results_are_translated():
     use = next(e for e in events if e.type == "tool_use")
     res = next(e for e in events if e.type == "tool_result")
     assert use.data["name"] == "Bash" and res.data["ok"] is True and "a" in res.data["preview"]
+
+
+def said(text):
+    return AssistantMessage(content=[TextBlock(text=text)], model="m")
+
+
+def used(name):
+    return AssistantMessage(content=[ToolUseBlock(id=f"id-{name}", name=name, input={})], model="m")
+
+
+@pytest.mark.parametrize("messages, reply", [
+    ([said("Updraft Letters."), used("mcp__oni__vault_writeback"), said("Saved to your Inbox.")], "Updraft Letters.\n\nSaved to your Inbox."),
+    ([said("Let me look."), used("mcp__oni__search_vault"), said("It is due Friday.")], "It is due Friday."),
+    ([said("Let me look."), used("mcp__oni__search_vault"), used("mcp__oni__vault_writeback"), said("Friday, noted.")], "Friday, noted."),
+    ([used("mcp__oni__vault_writeback"), said("Noted.")], "Noted."),
+])
+async def test_an_answer_given_before_filing_it_is_kept_in_the_reply(messages, reply):
+    async def script(options, client):
+        for m in messages:
+            yield m
+        yield result(text=messages[-1].content[0].text)  # the SDK's result holds only the last message
+
+    engine, threads, _ = make_engine(script)
+    t = threads.create()
+    events = await collect(engine, t.id)
+    assert events[-1].data["text"] == reply and threads.messages(t.id)[-1].content == reply
 
 
 async def test_engine_exception_becomes_an_error_event_not_a_crash():

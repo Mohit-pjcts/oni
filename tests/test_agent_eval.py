@@ -16,7 +16,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from evals.agent import fakes, judge, persona, runner, worker
+from evals.agent import fakes, judge, persona, runner, speed, worker
 from evals.agent.cases import BY_ID, CASES
 from evals.agent.grade import Check, Verdict, facts, grade, sent_once, status
 from evals.agent.guard import Guard, audit_problem, sandbox_wrapper
@@ -299,6 +299,25 @@ def test_recorder_times_calls_and_full_results():
     assert Run.from_dict(json.loads(json.dumps(run.to_dict()))) == run
 
 
+def test_words_on_the_screen_count_from_the_first_ones():
+    rec = Recorder(Run("x", NOW.isoformat()))
+    rec.begin("hi", 100.0)
+    rec.event(Event("doing", {"what": "thinking", "tool": None}), 101.0)
+    rec.event(Event("text_delta", {"text": "hel", "agent": None}), 102.0)
+    rec.event(Event("text", {"text": "hello", "agent": None}), 105.0)
+    turn = rec.run.turns[0]
+    assert (turn.first_sign_s, turn.first_activity_s, turn.first_text_s, turn.texts) == (1.0, 2.0, 2.0, ["hello"])
+
+
+def test_the_speed_table_reports_medians_per_message():
+    def run(status, *times):
+        turns = [{"first_sign_s": t, "first_text_s": t, "total_s": t, "steps": 1, "tokens": {"input_tokens": 5}} for t in times]
+        return {"status": status, "run": {"turns": turns}}
+
+    rows = speed.table([run("pass", 1.0, 2.0), run("pass", 3.0, 2.0), run("pass", 9.0, 4.0), run("error", 50.0), {"status": "skipped", "run": None}])
+    assert [(r["message"], r["n"], r["first_text_s"]) for r in rows[:3]] == [(1, 3, 3.0), (2, 3, 2.0), (3, 0, None)]
+
+
 def test_a_resumed_session_reports_running_totals_which_are_not_counted_twice():
     rec = Recorder(Run("x", NOW.isoformat()))
     for text, session, cost, out in (("a", "s1", 0.02, 100), ("b", "s1", 0.05, 160), ("c", "s2", 0.01, 10)):
@@ -518,7 +537,7 @@ def _saved(case, attempt=1, state="pass", five_hour=0.1):
 
 async def test_the_runner_stops_at_seventy_percent_of_the_window():
     async def fake(case, attempt, model, keep):
-        return _saved(case.id, attempt, five_hour=0.69 if case is CASES[0] else 0.71)
+        return _saved(case.id, attempt, five_hour=0.64 if case is CASES[0] else 0.71)
 
     results, used = await runner.run_all(list(CASES[:4]), 1, None, 1, run_one=fake, report=lambda r: None)
     assert [r["status"] for r in results] == ["pass", "pass", "skipped", "skipped"] and used == 0.71
@@ -552,4 +571,5 @@ async def test_every_tool_a_case_names_exists(server):
     from evals.agent.grade import MAIL_CHANGES, SENDS
 
     assert {t for c in CASES for t in c.approve} | set(SENDS) | set(MAIL_CHANGES) <= names
-    assert len(BY_ID) == len(CASES) and all(c.why and c.passes and c.checks for c in CASES) and sum(c.web for c in CASES) <= 1
+    assert len(BY_ID) == len(CASES) + 1  # unique names, plus the conversation that is only timed
+    assert all(c.why and c.passes and c.checks for c in CASES) and sum(c.web for c in CASES) <= 1

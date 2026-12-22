@@ -131,3 +131,23 @@ async def test_attachments_reach_the_engine_but_not_the_stream(app_and_threads) 
         engine = app.state.turns.engine
         assert up["path"] in engine.requests[-1].prompt and "/etc/passwd" not in engine.requests[-1].prompt
         assert (await c.get("/stream")).json()["messages"][0]["content"] == "calculus: read this"
+
+
+async def test_warming_up_a_space_reaches_the_engine_as_its_next_message_would(app_and_threads, tmp_path) -> None:
+    app, threads = app_and_threads
+    asked = []
+
+    async def ready(request):
+        asked.append(request)
+        return True
+
+    app.state.turns.engine.warm = ready
+    async with app.router.lifespan_context(app), client(app) as c:
+        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": False}  # nothing to resume
+        assert threads.open_session("MATH2014") is None  # and no session made for it
+        await c.post("/stream", json={"text": "calculus: double integrals please"})
+        await wait_idle(c)
+        assert (await c.post("/stream/warm", params={"space": "MATH2014"})).json() == {"warm": True}
+        turn = app.state.turns.engine.requests[0]
+        assert [(r.thread_id, r.space, r.cwd, r.model) for r in asked] == [(turn.thread_id, turn.space, turn.cwd, turn.model)]
+        assert (await c.post("/stream/warm")).json() == {"warm": False}

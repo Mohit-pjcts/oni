@@ -384,8 +384,21 @@ async def test_allowlisted_turn_gets_no_builtin_tools():
 
     engine, _, _ = make_engine(lambda *a: None)
     options = engine.build_options(state(allowlist=("search_vault",)), lambda e: None, None, "haiku")
-    assert options.tools == []
-    assert engine.build_options(state(), lambda e: None, None, "haiku").tools in (None, [])  # normal turns: unchanged
+    assert options.tools == [] and options.mcp_servers["oni"]["headers"] == {"X-Oni-Tools": "search_vault"}
+    nothing = engine.build_options(state(allowlist=()), lambda e: None, None, "haiku")
+    assert nothing.mcp_servers["oni"]["headers"] == {"X-Oni-Tools": "none"}  # never an empty header, which would mean "all"
+
+
+async def test_an_interactive_turn_gets_the_built_ins_oni_uses_and_no_question_card():
+    from .test_engine import make_engine
+
+    engine, _, _ = make_engine(lambda *a: None)
+    options = engine.build_options(state(), lambda e: None, None, "sonnet")
+    assert {"Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "ToolSearch"} <= set(options.tools)
+    assert set(options.agents["researcher"].tools) <= set(options.tools)  # or the researcher would have none
+    assert not {"AskUserQuestion", "Skill", "CronCreate"} & set(options.tools)
+    assert "X-Oni-Tools" not in options.mcp_servers["oni"]["headers"]
+    assert options.env["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1" and options.env["ANTHROPIC_API_KEY"] == ""
 
 
 def test_pre_approval_handles_a_recipient_given_as_a_bare_string():

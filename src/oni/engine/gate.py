@@ -20,7 +20,6 @@ from oni.tools.stage_tools import final_screen_input
 
 # Quarantine: only the researcher may touch the web, because web text can carry a stranger's instructions.
 NO_WEB = ("The main agent has no web access. Delegate this to the `researcher` subagent and use its summary.")
-DECLINED = "Mohit declined this action."
 
 Emit = Callable[[Event], Awaitable[None]]
 
@@ -69,7 +68,7 @@ class Gate:
             voice_approvable=decision.voice_approvable,
             taint_only=decision.taint_only,
         )
-        return Ruling(True, input=tool_input) if answer else Ruling(False, DECLINED)
+        return Ruling(True, input=tool_input) if answer else Ruling(False, answer.value)
 
     async def after(self, tool: str, tool_input: dict[str, Any] | None, response: Any, agent: str | None = None) -> None:
         """Taint the session if this result is raw untrusted content. Call before the model sees the result."""

@@ -1,18 +1,21 @@
 """Detached turns: a turn keeps running if its client disconnects (phone sleeps, tab closes).
 
 A :class:`TurnRun` buffers every event, so a client can attach at any point and replay from an
-index, then follow live. One run per Thread at a time; a second start gets :class:`Busy`.
+index, then follow live. The words of a block while it is being written are the exception: only a client that
+is attached at that moment gets them (``events.LIVE_ONLY``). One run per Thread at a time; a second start gets
+:class:`Busy`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 from oni.engine.base import Engine, TurnRequest
-from oni.events import Acts, Event, acts
+from oni.events import LIVE_ONLY, Acts, Event, acts
 from oni.trace_store import TraceStore
 
 log = logging.getLogger(__name__)
@@ -32,10 +35,14 @@ class TurnRun:
     stopped: bool = False  # Mohit stopped it (not a failure)
     _cond: asyncio.Condition = field(default_factory=asyncio.Condition, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
+    _followers: list[deque[Event]] = field(default_factory=list, repr=False)  # what each attached client has yet to read
 
     async def publish(self, event: Event) -> None:
         async with self._cond:
-            self.events.append(event)
+            if event.type not in LIVE_ONLY:
+                self.events.append(event)
+            for unread in self._followers:
+                unread.append(event)
             if event.type in FINAL:
                 self.finished = True
             self._cond.notify_all()
@@ -62,18 +69,21 @@ class TurnRun:
 
     async def stream(self, start: int = 0) -> AsyncIterator[Event]:
         """Yield buffered events from ``start``, then follow live until the run ends."""
-        i = start
-        while True:
-            async with self._cond:
-                while i >= len(self.events) and not self.finished:
-                    await self._cond.wait()
-                batch = self.events[i:]
-                done = self.finished and i + len(batch) >= len(self.events)
-            for event in batch:
-                yield event
-            i += len(batch)
-            if done:
-                return
+        unread = deque(self.events[start:])
+        self._followers.append(unread)
+        try:
+            while True:
+                async with self._cond:
+                    while not unread and not self.finished:
+                        await self._cond.wait()
+                    if not unread:
+                        return
+                    batch = list(unread)
+                    unread.clear()
+                for event in batch:
+                    yield event
+        finally:
+            self._followers = [f for f in self._followers if f is not unread]
 
 
 class TurnManager:
@@ -94,6 +104,8 @@ class TurnManager:
 
     def _broadcast(self, thread_id: str, event: Event) -> None:
         for q in self._watchers:
+            if event.type in LIVE_ONLY and q.qsize() > q.maxsize // 2:  # a slow watcher keeps its room for what is stored
+                continue
             try:
                 q.put_nowait((thread_id, event))
             except asyncio.QueueFull:  # a stalled watcher must never slow a turn: drop for it
@@ -160,3 +172,5 @@ class TurnManager:
             task.cancel()
         if tasks:
             await asyncio.wait(tasks, timeout=timeout)
+        if close := getattr(self.engine, "close", None):  # an engine may keep processes for the next message
+            await close()

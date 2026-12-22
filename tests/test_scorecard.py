@@ -9,6 +9,7 @@ from datetime import date, datetime
 import pytest
 
 from evals.scorecard import approval_wait, main, make_window, scorecard, tool_failure
+from oni.approvals import Answer
 from oni.scheduled_tasks import SCHEMA as TASK_SCHEMA
 from oni.scheduler import HKT
 from oni.threads import MESSAGE_COLUMNS, THREAD_COLUMNS
@@ -115,9 +116,10 @@ def test_argument_failures_are_separate_from_other_tool_failures(stores):
     ("Error: pass the note's relative path", "bad_arguments"),
     ('{"result":"Error: MCP error 1: Input validation error"}', "bad_arguments"),
     ('{"result":"Fixed the Error: page"}', None),
+    *[(a.value, "denied") for a in (Answer.DECLINED, Answer.TIMED_OUT, Answer.STOPPED)],
 ])
 def test_an_error_returned_as_text_is_a_failure(preview, why):
-    assert tool_failure({"ok": True, "preview": preview}) == why
+    assert tool_failure({"ok": why != "denied", "preview": preview}) == why
 
 
 def test_speed_leaves_out_approval_waits_failed_turns_subagents_and_jobs(stores):

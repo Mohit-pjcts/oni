@@ -47,6 +47,7 @@ ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (f
 PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
 REQUEUE_SECONDS = 1800  # a restart puts a queued message back only while it is this fresh
+LIVE_TYPES = ("turn.delta", "turn.doing")  # shown while they happen, never stored or replayed
 CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
@@ -133,6 +134,8 @@ class SpaceStream:
                 message_id: int | None = None) -> None:
         event = {"type": type_, "space": space, "message_id": message_id, "data": data or {}, "ts": time.time()}
         for q in list(self._watchers):
+            if type_ in LIVE_TYPES and q.qsize() > q.maxsize // 2:  # half-written words never push out what is stored
+                continue
             with contextlib.suppress(asyncio.QueueFull):  # a stalled dashboard never slows a turn
                 q.put_nowait(event)
 
@@ -499,6 +502,14 @@ class SpaceStream:
             parts.append("The latest messages in this Space (earlier ones: `search_conversations`, the Vault):\n"
                          + "\n\n".join(lines))
         return "\n\n".join(parts)
+
+    async def warm(self, space: str) -> bool:
+        """Mohit is about to write in this Space: let the engine get its session ready. Changes nothing anyone can see."""
+        session = self.threads.open_session(space)
+        if session is None or space in self._running or not hasattr(self.turns.engine, "warm"):
+            return False
+        found, cwd = self._context(space)
+        return await self.turns.engine.warm(TurnRequest(session.id, "", space=found.id if found else None, cwd=cwd))
 
     async def _run(self, item: Item) -> Outcome:
         session = self.threads.session_for(item.space)
