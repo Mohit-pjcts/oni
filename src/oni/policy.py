@@ -58,6 +58,11 @@ ONI_PREFIX = "mcp__oni__"
 # Shell programs that talk to the network. Their output is untrusted; running them with
 # tainted context is also an exfiltration route.
 NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", "sftp", "http", "https"}
+# Words that only start another program, which is the one that counts: ``env curl``, ``sh -c "curl ..."``.
+_STARTERS = {"env", "command", "exec", "time", "nohup", "sudo", "xargs", "nice", "builtin", "then", "do", "else", "if", "while", "until", "!", "{"}
+_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
+# Oni's own switches for approving, untainting and trusting are Mohit's to press, never a shell command's.
+_OWN_SWITCHES = re.compile(r"(?:localhost|127\.|\[?::1\]?|0\.0\.0\.0|:8765)[^\n]*/(?:approvals|trusted\b|spaces/[^\s]*untaint)", re.IGNORECASE)
 
 # --- what counts as outbound / irreversible -------------------------------------------
 
@@ -176,16 +181,26 @@ def _bare(tool_name: str) -> str:
     return tool_name.removeprefix(ONI_PREFIX)
 
 
-def _shell_binaries(command: str) -> set[str]:
-    """Best-effort set of program names a shell command line invokes."""
+def _shell_binaries(command: str, depth: int = 0) -> set[str]:
+    """Best-effort set of program names a shell command line invokes, also through ``env``, ``sh -c`` and the like."""
     names: set[str] = set()
-    for segment in re.split(r"[|;&\n]|\$\(|`", command):
+    for segment in re.split(r"[|;&\n]|[$<>]?\(|`", command):
         try:
             tokens = shlex.split(segment)
         except ValueError:
             tokens = segment.split()
-        if tokens:
-            names.add(Path(tokens[0]).name)
+        while tokens:
+            name = Path(tokens[0]).name
+            names.add(name)
+            rest = tokens[1:]
+            if name in _SHELLS and depth < 3:
+                for text in rest:
+                    names |= _shell_binaries(text, depth + 1)
+            if name not in _STARTERS and not re.match(r"\w+=", tokens[0]):
+                break
+            while rest and rest[0].startswith("-"):  # the starter's own options
+                rest = rest[1:]
+            tokens = rest
     return names
 
 
@@ -262,6 +277,38 @@ def _is_scratch(path: str) -> bool:
     return False
 
 
+# Every argument a tool might take a note or a file from. All are looked at: a call that names a harmless file in one and
+# the protected note in another must not get past.
+_TARGET_KEYS = ("file_path", "notebook_path", "note", "title", "path")
+
+
+def is_trusted_note(target: str) -> bool:
+    """True if this path or note title is Trusted Sources, also through a link or another spelling of the path."""
+    from oni.spaces import TRUSTED_NOTE
+
+    target = target.strip()
+    if Path(target).stem.strip().casefold() == Path(TRUSTED_NOTE).stem.casefold():
+        return True
+    vault = get_settings().vault_dir
+    try:
+        note = (vault / TRUSTED_NOTE).stat()
+    except OSError:
+        return False
+    for candidate in (Path(target).expanduser(), vault / target, vault / f"{target}.md"):
+        try:
+            found = candidate.stat()
+        except (OSError, ValueError):
+            continue
+        if (found.st_dev, found.st_ino) == (note.st_dev, note.st_ino):
+            return True
+    return False
+
+
+def names_trusted_note(command: str) -> bool:
+    """True if a shell command mentions Trusted Sources, however it is quoted."""
+    return "trusted sources" in re.sub(r"\s+", " ", re.sub(r"[\\'\"]", "", command)).casefold()
+
+
 def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) -> Decision:
     """Gate decision for one tool call, given the turn's taint state."""
     tool_input = tool_input or {}
@@ -271,14 +318,15 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     if state.allowlist is not None and not (is_oni and bare in state.allowlist):
         return Decision("deny", f"{bare} is not available to this background job")
 
-    from oni.spaces import TRUSTED_NOTE
-
-    if tool_name in WRITE_BUILTINS or bare in {"update_vault_note", "delete_vault_note", "write_vault_note", "vault_writeback"}:
-        target = next((str(tool_input[k]) for k in ("file_path", "notebook_path", "note", "title", "path") if tool_input.get(k)), "")
-        if Path(target).stem.casefold() == Path(TRUSTED_NOTE).stem.casefold():
-            return Decision("ask", "Changing Trusted Sources needs your approval")
-    if tool_name == "Bash" and "trusted sources" in str(tool_input.get("command", "")).replace("\\", "").casefold():
-        return Decision("ask", "This command references Trusted Sources")
+    writes = tool_name in WRITE_BUILTINS or bare in {"update_vault_note", "delete_vault_note", "write_vault_note", "vault_writeback"}
+    if writes and any(is_trusted_note(str(tool_input[k])) for k in _TARGET_KEYS if tool_input.get(k)):
+        return Decision("ask", "Changing Trusted Sources needs your approval")
+    if tool_name == "Bash":
+        command = str(tool_input.get("command", ""))
+        if _OWN_SWITCHES.search(command):
+            return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot do them for him")
+        if names_trusted_note(command):
+            return Decision("ask", "This command references Trusted Sources")
 
     if is_oni and bare in SEND_ARGS:
         missing = [a for a in SEND_ARGS[bare] if not tool_input.get(a)]
