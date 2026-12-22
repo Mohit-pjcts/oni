@@ -16,6 +16,7 @@ New in v2 (merged Vault plan, stages B-D):
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tempfile
@@ -28,6 +29,7 @@ from oni.vault.embed import Embedder
 from oni.vault.index import (
     FULL_READ_CHARS,
     VaultIndex,
+    card,
     in_reserved_dir,
     outline,
     read_section,
@@ -39,6 +41,7 @@ from oni.vault.rerank import Reranker
 TRASH_DIR_NAME = "_trash"
 INBOX_TITLE = "Inbox"
 LOG_TITLE = "Write-back Log"
+TRUSTED_TITLE = "Oni — Trusted Sources"
 HKT = ZoneInfo("Asia/Hong_Kong")
 
 MAX_RESULTS = 10
@@ -90,13 +93,18 @@ def is_oni_authored(content: str) -> bool:
     return (_frontmatter_field(content, "oni") or "").lower() == "true"
 
 
-def _frontmatter_block(*, created: str, updated: str | None = None, kind: str = "") -> str:
+def _frontmatter_block(*, created: str, updated: str | None = None, kind: str = "", summary: str = "",
+                       aliases: list[str] | None = None) -> str:
     lines = ["---", "oni: true", f"created: {created}"]
     if kind:
         lines.append(f"type: {kind}")
         updated = updated or created
     if updated:
         lines.append(f"updated: {updated}")
+    if names := [" ".join(a.split()) for a in aliases or [] if a.strip()]:
+        lines.append("aliases: " + json.dumps(names, ensure_ascii=False))  # JSON is valid YAML, whatever the text holds
+    if summary.strip():
+        lines.append("summary: " + json.dumps(" ".join(summary.split()), ensure_ascii=False))
     lines.append("---")
     return "\n".join(lines) + "\n\n"
 
@@ -181,7 +189,7 @@ class Vault:
             return []
         return sorted(p for p in self.root.rglob("*.md") if not in_reserved_dir(p, self.root))
 
-    def resolve(self, note: str) -> Path | None:
+    def resolve(self, note: str, *, loosely: bool = True) -> Path | None:
         """Find a Note by relative path (``Projects/Oni.md`` or ``Projects/Oni``) or by exact
         title (filename stem) anywhere in the tree. Never returns a path outside the vault or
         inside a reserved folder."""
@@ -200,7 +208,27 @@ class Vault:
         for p in self.root.rglob("*.md"):
             if p.stem == target and not in_reserved_dir(p, self.root):
                 return p
-        return None
+        return self._resolve_loosely(raw) if loosely else None
+
+    def _resolve_loosely(self, raw: str) -> Path | None:
+        """A path from before the note moved, or another name of it. Only when exactly one note fits, and never the
+        Trusted Sources note, whose protection goes by its own name."""
+        title = Path(raw).name.removesuffix(".md").casefold()
+        by_title, by_name = [], []
+        for p in self.iter_notes():
+            if p.stem == TRUSTED_TITLE:
+                continue
+            if p.stem.casefold() == title:
+                by_title.append(p)
+            elif "/" not in raw:
+                try:
+                    names = card(p.read_text())[0]
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if any(n.casefold() == title for n in names):
+                    by_name.append(p)
+        found = by_title or by_name
+        return found[0] if len(found) == 1 else None
 
     def rel(self, path: Path) -> str:
         return str(path.relative_to(self.root))
@@ -328,15 +356,16 @@ class Vault:
         return [t for _, t in scored[:MAX_RELATED]]
 
     @_mutates
-    def create(self, title: str, content: str, about: str = "") -> str:
+    def create(self, title: str, content: str, about: str = "", summary: str = "", aliases: list[str] | None = None) -> str:
         """``about`` (a key of ``HOMES``) picks the folder in an organized vault; the older layout ignores it."""
         self.root.mkdir(parents=True, exist_ok=True)
         try:
             clean = _sanitize_title(title)
         except ValueError as exc:
             return f"Error: {exc}"
-        if self.resolve(clean) is not None:
-            return f"Error: a note titled '{clean}' already exists. Update it instead."
+        if (same := self.resolve(clean)) is not None:
+            also = "" if same.stem.casefold() == clean.casefold() else f" ('{clean}' is another name of it)"
+            return f"Error: a note titled '{same.stem}' already exists{also}. Update it instead."
         related = self._related(clean)
         body = content.rstrip("\n") + "\n"
         if related:
@@ -344,14 +373,15 @@ class Vault:
         kind = about if about in HOMES else "subject"
         dest = folder(self.root, HOMES.get(kind, "Subjects")) / f"{clean}.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        meta = _frontmatter_block(created=date.today().isoformat(), kind=kind if organized(self.root) else "")
+        meta = _frontmatter_block(created=date.today().isoformat(), kind=kind if organized(self.root) else "",
+                                  summary=summary, aliases=aliases)
         _atomic_write(dest, meta + body)
         if related:
             return f"Created '{self.rel(dest)}', linked to {len(related)} related note(s): {', '.join(related)}."
         return f"Created '{self.rel(dest)}' (no related notes found to link)."
 
     @_mutates
-    def update(self, note: str, content: str) -> str:
+    def update(self, note: str, content: str, summary: str = "") -> str:
         path = self.resolve(note)
         if path is None:
             return f"Error: no note '{note}' found. Create it instead."
@@ -366,13 +396,17 @@ class Vault:
         full = _frontmatter_block(created=created, updated=date.today().isoformat()) + content.rstrip("\n") + "\n"
         if organized(self.root):
             head = current[:current.index("\n---", 3) + 4]
+            if summary.strip():
+                line = "summary: " + json.dumps(" ".join(summary.split()), ensure_ascii=False)
+                kept = re.sub(r"^summary:.*(?:\n[ \t]+.*)*\n", "", head, flags=re.MULTILINE)
+                head = kept[: kept.rindex("\n---")] + "\n" + line + "\n---"
             full = _set_updated(head, date.today().isoformat()) + "\n\n" + content.rstrip("\n") + "\n"
         _atomic_write(path, full)
         return f"Updated '{self.rel(path)}' ({len(current)} -> {len(full)} bytes)."
 
     @_mutates
     def delete(self, note: str) -> str:
-        path = self.resolve(note)
+        path = self.resolve(note, loosely=False)  # by its own name only
         if path is None:
             return f"Error: no note '{note}' found."
         try:

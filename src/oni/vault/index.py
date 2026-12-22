@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 
 from oni.vault.embed import Embedder, NullEmbedder
 from oni.vault.rerank import NullReranker, Reranker
@@ -49,7 +50,8 @@ _RERANK_MIN_TOKENS = 3  # shorter queries are keyword lookups, where the questio
 _RERANK_HYBRID_SHARE = 0.3  # final order = 70% cross-encoder rank + 30% hybrid rank (measured, STEPS 22)
 _LOW_CONFIDENCE_SCORE = -6.0  # best cross-encoder score below this => nothing in the Vault clearly answers the query
 _TITLE_WEIGHT = 0.0  # RRF weight of the note-title overlap ranking (0 = off)
-_LOG_PRIOR = 1.0  # score multiplier for dated-history notes (Daily Logs, Write-back Log, Inbox)
+_LOG_DEMOTION = 2.5  # places a dated log drops in the final order, so the note a fact lives in comes first (STEPS 73)
+_LOG_WORDS = frozenset({"log", "logs", "diary", "daily"})  # unless the question asks for one
 _MIN_COVERAGE = 0.0  # a note needs this idf-weighted share of the query's words in its best passage ...
 _STRONG_DENSE = 1.1  # ... or a dense similarity at least this high, else it is dropped (1.1 = never rescues)
 _LOG_NOTES = ("Write-back Log.md", "Inbox.md")
@@ -81,6 +83,22 @@ def strip_frontmatter(content: str) -> str:
     return _FRONTMATTER.sub("", content, count=1)
 
 
+def card(content: str) -> tuple[list[str], str]:
+    """A note's other names and its one-line summary, from the front matter (``aliases``, ``summary``)."""
+    match = _FRONTMATTER.match(content)
+    if match is None or ("aliases:" not in match[0] and "summary:" not in match[0]):
+        return [], ""
+    try:
+        meta = yaml.safe_load(match[0].strip().strip("-")) or {}
+    except yaml.YAMLError:
+        return [], ""
+    if not isinstance(meta, dict):
+        return [], ""
+    names = meta.get("aliases") or []
+    names = [names] if isinstance(names, str) else names if isinstance(names, list) else []
+    return [str(n) for n in names if n], " ".join(str(meta.get("summary") or "").split())
+
+
 @dataclass(frozen=True)
 class Chunk:
     title: str
@@ -110,6 +128,10 @@ def chunk_note(title: str, relpath: str, content: str) -> list[Chunk]:
     cuts = sorted({0, *(m.start() for m in _SPLIT_HEADING.finditer(body))})
     edges = [*cuts, len(body)]
     chunks: list[Chunk] = []
+    names, summary = card(content)
+    if names or summary:  # a passage of its own, so a nickname or the gist finds the note
+        about = " ".join(filter(None, ["Also called " + ", ".join(names) + "." if names else "", summary]))
+        chunks.append(Chunk(title, relpath, "", 0, 0, 0, f"{title}\n{about}"))
     step = CHUNK_CHARS - CHUNK_OVERLAP
     for s, e in pairwise(edges):
         part = body[s:e]
@@ -376,7 +398,8 @@ class VaultIndex:
 
     @staticmethod
     def _is_log(rel: str) -> bool:
-        return rel.removeprefix("System/") in _LOG_NOTES or rel.removeprefix("Journal/").startswith("Daily Logs/")
+        return (rel.removeprefix("System/") in _LOG_NOTES or rel.removeprefix("Journal/").startswith("Daily Logs/")
+                or rel.endswith("Working Log.md"))
 
     def _title_ranking(self, snap: _Snapshot, query: str) -> list[tuple[str, int]]:
         """Notes whose TITLE words appear in the query, best covered title first (idf-weighted)."""
@@ -437,8 +460,6 @@ class VaultIndex:
             for rank, (rel, chunk_i) in enumerate(ranking, 1):
                 fused[rel] = fused.get(rel, 0.0) + weight / (_RRF_K + rank)
                 best_chunk.setdefault(rel, chunk_i)  # BM25's pick wins when both found the note
-        if _LOG_PRIOR != 1.0:
-            fused = {r: v * (_LOG_PRIOR if self._is_log(r) else 1.0) for r, v in fused.items()}
         ordered = sorted(fused, key=lambda r: -fused[r])
         if _MIN_COVERAGE > 0:
             qt = set(tokenize(query))
@@ -455,13 +476,25 @@ class VaultIndex:
     def _rerank(self, query: str, snap: _Snapshot, notes: list[str], best_chunk: dict[str, int]) -> tuple[list[str], bool]:
         """Re-order the candidate notes with the cross-encoder; also whether the best one scored as relevant."""
         try:
-            scores = self.reranker.score(query, [snap.chunks[best_chunk[r]].text for r in notes])
+            scores = self.reranker.score(query, [self._with_card(snap, r, best_chunk[r]) for r in notes])
         except Exception:
             log.exception("vault rerank failed; keeping the hybrid order")
             return notes, True
         ce_rank = np.argsort(np.argsort(-scores))
         blend = _RERANK_HYBRID_SHARE * np.arange(len(notes)) + (1 - _RERANK_HYBRID_SHARE) * ce_rank
-        return [notes[i] for i in np.argsort(blend, kind="stable")], float(scores.max()) >= _LOW_CONFIDENCE_SCORE
+        order = np.argsort(blend, kind="stable")
+        if not _LOG_WORDS & set(tokenize(query)):
+            place = [p + (_LOG_DEMOTION if self._is_log(notes[i]) else 0.0) for p, i in enumerate(order)]
+            order = order[np.argsort(place, kind="stable")]
+        return [notes[i] for i in order], float(scores.max()) >= _LOW_CONFIDENCE_SCORE
+
+    @staticmethod
+    def _with_card(snap: _Snapshot, rel: str, chunk_i: int) -> str:
+        """A passage with its note's names and summary in front, so the cross-encoder knows whose passage it is."""
+        chunk, first = snap.chunks[chunk_i], snap.chunks[snap.by_note[rel][0]]
+        if first.end or first is chunk or "\n" not in first.text:  # no card, or the card itself matched
+            return chunk.text
+        return first.text + chunk.text[len(chunk.title):]
 
     def read_relevant(self, relpath: str, query: str, *, top_chunks: int = 3, neighbours: int = 1) -> str | None:
         """The ``top_chunks`` chunks of one note best matching ``query``, widened by neighbours and

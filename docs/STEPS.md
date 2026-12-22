@@ -1268,3 +1268,21 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   and Spaces there.
 - 977 tests, Ruff and mypy pass. Tried through the tool on a throwaway copy of the review vault. Not live yet: the running
   tools server has not been restarted, and the real Vault still has the older layout.
+
+## 73. A Vault that stays organized, and a search that knows who a note is about (2026-12-23)
+
+- Reorganizing alone changed no search score, so the work went into what search reads. A note's `aliases` and one-line `summary`
+  are now indexed as a passage of their own and shown to the reranker with every other passage of that note. Dated logs drop
+  2.5 places unless the question asks for a log: they often beat the note the fact lives in.
+- Right note first, reorganized copy before and after: held-out 18 to 23 of 26, dev 35 to 39 of 47, real past searches 17 to
+  26 of 47. Tuned on the last two only. In the first five: 26 of 26 both times, 45 of 47 both times, 36 to 39 of 47. Two of
+  four held-out questions with no answer still look answered, as before. The older layout, which has no summaries, gains only
+  from the log rule (held-out unchanged, dev 38, real 21).
+- Summaries were drafted by Haiku from the notes alone, without the test questions. Names were kept only if they occur in the
+  note and belong to one note.
+- `oni.vault.keeper` runs hourly without a model. It moves misplaced notes home, leaves their text alone, and lists what needs
+  a person in `System/Vault Health.md`. It never merges, edits or deletes, waits while Git is merging, and does nothing in
+  the older layout. Notes are also found by a path from before they moved or by another name, except for deleting.
+- Simulated an agent with an old copy: 42 notes edited and 4 added in the old folders, then merged into the new layout. All
+  edits survived, in the right folders. Without `merge.directoryRenames=true` Git stops and asks about new notes.
+- 986 tests, Ruff and mypy pass. Measured on the review copy. Not live: servers not restarted, real Vault untouched.

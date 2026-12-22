@@ -99,3 +99,25 @@ def test_short_keyword_queries_skip_the_cross_encoder_but_questions_use_it(tmp_p
     assert fake.calls == 0
     v.search("which internship offer pay did I accept")
     assert fake.calls == 1
+
+
+def test_a_log_yields_to_the_note_the_fact_lives_in_unless_a_log_is_asked_for(tmp_path):
+    (tmp_path / "Daily Logs").mkdir()
+    (tmp_path / "Daily Logs/2026-11.md").write_text("# November\n\nBike shipping cost quoted, bike seen, shipping cost again.\n")
+    (tmp_path / "Bikes.md").write_text("# Bikes\n\nThe shipping cost for a bike is 900.\n")
+    v = Vault(tmp_path, embedder=NullEmbedder(), reranker=FakeReranker(["november"]))
+    assert v.search("shipping cost bike abroad")[0].path == "Bikes.md"
+    assert v.search("daily log shipping cost bike")[0].path == "Daily Logs/2026-11.md"
+
+
+def test_the_reranker_sees_whose_passage_it_is(tmp_path):
+    (tmp_path / "Ann.md").write_text("---\naliases: [Annie]\nsummary: A climber.\n---\n# Family\n\nComes from the coast town.\n")
+    seen = []
+
+    class Spy(FakeReranker):
+        def score(self, query, passages):
+            seen.extend(passages)
+            return super().score(query, passages)
+
+    Vault(tmp_path, embedder=NullEmbedder(), reranker=Spy([])).search("which coast town family")
+    assert seen == ["Ann\nAlso called Annie. A climber.\nFamily\n# Family\n\nComes from the coast town.\n"]

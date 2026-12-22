@@ -50,18 +50,21 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     @server.tool()
     def write_vault_note(
         title: str, content: str, about: Literal["person", "project", "course", "life", "subject"] = "subject",
+        summary: str = "", aliases: list[str] | None = None,
     ) -> str:
         """Create a NEW Vault note (Markdown body, no frontmatter; it is added). Related notes are
         linked automatically. Fails if the title exists. `about` files it: a person, a project, a
-        course, "life" (Mohit's own admin, career, preferences), or "subject" for the rest. For a small new fact about Mohit, prefer
+        course, "life" (Mohit's own admin, career, preferences), or "subject" for the rest.
+        `summary` is one plain sentence on what the note answers and `aliases` are other names for its subject
+        (nickname, full name, spellings): both are searched, so always give them. For a small new fact about Mohit, prefer
         `vault_writeback` instead of creating a note."""
-        return vault.create(title, content, about)
+        return vault.create(title, content, about, summary, aliases)
 
     @server.tool()
-    def update_vault_note(note: str, content: str) -> str:
+    def update_vault_note(note: str, content: str, summary: str = "") -> str:
         """Replace the COMPLETE body of a note Oni wrote (read it first and pass the whole new body).
-        Refuses notes without `oni: true`. For adding one fact, use `vault_writeback`."""
-        return vault.update(note, content)
+        Refuses notes without `oni: true`. Pass a new `summary` (one sentence) when what the note says has changed. For adding one fact, use `vault_writeback`."""
+        return vault.update(note, content, summary)
 
     @server.tool()
     def delete_vault_note(note: str) -> str:
