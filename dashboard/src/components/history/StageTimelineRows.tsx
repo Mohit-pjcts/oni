@@ -20,7 +20,7 @@ import { chosenItemText, taskCostUsd, taskTone } from "./stageSummary";
 
 function RawToggle({ value, what }: { value: unknown; what: string }) {
   return (
-    <Disclosure label="raw">
+    <Disclosure label="Raw line">
       <JsonBlock value={value} copyLabel={`raw ${what}`} />
     </Disclosure>
   );

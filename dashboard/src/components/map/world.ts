@@ -12,7 +12,7 @@ const PORTS: Record<string, string> = {
 };
 /** Heights of the contour lines, in overlapping notes. */
 const LEVELS = [0.4, 0.75, 1.15, 1.6, 2.1, 2.7, 3.4, 4.2, 5.1];
-const KEY = "oni-atlas-v5";
+const KEY = "oni-atlas-v6";
 
 export interface Atlas { world: World; find: (p: Place) => number[]; root: string; noteIds: string[] }
 

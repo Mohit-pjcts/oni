@@ -40,7 +40,7 @@ it("says why a due task waits, how the last run went and what became of past one
 it("asks before it cancels, and Keep it changes nothing", async () => {
   await show({ pending: [task("a", { repeat: "daily" })] });
   await act(async () => button(host, "Cancel")!.click());
-  expect(host.querySelector("dialog")?.textContent).toContain("won't run again, neither tomorrow");
+  expect(host.querySelector("dialog")?.textContent).toContain("won't run again. The next time would have been tomorrow");
   await act(async () => button(host, "Keep it")!.click());
   expect(calls.filter((c) => c.startsWith("DELETE"))).toEqual([]);
   await act(async () => button(host, "Cancel")!.click());

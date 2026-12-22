@@ -51,7 +51,7 @@ export default function JournalPanel() {
             {entries.length === 0 ? <p className="muted">Nothing written yet. Today's entry will be the first.</p> : (
               <ul className="rows">{entries.map((e) => (
                 <li key={e.date}><button type="button" className="row-main journal-row" aria-current={e.date === day || undefined} data-testid="journal-entry-row" onClick={() => open(e.date)}>
-                  <strong>{e.date === today ? "Today" : formatDayLong(e.date)}{e.date in unsaved && unsaved[e.date] !== e.content && ", not saved yet"}</strong><span className="muted">{e.content}</span>
+                  <strong>{e.date === today ? "Today" : formatDayLong(e.date)}{e.date in unsaved && unsaved[e.date] !== e.content && ", not saved yet"}</strong><span className="muted">{e.content.replace(/^#+ |\*\*|__|`/gm, "")}</span>
                 </button></li>
               ))}</ul>
             )}

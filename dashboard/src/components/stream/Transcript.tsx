@@ -83,6 +83,14 @@ function Diff({ input }: { input: Record<string, unknown> }) {
   return <>{edits.slice(0, 6).map((e, i) => <pre key={i} className="step-output">{lines(e.old_string, "−", "is-removed")}{lines(e.new_string, "+", "is-added")}</pre>)}</>;
 }
 
+/** A value in words: "app: Numbers, goal: Export the bill". Only what is nested deeper stays as it was sent. */
+export function inWords(v: unknown, depth = 0): string {
+  if (typeof v !== "object" || v === null) return String(v ?? "none");
+  if (depth > 1) return JSON.stringify(v);
+  if (Array.isArray(v)) return v.map((x) => inWords(x, depth + 1)).join(v.some((x) => typeof x === "object") ? "\n" : ", ") || "none";
+  return Object.entries(v).map(([k, x]) => `${k.replace(/_/g, " ")}: ${inWords(x, depth + 1)}`).join(", ");
+}
+
 /** Everything the call was given and gave back: names and values, not JSON. */
 function Detail({ step }: { step: ToolStep }) {
   const input = (step.input && typeof step.input === "object" ? step.input : {}) as Record<string, unknown>;
@@ -93,7 +101,7 @@ function Detail({ step }: { step: ToolStep }) {
     <div className="step-detail">
       <dl>
         <div><dt>Tool</dt><dd><code>{shortTool(step.name)}</code>{step.agent && " used by the researcher"}</dd></div>
-        {Object.entries(input).filter(([k]) => !(edit && /_string$|^edits$/.test(k))).map(([k, v]) => <div key={k}><dt>{k.replace(/_/g, " ")}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}
+        {Object.entries(input).filter(([k]) => !(edit && /_string$|^edits$/.test(k))).map(([k, v]) => <div key={k}><dt>{k.replace(/_/g, " ")}</dt><dd>{inWords(v)}</dd></div>)}
       </dl>
       {edit && <Diff input={input} />}
       <pre className="step-output">{output || (step.status === "pending" ? "Still running" : "Nothing was recorded")}</pre>

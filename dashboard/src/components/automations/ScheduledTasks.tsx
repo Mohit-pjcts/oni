@@ -55,7 +55,7 @@ export function ScheduledTasks() {
       </>}</Shown>
       {cancelling && (
         <Confirm title="Cancel this task?" yes="Cancel task" onClose={() => setCancelling(null)} onYes={async () => { await oni.cancelTask(cancelling.id); await panel.reload(); }}>
-          “{taskTitle(cancelling.prompt)}” {cancelling.status === "running" ? "finishes this run and does not come back." : cancelling.repeat ? `won't run again, neither ${dayTime(cancelling.run_at).replace(/^(To|Yes)/, (d) => d.toLowerCase())} nor later.` : `won't run ${dayTime(cancelling.run_at).replace(/^(To|Yes)/, (d) => d.toLowerCase())}.`}
+          “{taskTitle(cancelling.prompt)}” {cancelling.status === "running" ? "finishes this run and does not come back." : cancelling.repeat ? `won't run again. The next time would have been ${dayTime(cancelling.run_at).replace(/^(To|Yes)/, (d) => d.toLowerCase())}.` : `won't run ${dayTime(cancelling.run_at).replace(/^(To|Yes)/, (d) => d.toLowerCase())}.`}
         </Confirm>
       )}
     </section>

@@ -126,7 +126,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       // A notice lies on the map's top corner: the land moves down from under it.
       const said = phone || open_.current ? 0 : document.querySelector(".notices")?.getBoundingClientRect().bottom ?? 0;
-      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : 3 * rem });
+      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : said > 5 * rem ? 4.75 * rem : 3 * rem });
       drawLeader();
     };
     const load = async () => {

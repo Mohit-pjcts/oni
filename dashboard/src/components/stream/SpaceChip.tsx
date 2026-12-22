@@ -25,7 +25,7 @@ export function SpaceChip({ value, onChange, locked = false, auto = false, allow
       <button type="button" className="space-chip" disabled={locked} data-testid="space-chip" {...t}
               aria-label={allowAuto ? `Where this message goes: ${name}` : `In ${name}. Move it`}
               title={locked ? "Running: stop it, then send again to change its Space" : allowAuto ? "Where this message goes" : "Move this to another Space"}>
-        <span>{name}</span>{!locked && <ChevronDown aria-hidden />}
+        <span>{auto ? <>Oni picks<span className="wide-only"> the Space</span></> : name}</span>{!locked && <ChevronDown aria-hidden />}
       </button>
     )} />
   );

@@ -23,7 +23,7 @@ const KIND: Record<CalendarEvent["kind"], string> = { exam: "Exam", deadline: "D
 
 function relativeDay(from: string, to: string): string {
   const n = daysBetween(from, to);
-  return n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `in ${n} days` : `${-n} days ago`;
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : n > 0 ? `In ${n} days` : `${-n} days ago`;
 }
 
 export default function CalendarPanel() {
@@ -70,7 +70,7 @@ export default function CalendarPanel() {
 
           <aside className="calendar-side" aria-label="The chosen day, and what is due">
             <section>
-              <h3 data-testid="agenda-heading">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected).replace(/^./, (c) => c.toUpperCase())}</p>
+              <h3 data-testid="agenda-heading">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected)}</p>
               {day.length === 0 ? <p className="agenda-none">Nothing on this day.</p> : (
                 <ul className="agenda">{day.map((e) => (
                   <li key={`${e.id}@${selected}`} data-testid="agenda-item" data-kind={e.kind} data-tbc={e.tbc || undefined} style={course(e.course, codes)}>

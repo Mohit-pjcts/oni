@@ -190,7 +190,8 @@ export class MapView {
     const covers = (b: number[]) => { for (let i = 0; i < dots.length; i += 2) if (dots[i] > b[0] - 3 && dots[i] < b[2] + 3 && dots[i + 1] > b[1] && dots[i + 1] < b[3] + 2) return true; return false; };
     for (const { n, lit } of ranked) {
       if (show.size >= MAX_NAMES) break;
-      const [wx, wy] = n.at(), x = vx + wx * s;
+      const [wx, wy] = n.at();
+      let x = vx + wx * s;
       let y = vy + wy * s + n.below;
       const land = n.land, inside = !!land && (land.x1 - land.x0) * s > n.w * 0.8 && (land.y1 - land.y0) * s > n.h * 2.4;
       if (inside) y = vy + ((land!.y0 + land!.y1) / 2) * s - n.h / 2;
@@ -199,8 +200,10 @@ export class MapView {
       const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
       let b = boxAt(y);
       if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
-      if (n.rank === 500 && taken.some((o) => clash(o, b))) {  // a harbour's name moves to the other side of its quay before it gives way
-        y = vy + wy * s + (n.below < 0 ? 4 : -n.h - 12); b = boxAt(y);
+      if (n.rank === 500 && taken.some((o) => clash(o, b))) {  // a harbour's name moves around its quay, and out to sea, before it gives way
+        const quay = x, out = clamp(quay + (quay < vx + ((this.world!.box.x0 + this.world!.box.x1) / 2) * s ? -0.5 : 0.5) * n.w, n.w / 2 + 2, W - Math.max(0, this.insets.right - 36) - n.w / 2 - 2), over = vy + wy * s + (n.below < 0 ? 4 : -n.h - 12);
+        for (const [ax, ay] of [[quay, over], [out, y], [out, over]]) { x = ax; b = boxAt(ay); if (!taken.some((o) => clash(o, b))) { y = ay; break; } }
+        if (taken.some((o) => clash(o, b))) { x = quay; b = boxAt(y); }
       }
       if (taken.some((o) => clash(o, b))) {
         if (!lit) continue;
