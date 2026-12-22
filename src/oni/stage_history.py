@@ -1,5 +1,5 @@
 """Read-only view of Stage's own run history for the dashboard's History panel
-(STEPS.md 158): every Backstage run (the hotkey's and the panel's as well as
+(v1's STEPS.md 158): every Backstage run (the hotkey's and the panel's as well as
 the ones Oni started) and every Onstage question.
 
 **Reads Stage's files, not its HTTP API.** Stage keeps only its last 20 runs

@@ -20,3 +20,7 @@ its recipient is fixed by configuration and is not an argument.
 
 **Why not guard everything:** v1's confirmation fatigue; the guard is placed where an injected
 instruction can do damage (the outward/irreversible edge), not on every call. See `policy.py`.
+
+**Update:** taint now belongs to a Space's session and lasts until it rolls over or Mohit clears it
+([ADR 0011](0011-spaces-replace-threads.md)). Shell commands also run in a macOS sandbox, in a clean session too
+([ADR 0012](0012-macos-holds-every-shell-command.md)).

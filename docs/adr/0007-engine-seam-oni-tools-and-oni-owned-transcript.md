@@ -17,3 +17,6 @@ transcript into the other engine). The seam is `oni.engine.base.Engine`.
 while both engines are supported, only features they share. Phase B (a Codex brain with automatic
 failover) is designed for but NOT built; it is the hedge against the subscription-terms risk in
 ADR 0006, so do not remove the seam as "unused".
+
+**Update, 2026-12-22:** Phase B is built. Codex answers while Claude is at its limit or signed out, with the same tools and the
+same gate (`engine/codex.py`, `engine/failover.py`, `engine/gate.py`).

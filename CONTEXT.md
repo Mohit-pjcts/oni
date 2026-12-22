@@ -1,26 +1,18 @@
 # Oni
 
-Personal AI assistant (Claude API + LangGraph). This file exists to keep this
-project's several distinct persistence mechanisms from being conflated —
-they sound similar in casual conversation ("memory", "notes", "files") but
-are structurally different concepts.
+The words this project uses, and what each one means here. Several things in Oni sound alike in
+conversation ("memory", "notes", "files") and are different things in the code.
 
 ## Language
 
-**Workspace**:
-The sandboxed directory (`workspace/`) that `tools.py`'s `read_file`/
-`write_file` are confined to — the project's original, most restrictive file
-area. Traversal outside it is rejected.
-_Avoid_: vault, disk
-
 **Vault**:
 `~/Documents/OniVault` — a dedicated Obsidian vault that exists purely as
-Oni's own note-store (PLAN.md Phase 27). Distinct from the user's personal
+Oni's own note-store. Distinct from the user's personal
 Obsidian vaults and from this repo's own local
 vault — none of those are read or written by Oni. It is Oni's only long-term memory: nothing in
 the Vault is ever loaded wholesale into context; it's retrieved on demand
 via search, and what Oni learns is written back into it.
-_Avoid_: workspace, disk (the whole-Mac surface `disk_tools.py` covers)
+_Avoid_: workspace, disk
 
 **Note**:
 A single markdown file inside the Vault. May be authored by Oni (carries an
@@ -77,18 +69,18 @@ A source whose contents may enter a session without tainting it. The user mainta
 An internal transcript record for a Space session or background job. A Space can span many sessions over time.
 
 **Chat**:
-A conversation held with the on-device Oni inside the iPhone app (Phase 30).
+A conversation held with the on-device Oni inside v1's iPhone app, which is not ported.
 Stored only on the phone, uses only the five Vault tools, and cannot become a
 Thread or move to the Mac. The Mac phone endpoint uses the Stream.
 _Avoid_: thread, conversation
 
 **Detached turn**:
 A turn started from the iPhone app that the Mac keeps running if the phone's
-connection drops (Phase 31). The stream is only an observer; the app finds the
+connection drops. The stream is only an observer; the app finds the
 finished answer, or a gate waiting for it, when it reopens. Dashboard turns also continue after disconnect.
 _Avoid_: background job, queued turn
 
-## Oni v2 additions
+## The engine, the tools and safety
 
 **Engine**:
 The model runtime that answers a turn: Claude (Agent SDK, on the subscription), or Codex
@@ -102,6 +94,7 @@ _Avoid_: permission check, filter
 
 **Failover**:
 Codex answering while Claude is at its usage limit or signed out. Not used when Claude crashes.
+The transcript is Oni's own, so no context is lost.
 
 **Handover**:
 What Claude had already done for a message when Codex took it over: each call with its outcome.
@@ -125,7 +118,3 @@ structured data, so the main agent never sees the raw text.
 `~/Documents/OniMedia/` — generated images, audio, video and trained models, each with a
 sidecar JSON (prompt, engine, cost, thread). Separate from the Vault, which holds Notes.
 _Avoid_: vault, workspace
-
-**Failover**:
-Switching a Thread to the other Engine when the current one hits its usage limit. The
-Thread's transcript is Oni-owned, so no context is lost.

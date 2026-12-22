@@ -1,7 +1,8 @@
 # Better Oni: baseline, results and ranked plan
 
-22 December 2026. Steps 1 and 2 (measure, then durability and CI) are done on branch `better-oni`. The live servers still
-run the old code. Everything under "Ranked plan" waits for approval.
+Written on 22 December 2026, after the measuring and the durability work, and kept as it was then. The plan was approved and most
+of it is done: the working log, [entries 51 to 55](../STEPS.md), has the results. Note ranking and sending simple requests to Haiku
+were tried or measured and dropped.
 
 ## Baseline and results
 
