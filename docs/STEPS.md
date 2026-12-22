@@ -1374,3 +1374,21 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   ranking is plain word counting, but with this much history a better one would not change what Oni sees.
 - Every conversation with Mohit is searchable. The other 850 messages are Oni's own passes, about 800 of them the failed ones of 19 to 21
   December (entry on outages); since the backoff there are a handful a day.
+
+## 83. Stage plans a whole screen at once, and acts while Mohit speaks (2026-12-23)
+
+- Why: Stage was slow and often wrong. A classifier picked one step at a time from 40 controls; in Brave those 40 were the user's open
+  tabs, so the page's own button was never offered. Now one Haiku call (1 to 2 s) reads the page as an outline and gives every step that
+  screen allows, sees what was already tried, and says done only with words from the screen as proof. Code still carries out each step
+  through the same safety checks. Sonnet is asked only after a repeat.
+- The test (`stage/src/jobs.ts`): 20 everyday jobs on practice pages and Mac apps, checked in code. Before: 9 of 20, typical 19.6 s,
+  $0.0011 a job. After: 19 of 20 in one run, typical 11.5 s, $0.006 a job; the miss was fixed and then passed 4 of 4. Two of the 20
+  (weather, mdn) fell back to Sonnet in that run, 52 s and $0.05 to $0.06 each; without them a job costs about $0.0006.
+- Live mode: the overlay sends the words as they are recognised and Stage carries out each finished order while the talk key is still
+  held. Plain orders need no model. Questions and reminders wait for the whole sentence and go to Oni, and an email is never sent
+  without the click. Tested with a recorded voice through the real recogniser on a separate Stage: the app opened and the site loaded
+  mid-sentence; "work out 317 times 26" was done about 3 s after the last word. Not tried with a live microphone.
+- Found on the way: an option picked in a Brave drop-down from the background left its menu open and hung the whole browser. Fixed.
+- Oni now gives Stage the whole goal per app instead of one step at a time. Live-verified on the real Oni: open a category, then a
+  book, and report its price and stock took one Stage call and 25 s in all, with the right answer. PA commits are allowed since today; that branch
+  (`stage-smarter`) is not pushed, because the repo is public.

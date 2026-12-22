@@ -18,7 +18,7 @@ Python package `oni`, source in `src/oni/`.
 Mohit authorized commits and pushes for THIS repo (2026-12-14): commit in small,
 meaningful steps and push to `origin` (`Mohit-pjcts/oni`). Never force-push, never
 rewrite pushed history, never commit `.env` or any key, token or personal vault
-content. v1's repo keeps its own rule: Claude never commits there.
+content. v1's repo (`PA`, public) also takes commits for Stage since 2026-12-23; ask before pushing it.
 Commit messages: imperative subject, a body that says why. End with the attribution
 trailer from the session reminder.
 
