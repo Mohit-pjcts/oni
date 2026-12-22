@@ -62,7 +62,7 @@ Rollover, idle time and archive trigger updates, subject to the background usage
 **Trusted Source**
 
 A source whose contents may enter a session without tainting it. The user maintains site and sender rules in
-`Oni — Trusted Sources.md`. Untaint clears session taint and releases actions held solely by it.
+`Oni — Trusted Sources.md`. Restoring email permission releases only emails held by this mark.
 
 **Thread**
 
@@ -106,7 +106,7 @@ _Avoid_: plugin, skills (those are instruction files, not tools)
 
 **Tainted turn**:
 A turn in which raw untrusted content (web page, email, message) reached the main
-agent. While tainted, outbound or irreversible actions wait for one click. Reading the
+agent. A tainted session loses standing email permissions. Reading the
 Vault never taints.
 _Avoid_: unsafe, dirty
 

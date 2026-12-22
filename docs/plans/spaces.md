@@ -1,5 +1,10 @@
 # Plan: one stream, Spaces instead of threads (grilled 2026-12-14)
 
+**Amendment, 2026-12-23.** ADR 0013 replaces the conflicting approval and taint rules below, including
+the RunPod exception. Chat, Stage, apps, files, shell and capped work proceed after outside reads.
+Taint suspends standing email permissions. Email, forwarding, calendar mail, changes to protections and the
+final iPhone payment tap still ask. Programs opened through apps may run outside the shell sandbox.
+
 Status: built. Approved 2026-12-14 (with a self-learning router added). Every numbered decision below was put to Mohit one at a time and
 accepted; "default" marks the few I set myself and flagged.
 

@@ -6,6 +6,12 @@ Versions follow [Semantic Versioning](https://semver.org). Until 1.0, anything m
 
 The first version of the rewrite. [Version 1](https://github.com/Mohit-pjcts/assistant) ran on LangGraph and paid per token.
 
+### 2026-12-23
+
+- Chat and desktop work can proceed after outside reads. Email, guest notifications and final payment still ask.
+- Added model-free Stage chat tools and automatic Instagram mention replies with a switch and recent outcomes.
+- Added support for an organized vault layout. Existing vaults stay in place.
+
 ### What it has
 
 - One conversation for the dashboard, voice, the terminal and the phone, filed by Space, with a router that learns from corrections.

@@ -99,7 +99,7 @@ Follow "make my MATH9100 notes shorter" from keystroke to reply.
    Working Log "Now", last four exchanges), sets the working folder to `<space files>/Oni/`, and calls the engine.
 6. **The engine runs the turn.** The Claude Agent SDK starts Claude Code with Oni's system prompt, mounts oni-tools
    with an `X-Oni-Space` header, and streams back thinking, tool calls and text. Up to 40 model turns per message.
-7. **Every tool call passes the gate** (section 7). Most pass silently. Sends and dangerous actions pause the turn and
+7. **Every tool call passes the gate** (section 7). Most pass silently. Email and protected actions pause the turn and
    put an approval card in the Stream, right under the message that caused it.
 8. **Events stream live** to the dashboard over SSE (`/stream/events`): each step appears as a numbered
    line and as a mark on the map, and the reply appears word by word. Every event is also written to the trace store for later inspection.
@@ -193,7 +193,7 @@ So Oni "knows everything" without a long context: recent turns are verbatim, the
 ### Taint belongs to the session
 
 If a Space session reads something untrusted (section 7), it is *tainted* until it rolls over or you
-*untaint* it with the button **It's fine this time**.
+*untaint* it with the button **Restore email permissions**.
 The dashboard says "Being careful in" that Space, with the reasons, and marks its tab.
 
 ---
@@ -318,114 +318,42 @@ matters. The defence lives on the *execution* side, not in trying to filter the 
 
 ### Layer 1: quarantine
 
-The main agent cannot touch the internet. Anything that needs the web goes to the `researcher` subagent, which has only
+The main agent delegates web research. Anything that needs the web goes to the `researcher` subagent, which has only
 web search and fetch, no other tools, and a prompt that treats everything it reads as data. It returns a short summary
 with source URLs, never raw page text, and adds a note if a page tried to instruct it. Even if a page fully
 compromised the researcher, it has nothing to act with.
 
-### Layer 2: taint
+### Email and payment approval
 
-If raw untrusted content still reaches the *main* agent, a `PostToolUse` hook marks the session **tainted**. What counts:
+The same gate applies to both engines and the terminal launcher. Ordinary chat sends, Stage, shell commands,
+Shortcuts, launch jobs, file changes and capped provider calls can proceed even after an outside read.
+Email sends need your click, including forwarding filters, clear email commands or Stage goals, and calendar
+changes that email guests. Apple Calendar edits ask when attendees cannot be checked. Google Calendar edits
+suppress notifications unless requested. The final iPhone purchase tap always asks and shows Stage's screen details.
 
-| Source | Taints? |
-|---|---|
-| Vault reads, files on your Mac, Board, Calendar, Journal | Never |
-| Stage screen reads (Backstage, Onstage, iPhone, forms) | Never (your call: it would cost an approval per step) |
-| Web content in the main agent | Yes, unless the site is in **Trusted Sources** |
-| Email | Only if some sender is not trusted |
-| iMessages | Unless the person is a saved contact |
-| Shell commands using the network (`curl`, `ssh`, ...) | Yes |
+A standing automation permission applies to exact email recipients. Untrusted content suspends that permission.
+The dashboard can restore it or trust the source. Vault reads and general screen reads stay trusted.
+Chat tools read outside messages. Only you may approve changes to Trusted Sources or Oni's code.
 
-**Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.uni.example`) and email patterns
-(`*@uni.example`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
+### What the sandbox protects
 
-You can edit the note by hand in Obsidian. Oni notices a new line within about 20 seconds and asks once, on a card: did you add
-this? Until you say yes, the source counts as a stranger's; a no leaves the note alone and is remembered while the line is there.
-Removing a line needs no question. What you approved is kept in `trusted.json` in Oni's data folder. The first time Oni runs with this rule it
-takes the note as it is.
+On macOS, shell commands cannot connect to Oni's ports, read its environment file or Google logins, or write
+its databases, code or trust rules. Scratch and Space output folders stay writable. Without `sandbox-exec`
+the shell is unavailable. Oni must never press its own approval buttons. Network access is open. A program
+launched through another app may run outside the sandbox, with your privileges. These checks guard against
+mistakes and simple tricks. An indirect email send can evade them. See [ADR 0013](adr/0013-email-approvals.md).
 
-### Layer 3: the gate
+### Instagram mentions
 
-`oni/policy.py` is a set of pure functions. For each tool call it answers allow, ask or deny.
+Set `ONI_INSTAGRAM_ACCOUNT` to the expected account without @. Leave Direct open in Brave. Stage starts on
+demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup. Use
+`list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
 
-| Class | Examples | When it asks |
-|---|---|---|
-| **Always ask** | `send_email`, `send_imessage`, `gmail_modify_labels`, Google Calendar create/update/delete, Apple Calendar create/update, `run_shortcut`, `iphone_confirm`, any edit to Trusted Sources | Every time, tainted or not |
-| **Ask when tainted** | `runpod_*`, ElevenLabs speech/sound/music, `codex_image`, `codex_run`, `delete_vault_note`, writes outside `Oni/`, any shell command | Only after the session read something untrusted |
-| **Ungated by choice** | Board, Vault writes (authorship-checked), Stage tools, `open_url_in_brave`, Apple Calendar delete, `compose_whatsapp` (opens a draft, cannot send), `*_on_phone`, `notify_me` | Never. These were explicit decisions, each recorded in the [working log](STEPS.md) |
-
-Three things hold in a clean session too. A shell command that names a program for controlling other apps (`osascript`, `open`,
-`shortcuts`) asks. A file tool may not write Oni's own records or read its keys. It asks before it changes Oni's code, the Mac's
-login items or your shell's startup files.
-
-A Space's `Oni/` folder counts like scratch: writing there is allowed even when tainted. A clean session is
-unguarded apart from that and the always-ask list.
-
-### The walls: a sandbox around every shell command
-
-The gate reads a command before it runs, but a shell has endless ways to spell one. So macOS itself holds the line. On both
-engines, and in `oni launch`, every shell command runs under `sandbox-exec` with one profile (`engine/sandbox.py`), and so does
-everything the command starts, also after it has detached itself. Everything is allowed except:
-
-| Blocked | Because |
-|---|---|
-| Oni's own ports (8765, 8770), and taking them or 5173 over; `ssh` to this Mac | A command could click Approve on its own card, or call a tool without the gate |
-| Writing in Oni's data folder, except scratch and Space output folders | The databases hold taint and approvals |
-| Writing Trusted Sources, Oni's code, login items, shell startup files | They change what is trusted, or run later without the sandbox |
-| Reading or writing `.env`, the Gmail and Google Calendar logins, Stage's key | With them a command could send mail or spend money itself |
-| Controlling other apps, `launchctl submit` | Those act as you, outside the sandbox |
-
-If you approve a command that names `osascript`, `open` or `shortcuts`, that one command may control apps; the other rules
-stay. Oni's own Mac tools run in the tool server and are not affected. If `sandbox-exec` is missing, no shell command runs.
-
-`codex_run` uses Codex's own sandbox instead. It may not write in a folder that holds a protected place (your home folder, the
-top of the Vault, Oni's repository, its data folder), and it gets neither Oni's keys nor your Codex MCP servers.
-
-**What no longer works in Oni's shell.** macOS allows no sandbox inside a sandbox. Chrome needs `--no-sandbox` and
-`swift build` needs `--disable-sandbox`; `qlmanage`, printing to PDF with Brave and `codex exec` fail. Programs that run with
-owner rights do not start: `sudo`, `su`, `crontab`, `at`, `traceroute` (`ps` and `top` are let through).
-
-**What it does not stop.** Know these before you rely on it:
-
-- The network is open. A command can still send what it can read to any other address: the gate asks first only in a tainted
-  session, and only when it recognises the command. That includes `git push`, `gh` and `ssh` to another machine.
-- Most of your files are readable, also browser profiles and, if Oni has Full Disk Access, the Messages and Mail databases.
-  A shell command that reads those does not taint the session.
-- Programs that already run outside the sandbox and take orders: a Docker socket, a `tmux` server, a local dev server.
-- Files that something else runs later, such as a script in a project that you start yourself.
-- Made-up mouse clicks and key presses, where macOS gave Oni the Accessibility right. Blocking them breaks headless Chrome.
-- A command you approved with `osascript` or `open` in it acts with your rights: read the whole card.
-- `codex_run` without write access can still read files, Oni's keys included.
-
-### Approvals
-
-When the gate says ask, the turn pauses. `approvals.py` publishes an `approval_request`, the dashboard shows a card
-inline under the message that caused it with the *exact* arguments, and `POST /approvals/{id}` resolves it. An
-unanswered request auto-denies after **30 minutes**. A card disappears when its turn ends, because its answer could no longer
-do anything. A page that is not Oni's dashboard cannot press these buttons, and neither can a program on this Mac that comes in
-through its network address. Approvals that exist only because the session is tainted are
-marked, and **It's fine this time** (*untaint*) releases them with one click. Sends to people always ask regardless. You can also click
-**Always trust this site/sender**, which adds it to Trusted Sources and untaints. Untaint is a dashboard click only; it
-is never a tool, so Oni cannot untaint itself.
-
-### Other mechanical limits
-
-- **`iphone_confirm`**: the iPhone's final order or pay tap always needs you, and the card shows what Stage itself
-  reports the final screen is, not what the model claims.
-- **`notify_me`** can message only *your own* handle (fixed by `ONI_NOTIFY_HANDLE`, never a tool argument), so an
-  injected turn cannot use it to message anyone else. That is why it needs no approval.
-- **Background jobs** get a tool allowlist enforced by the gate, and an allowlisted job gets no built-in tools at all.
-- **No voice approval for sends.** Every approval card carries a `voice_approvable` flag, and it is false for anything that sends to another person.
-- **Paid work is capped in code** (section 14).
-- **Mac tools** run fixed AppleScripts as argument lists with `shell=False`; model-supplied text is passed as positional
-  arguments, never interpolated into script source.
-
-### One deliberate exception
-
-Stage tools sit outside the approval gate by decision (your call, v1's log, entry 156): Stage has its own in-code safety (no
-irreversible click the command did not ask for, no typing in password or card fields, files are never deleted, screen
-text is data). The one hard stop kept is `iphone_confirm`. The accepted risk is that a prompt-injected turn could start a
-Backstage run, which is why Stage's own limits matter.
+Automations has an on-by-default switch and recent replies. A first scan records the visible inbox. About
+every 30 seconds, code opens changed chats and checks for new mentions from others. The tool-less Haiku writer
+gets only up to 12 messages from that chat. No post comments. Limits are five attempts per chat and 30 overall
+per Hong Kong day. A claim is recorded before generating. Unknown sends are never retried. Hidden conversations,
+identical previews and bursts beyond visible history can be missed. Keep the inbox open and the Mac unlocked.
 
 ---
 
@@ -470,7 +398,7 @@ Stage is a separate TypeScript service (the computer-use engine) that Oni drives
   invented; submit only when asked).
 
 Stage's own safety rules: no irreversible click the command did not ask for, no typing into password or card fields,
-messages only when asked, files never deleted, and all screen text treated as data. If a Backstage run stalls, Oni must
+messages only when asked, and all screen text treated as data. If a Backstage run stalls, Oni must
 `backstage_look` at the window before retrying, because the run may already have acted and a resend could duplicate it.
 Drafts for WhatsApp use `compose_whatsapp` (opens a pre-filled chat, cannot send), never a Backstage typing run.
 
@@ -490,7 +418,7 @@ open models, training or heavy compute. When something long or costly finishes, 
 **RunPod's cap is mechanical** (ADR 0009). `spend.Ledger.reserve` records an *estimate* in `spend.sqlite` before any paid
 call and refuses past the cap; the pod's real hourly price replaces the estimate; a pod always has a hard deadline
 (`max_hours`, at most 6); at most 2 pods run at once; a watchdog in oni-tools terminates overdue pods; billable calls are
-never retried (an idempotency key per job). It asks no per-job approval, except on a tainted session.
+never retried (an idempotency key per job). Its monthly cap always applies.
 
 **The Media Library** is `~/Documents/OniMedia/`: every generated file at `<kind>/<YYYY-MM>/<stamp>-<slug>.<ext>` with a
 `.json` sidecar (prompt, engine, cost, thread, Space). In a Space turn, media is filed under that Space's `Oni/media/`
@@ -560,7 +488,7 @@ The map is on the left and the Stream on the right.
 | **Board** | Kanban with drag and drop. You and Oni edit the same board; cards show the Space they were made in. |
 | **Journal** | One note per day under `Diary/` in the Vault, written by you in a box (not a chat). Oni can read every entry. |
 | **Brief & alerts** | Settings for the daily brief and calendar change alerts, plus their history. |
-| **Automations** | Scheduled tasks, and recurring goals run unattended, with optional pre-approved sends to exact recipients. Run history shows every tool call. |
+| **Automations** | Scheduled tasks, and recurring goals run unattended, with optional pre-approved emails to exact recipients. Run history shows every tool call. |
 | **Media** | Everything generated, by kind and Space. |
 | **Cost** | How much of each plan is left, and what used it (section 14). |
 
@@ -586,18 +514,15 @@ automations, the brief and scheduled tasks run on Codex; the memory pass and the
 | **Automations** | A goal prompt run daily or on demand | Schedule, or "Run now" |
 | **Router suggestions** | "Make a Space?" | After a longer message that fits nowhere |
 
-**Scheduled tasks** (`scheduled_tasks.py`) run like a message you typed, in the Space they were made in, so a send still waits for a
+**Scheduled tasks** (`scheduled_tasks.py`) run like a message you typed, in the Space they were made in, so email still waits for a
 click. A task counts as done only if its turn succeeded and nothing it asked for was refused. One that is far too late is
 reported as missed instead of acting at an odd hour, and one that a restart cut off is never run a second time.
 
 **Outages** (`outage.py`). When Claude is signed out, or fails several times in a row, background work pauses and you get one
 message on your phone, and one more when it is over. This is plain code, because the broken part is the model.
 
-**Automations are a narrow, deliberate exception to "sends always ask."** An automation can be pre-approved to send an
-iMessage or email, but only to the exact recipients you listed, and only while the run is *clean* (if it reads an email or
-page first, the send asks like any other, and with nobody present that approval times out and is denied). Automations
-are created and changed only through loopback REST endpoints, never through a model tool, so a standing permission must
-come from a human at the Mac. Every run records which tools it called with what arguments, and notifies you.
+Automations can use standing permission for exact email recipients until an untrusted read.
+The settings are available only on this Mac. Chat messages need no standing permission.
 
 The **daily brief** only reads (an allowlist the gate enforces), and the *code*, not the model, delivers it, so quiet hours
 and de-duplication cannot be talked around. **Alerts** are model-free by design: plain code diffs a snapshot, costs no
@@ -749,7 +674,7 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0012** | macOS holds every shell command; the gate only decides what to ask | No reading of a command's text can tell what it will do |
 
 [PLAN.md](PLAN.md) carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
-trusted; messages and email always ask; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage
+trusted; email normally asks; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage
 stays Oni's computer-use engine; the dashboard began as a copy of v1's and was replaced by the
 map (the Atlas) in December 2026.
 
@@ -773,7 +698,7 @@ examples. Delete an example you disagree with from the Space's example list.
 **Trust a site or sender.** Click **Always trust** on the "Being careful" card, or edit `Oni — Trusted Sources.md` yourself in
 Obsidian. (An edit by Oni always asks.)
 
-**Release a tainted session.** Click **It's fine this time** on the "Being careful" card. Anything held only because of taint runs; sends still ask.
+**Release a tainted session.** Click **Restore email permissions** on the "Being careful" card. Only suspended standing email permissions resume.
 
 **Find something said last month.** Press `F`, then search or go to a date. Oni can do the same with `search_conversations`.
 
@@ -800,7 +725,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 | A line says Codex answers | Claude is at its limit or signed out; the line says which. For a sign-out, run `claude auth login`. |
 | Every turn fails fast | `claude auth status` should show `claude.ai`. A stray `ANTHROPIC_API_KEY` in your shell is stripped from the engine, but check `.env`. |
 | A message went to the wrong Space | Click its chip and pick the right one; that teaches the router. |
-| Oni keeps asking to approve things | The session is tainted. Read the card for the reason, then **It's fine this time** or **Always trust**. |
+| Oni keeps asking to approve things | The session is tainted. Read the card for the reason, then **Restore email permissions** or **Always trust**. |
 | A send is blocked "needs your click" | Always-ask action: expected. Approve the card in the Stream. |
 | Claude card on Cost is empty | No turn has run since the backend restarted; send one. |
 | Codex card looks stale | It shows what Codex last reported; it updates when Codex runs again. |
@@ -850,7 +775,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Thread**: an internal transcript record (a Space session, or a background job's).
 **Trash**: the Vault's `_trash/`, where deleted notes go.
 **Trusted Source**: a site or sender that does not taint; listed in `Oni — Trusted Sources.md`.
-**Untaint**: a dashboard click that clears taint and releases actions held only by it.
+**Restore email permissions** clears the mark on the session.
 **Vault**: `~/Documents/OniVault`, Oni's note store and only long-term memory.
 **Working Log**: a Space's short-term memory note, with a rewritten **Now** and an append-only **Log**.
 **Write-back**: saving a durable fact into the Vault with date, source and a log line.

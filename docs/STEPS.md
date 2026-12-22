@@ -1184,3 +1184,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A period inside a moved title confused the evaluator. Fixed the comparison and reran both snapshots.
   Local semantic recall at five stayed 26/26, keyword recall rose from 23 to 24. Generated keyword recall at five
   slipped from 97.4% to 97.2%. Two of four no-hit questions still drew confident semantic results.
+
+## 64. Explain the changed controls (2026-12-23)
+
+- Document the revised permission decisions, residual risk from applications outside the sandbox, and setup and limits
+  for Instagram replies. Keep the account and all private rehearsal data out of this repository.

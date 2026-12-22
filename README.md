@@ -18,12 +18,13 @@ One person built it for one Mac, and it is still changing. [Status](#status) say
 
 ## What is unusual about it
 
-- **It assumes that what it reads may be hostile.** The main agent has no web access. A separate researcher, with nothing but
-  web search and fetch, reads pages and hands back a summary. If a stranger's words still reach the main agent, for example in
-  an email, that conversation is marked *tainted*, and shell commands, spending and deleting notes wait for a click. Texts and
-  emails that Oni sends for you wait every time. [ADR 0008](docs/adr/0008-max-capability-with-taint-gate-and-quarantine.md)
-- **macOS holds the shell, not a list of forbidden words.** Every shell command runs in a `sandbox-exec` profile that keeps it
-  away from Oni's keys, its records and its own Approve button. [ADR 0012](docs/adr/0012-macos-holds-every-shell-command.md)
+- **Email asks for a click.** Chat messages, Stage, apps and commands run without one. Reading untrusted text
+  suspends standing email permissions. Programs opened through apps can escape the shell sandbox.
+  [How the checks work](docs/adr/0013-email-approvals.md)
+- **Instagram mentions** can get short replies in direct and group chats. Set `ONI_INSTAGRAM_ACCOUNT` in
+  `.env` and keep Direct open in Brave with a compatible Stage. Automations shows the switch and recent outcomes.
+  The first scan skips history. Anybody in those chats can trigger a reply. The writer sees only that chat.
+
 - **There are no chats to pick from.** Oni files each message under a *Space* (a course, a project, a trip) and learns from your
   corrections. Each Space keeps a short context and a log of where the work stands.
   [ADR 0011](docs/adr/0011-spaces-replace-threads.md)
@@ -83,7 +84,7 @@ uv sync
 uv run python scripts/demo_stack.py
 ```
 
-Open <http://127.0.0.1:8890>. Type `text Ines yes to the flat` to see it ask, or `look up tide tables` to see it become careful.
+Open <http://127.0.0.1:8890>. Type `email Ines yes to the flat` to see it ask, or `look up tide tables` to see how it handles an outside source.
 Stop it with Ctrl-C; its data goes with it.
 
 ## Run it for real

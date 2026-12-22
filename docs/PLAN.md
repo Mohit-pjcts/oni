@@ -1,5 +1,10 @@
 # Oni v2 — subscription brain + Codex / ElevenLabs / RunPod + Vault upgrade
 
+**Amendment, 2026-12-23.** ADR 0013 replaces the conflicting approval and taint rules below, including
+the RunPod exception. Chat, Stage, apps, files, shell and capped work proceed after outside reads.
+Taint suspends standing email permissions. Email, forwarding, calendar mail, changes to protections and the
+final iPhone payment tap still ask. Programs opened through apps may run outside the shell sandbox.
+
 Status: final merged plan (grilling session 13–14 Dec 2026 + the other AI's Vault plan,
 provider plan and 80-item reel ledger). **No implementation before an exam in
 mid-December.** Mohit commits/pushes; Claude Code never runs git add/commit/push.

@@ -30,11 +30,10 @@ trailer from the session reminder.
 - **One agent + subagents; tools in a standalone `oni-tools` MCP server** (streamable
   HTTP on 127.0.0.1) so the same tools serve the Claude engine, the `oni` terminal
   launcher and, later, Codex. Oni owns the transcript (`oni.threads`).
-- **Permissions: max capability + injection defense.** Built-ins on. Untrusted
-  content is read by tool-less quarantine subagents. A PostToolUse hook taints the
-  turn when raw untrusted content reaches the main agent; while tainted, outbound or
-  irreversible actions (send, delete, spend, network-egress shell, writes outside
-  scratch) wait for one click. Message/email sends always ask. Vault reads never taint.
+- **Permissions**. Chat, Stage, shell, apps and capped work run freely. Email and guest notifications ask.
+  Outside text suspends standing email permissions. Protect Oni's own controls, code, logins and Trusted Sources.
+  The final iPhone payment tap asks. See ADR 0013.
+
 - **Spend:** RunPod never asks but is hard-capped at $20/month (`oni.tools.runpod`
   ledger fails closed). ElevenLabs uses plan credits only, never overage.
 - **Loopback-only** for any endpoint exposing full tool I/O or screen contents.

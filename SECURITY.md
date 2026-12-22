@@ -9,12 +9,14 @@ It is a personal project: nobody outside it has audited it.
 model. Oni assumes that the model may follow them, so the defence is in code, at the point where something would happen.
 
 1. **Quarantine.** The main agent has no web access. A researcher with only web search and fetch reads pages and returns a summary.
-2. **Taint.** When untrusted text still reaches the main agent, the session is marked. Until that is cleared, shell commands, paid
-   work, deleting notes and writing outside Oni's own folders wait for a click.
-3. **Always ask.** Emails and iMessages that Oni sends for you, and changes to a Google calendar, wait for a click every time. The exceptions are an automation that you set up yourself for exact recipients, and
-   notices to your own phone.
-4. **A sandbox around the shell.** macOS keeps every shell command away from Oni's keys, its records, its own servers (so it
-   cannot press Approve), your login items, and other apps.
+2. Untrusted text suspends standing email permission. Email, forwarding filters, guest notifications and
+   the final iPhone payment tap require approval. Chat messages, writes and app control proceed without a click.
+3. On the configured Instagram account, new mentions can trigger a reply to anyone in a direct or group chat.
+   The reply writer has no tools. Up to 12 messages from that chat go to the subscription model.
+4. The shell cannot access Oni's ports or logins or write its databases, source or Trusted Sources.
+   A program started through another app can run outside the sandbox. Explicit email detection in goals and commands
+   guards against mistakes and simple tricks. Indirect sends and other ways to disclose data remain possible.
+
 5. **Hard limits.** RunPod has a monthly cap that is checked before anything is started, and refuses when it cannot check.
 
 **Also covered:** a web page open in your browser cannot use Oni's API, and pages with full tool output answer only to this Mac.
@@ -25,12 +27,12 @@ phone, every device there can use the endpoints that are not limited to this Mac
 
 ## What the sandbox does not stop
 
-- **The network is open.** A command can send what it can read to any other address. The gate asks first only in a tainted session.
+- **The network is open.** A command can send what it can read to any other address.
 - **Most of your files can be read**, browser profiles included, and Messages and Mail if Oni has Full Disk Access.
 - **Programs outside it that take orders**, such as Docker, `tmux` or a local development server.
 - **Files that something else runs later**, such as a script in a project that you start yourself.
 - **Made-up clicks and key presses**, if macOS gave Oni the Accessibility right.
-- **A command you approve** that names `osascript`, `open` or `shortcuts` acts with your rights. Read the whole card.
+- **An app control command** that names `osascript`, `open` or `shortcuts` acts with your rights.
 - **Codex as a coding tool** (`codex_run`) uses Codex's own sandbox. Without write access it can still read files, Oni's keys
   included.
 - **Text on the screen.** What Oni reads through Stage does not taint a session. That was a deliberate choice, for fewer
@@ -38,7 +40,7 @@ phone, every device there can use the endpoints that are not limited to this Mac
 
 `sandbox-exec` is marked as deprecated by Apple. If it is missing, Oni runs no shell command at all.
 [The guide, section 7](docs/ONI-GUIDE.md#7-safety-quarantine-taint-gates) has the details, and
-[ADR 0012](docs/adr/0012-macos-holds-every-shell-command.md) the reasons.
+[ADR 0013](docs/adr/0013-email-approvals.md) the reasons.
 
 ## Reporting a problem
 
