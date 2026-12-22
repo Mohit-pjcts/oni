@@ -12,13 +12,17 @@ Claude only (``TurnRequest.failover``). There is one attempt on each engine, nev
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from datetime import datetime
 
-from oni.engine.base import DoneCall, Engine, Handover, TurnRequest
+from oni.engine.base import STOPPED, Engine, TurnRequest
+from oni.engine.record import TurnRecord
 from oni.events import Event
 from oni.outage import LOGIN, RATE_LIMIT
+from oni.policy import ONI_PREFIX
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
@@ -41,62 +45,54 @@ def _state(kind: str, resets_at: int | None, fix: str) -> str:
     return f"at its usage limit{_when(resets_at)}" if kind == RATE_LIMIT else f"signed out (run `{fix}` on the Mac)"
 
 
-class _Log:
-    """What the first engine did, read from its events."""
+@dataclass
+class _Message:
+    """One message on its way through the engines."""
 
-    def __init__(self) -> None:
-        self.calls: dict[str, DoneCall] = {}
-        self.cards: dict[str, str] = {}  # approval id -> tool
-        self.texts: list[str] = []
-
-    def note(self, event: Event) -> None:
-        data = event.data
-        if data.get("agent") is not None:  # a researcher's raw reads never leave its quarantine
-            return
-        if event.type == "text":
-            self.texts.append(data.get("text", ""))
-        elif event.type == "tool_use":
-            self.calls[data["id"]] = DoneCall(data["name"], data.get("input"))
-        elif event.type == "tool_result" and (call := self.calls.get(data["id"])) is not None:
-            if call.outcome != "refused":
-                call.outcome, call.said = "worked" if data.get("ok") else "failed", str(data.get("preview", ""))
-        elif event.type == "approval_request":
-            self.cards[data["id"]] = data["tool"]
-        elif event.type == "approval_resolved" and not data.get("approved"):
-            waiting = [c for c in self.calls.values() if c.name == self.cards.get(data["id"]) and c.outcome == "unknown"]
-            if waiting:
-                waiting[-1].outcome = "refused"
-
-    def handover(self) -> Handover:
-        return Handover(list(self.calls.values()), "\n\n".join(self.texts))
+    stopped: bool = False  # Mohit pressed Stop, perhaps while neither engine had it
+    engine: Engine | None = None  # the one that has it now
+    over: bool = False  # its last event is out
 
 
 class FailoverEngine:
     def __init__(self, primary: Engine, fallback: Engine, usage: UsageTracker) -> None:
         self.primary, self.fallback, self.usage = primary, fallback, usage
         self.name = primary.name
-        self._stopped: dict[str, bool] = {}  # running threads: did Mohit press Stop?
+        self._messages: dict[str, _Message] = {}  # thread id -> the message it is answering
         usage.stand_in = True
 
-    async def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
-        self._stopped[request.thread_id] = False
+    async def run_turn(self, request: TurnRequest) -> AsyncGenerator[Event]:
+        message = self._messages[request.thread_id] = _Message()
         try:
-            async for event in self._run(request):
-                yield event
+            async with contextlib.aclosing(self._run(request, message)) as events:
+                async for event in events:
+                    message.over = message.over or event.type in ("result", "error")
+                    yield event
         finally:
-            self._stopped.pop(request.thread_id, None)
+            if self._messages.get(request.thread_id) is message:  # not the next message's
+                del self._messages[request.thread_id]
 
-    async def _run(self, request: TurnRequest) -> AsyncIterator[Event]:
+    async def _ask(self, engine: Engine, request: TurnRequest, message: _Message) -> AsyncGenerator[Event]:
+        """One engine's turn, unless Mohit has pressed Stop before it began."""
+        if message.stopped:
+            yield Event("error", dict(STOPPED))
+            return
+        message.engine = engine
+        async with contextlib.aclosing(engine.run_turn(request)) as events:
+            async for event in events:
+                yield event
+
+    async def _run(self, request: TurnRequest, message: _Message) -> AsyncGenerator[Event]:
         if request.failover and (kind := self.usage.claude_blocked()):
             if kind == LOGIN and self.usage.outage is not None:
                 self.usage.outage.probe_within(PROBE_S)
             resets_at = self.usage.snapshot.resets_at if kind == RATE_LIMIT else None
-            async for event in self._switch(request, kind, STILL[kind], resets_at):
+            async for event in self._switch(request, message, kind, STILL[kind], resets_at):
                 yield event
             return
 
-        did, held = _Log(), None
-        async for event in self.primary.run_turn(request):
+        did, held = TurnRecord(), None
+        async for event in self._ask(self.primary, request, message):
             if request.failover and event.type == "error" and event.data.get("kind") in TAKES_OVER:
                 held = event
             elif held is None:
@@ -106,9 +102,6 @@ class FailoverEngine:
                 yield event
         if held is None:
             return
-        if self._stopped.get(request.thread_id):
-            yield Event("error", {"kind": "cancelled", "message": "stopped"})
-            return
         kind = held.data["kind"]
         log.warning("%s cannot go on (%s); %s takes over", self.primary.name, kind, self.fallback.name)
         request.user_recorded = True
@@ -116,15 +109,16 @@ class FailoverEngine:
         if handover.calls or handover.text:
             request.handover = handover
             # A standing yes covers one send, not a second one in other words after the first may have gone out.
-            ran = {c.name.removeprefix("mcp__oni__") for c in handover.calls if c.outcome in ("worked", "unknown")}
-            request.pre_approved = tuple(p for p in request.pre_approved if p.tool not in ran)
-        async for event in self._switch(request, kind, REASON[kind], held.data.get("resets_at")):
+            tried = {c.name.removeprefix(ONI_PREFIX) for c in handover.calls if c.outcome != "refused"}
+            request.pre_approved = tuple(p for p in request.pre_approved if p.tool not in tried)
+        async for event in self._switch(request, message, kind, REASON[kind], held.data.get("resets_at")):
             yield event
 
-    async def _switch(self, request: TurnRequest, kind: str, reason: str, resets_at: int | None) -> AsyncIterator[Event]:
+    async def _switch(self, request: TurnRequest, message: _Message, kind: str, reason: str, resets_at: int | None) -> AsyncGenerator[Event]:
         """Run the turn on the fallback. If that one is blocked too, say so for both, with when it gets better."""
-        yield Event("engine_switch", {"from": self.primary.name, "to": self.fallback.name, "reason": reason, "resets_at": resets_at})
-        async for event in self.fallback.run_turn(request):
+        if not message.stopped:
+            yield Event("engine_switch", {"from": self.primary.name, "to": self.fallback.name, "reason": reason, "resets_at": resets_at})
+        async for event in self._ask(self.fallback, request, message):
             if event.type == "error" and event.data.get("kind") in TAKES_OVER:
                 other, codex_resets = event.data["kind"], event.data.get("resets_at")
                 soonest = min((t for t in (resets_at, codex_resets) if t), default=None)
@@ -138,12 +132,15 @@ class FailoverEngine:
         return sum(engine.untaint(thread_id) for engine in (self.primary, self.fallback) if hasattr(engine, "untaint"))
 
     async def stop(self, thread_id: str) -> bool:
-        running = thread_id in self._stopped
-        if running:
-            self._stopped[thread_id] = True
-        a = await self.primary.stop(thread_id)
-        b = await self.fallback.stop(thread_id)
-        return a or b or running
+        message = self._messages.get(thread_id)
+        if message is None or message.over:
+            for engine in (self.primary, self.fallback):  # nothing to stop, but no card may stay open
+                await engine.stop(thread_id)
+            return False
+        message.stopped = True  # also when no engine has it at this moment: the next one will not begin
+        if message.engine is not None:
+            await message.engine.stop(thread_id)
+        return True
 
     async def warm(self, request: TurnRequest) -> bool:
         """Get the engine that will answer ready, when it has something to get ready."""

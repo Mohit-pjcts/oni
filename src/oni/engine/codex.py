@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import os
 import shutil
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,18 +24,27 @@ from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
 from oni.engine.app_server import AppServer, CodexError, Launch
-from oni.engine.base import DoneCall, Handover, TurnRequest, record_user, take_carryover
+from oni.engine.base import (
+    STOPPED,
+    DoneCall,
+    Handover,
+    TurnRequest,
+    follow,
+    record_user,
+    take_carryover,
+)
 from oni.engine.builtins import SCHEMAS as BUILTINS
 from oni.engine.builtins import Builtins, Output
-from oni.engine.gate import Emit, Gate
+from oni.engine.gate import Gate
+from oni.engine.record import TurnRecord, close_books, handover_text
 from oni.engine.research import bundled_models, research
 from oni.engine.toolbox import FIND, RESEARCH, Mistake, OniTools, Toolbox, ToolServer
 from oni.events import Event
 from oni.outage import ENGINE, RATE_LIMIT
 from oni.phone import action_for
-from oni.policy import ONI_PREFIX, TurnState
-from oni.spaces import load_trusted
+from oni.policy import ONI_PREFIX, TurnState, hard_to_undo
 from oni.threads import ThreadStore
+from oni.trusted import TrustedLedger
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
@@ -50,8 +58,6 @@ SPOKEN = {"talk", "phone"}  # somebody is waiting to hear the answer
 _LOOKS = {"Read", "Glob", "Grep", RESEARCH, FIND}
 _LOOK_WORDS = {"search", "read", "list", "get", "events", "freebusy", "now", "status", "look", "screenshot", "credits", "info", "ls"}
 
-_DONE = object()
-
 
 def only_looks(name: str) -> bool:
     return name in _LOOKS or (name.startswith(ONI_PREFIX) and bool(_LOOK_WORDS & set(name.removeprefix(ONI_PREFIX).split("_"))))
@@ -64,41 +70,31 @@ def _essence(name: str, data: Any) -> Any:
     return data.get("command") if name == "Bash" else {k: v for k, v in data.items() if v not in (None, "", [], {})}
 
 
-def handover_text(handover: Handover) -> str:
-    """What Codex must know about the turn it takes over in the middle."""
-    parts = ["Claude started on this message and had to stop before it was finished. Go on from there."]
-    if handover.calls:
-        parts.append("These calls were already made for this message. Do not make them again:")
-        outcome = {"worked": "it worked", "failed": "it failed", "refused": "it did not run: Mohit's approval was not given",
-                   "unknown": "it may or may not have run; check before you do anything like it, or tell Mohit"}
-        for n, call in enumerate(handover.calls, 1):
-            shown = json.dumps(call.input, ensure_ascii=False, default=str)[:1500]
-            parts.append(f"{n}. {call.name.removeprefix(ONI_PREFIX)} {shown}\n   {outcome[call.outcome]}"
-                         + (f". Result: {call.said}" if call.said else ""))
-    if handover.text:
-        parts.append(f"Mohit has already seen this part of the answer:\n{handover.text[-4000:]}")
-    return "\n\n".join(parts)
-
-
 class _Turn:
     """One running turn: its gate, its tools, and what it has said."""
 
-    def __init__(self, engine: CodexEngine, request: TurnRequest, state: TurnState, emit: Emit, cwd: Path) -> None:
-        self.engine, self.request, self.state, self.emit, self.cwd = engine, request, state, emit, cwd
-        self.gate = Gate(state, engine.approvals, engine.threads, emit, load_trusted(engine.settings.vault_dir))
+    def __init__(self, engine: CodexEngine, request: TurnRequest, state: TurnState, cwd: Path) -> None:
+        self.engine, self.request, self.state, self.cwd = engine, request, state, cwd
+        self.queue: asyncio.Queue[Any] = asyncio.Queue()
+        self.record = TurnRecord()
+        self.gate = Gate(state, engine.approvals, engine.threads, self.emit, TrustedLedger(engine.settings.vault_dir))
         self.builtins = Builtins(cwd, engine.shell_prefix)
         self.box = Toolbox([], request.allowlist)
         self.server: ToolServer | None = None
-        self.stopping = False
         self.task: asyncio.Task[None] | None = None
+        self.ended: str | None = None  # how it is over: "" with an answer, otherwise what went wrong
         self.calls = 0
         self._one_at_a_time = asyncio.Lock()  # nothing else runs while Mohit is being asked
+
+    async def emit(self, event: Event) -> None:
+        self.record.note(event)
+        self.queue.put_nowait(event)
 
     async def on_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         """Codex calls a tool."""
         call_id = f"codex_{params.get('callId') or uuid.uuid4().hex}"
         async with self._one_at_a_time:
-            if self.stopping:
+            if self.state.stopped:
                 out = Output("Mohit stopped this turn.", ok=False)
             elif self.calls >= MAX_CALLS:
                 out = Output("That is the most calls one turn may make. Answer now with what you have.", ok=False)
@@ -113,7 +109,7 @@ class _Turn:
         if isinstance(call, Mistake):
             if call.name:
                 await self.emit(Event("tool_use", {"id": call_id, "name": call.name, "input": call.args, "agent": None}))
-                await self.emit(Event("tool_result", {"id": call_id, "ok": False, "preview": call.message[:400]}))
+                await self.emit(Event("tool_result", {"id": call_id, "ok": False, "ran": False, "preview": call.message[:400]}))
             return Output(call.message, ok=False)
         real, data = call.name, call.args
         if real in BUILTINS:
@@ -121,11 +117,11 @@ class _Turn:
         shown = "ToolSearch" if real == FIND else real  # what Claude's finder is called in the trace and the graph
         await self.emit(Event("tool_use", {"id": call_id, "name": shown, "input": data, "agent": None}))
         out, ran = await self._gated(call_id, shown, data)
-        if ran and (out.ok or real == "Bash"):  # a command that failed may still have printed what it fetched
-            await self.gate.after(real, data, out.text)
+        if ran:
+            await self.gate.after(real, data, out.text, ok=out.ok)
         if ran and out.ok and (action := action_for(real, data)) is not None:
             await self.emit(Event("phone_action", action))
-        await self.emit(Event("tool_result", {"id": call_id, "ok": out.ok, "preview": out.text[:400] + ("…" if len(out.text) > 400 else "")}))
+        await self.emit(Event("tool_result", {"id": call_id, "ok": out.ok, "ran": ran, "preview": out.text[:400] + ("…" if len(out.text) > 400 else "")}))
         if ran and out.ok and (touch := vault_touch(real, data, result_text(out.text), self.engine.settings.vault_dir)):
             await self.emit(Event("vault_touch", {**touch, "agent": None}))
         return out
@@ -134,31 +130,32 @@ class _Turn:
         """Run the call if it may. The second value is whether it ran at all."""
         if self.engine.refuse and (why := self.engine.refuse(name, data, str(self.cwd))):
             return Output(why, ok=False), False
-        if why := self._already_done(name, data):
+        refused, ask = self._already_made(name, data)
+        if why := refused or self.gate.refuses(name, data) or self.builtins.cannot_work(name, data):
             return Output(why, ok=False), False
-        ruling = await self.gate.before(name, data)
+        ruling = await self.gate.before(name, data, call=call_id, ask=ask)
         if not ruling.allowed:
             return Output(ruling.message, ok=False), False
-        if self.stopping:  # stopped while the card was open
-            return Output("Mohit stopped this turn.", ok=False), False
         try:
-            return await self._run(call_id, name, data if ruling.input is None else ruling.input), True
+            return await self._run(call_id, name, data if ruling.input is None else ruling.input, ruling.mac), True
         except Exception as exc:
             log.exception("%s failed", name)
             return Output(f"Error: {str(exc) or type(exc).__name__}. It may have run all the same: check before you try again.", ok=False), True
 
-    def _already_done(self, name: str, data: dict[str, Any]) -> str | None:
-        """The handover text says what Claude did. This makes sure of it for the very same call."""
-        if self.request.handover is None or only_looks(name):
-            return None
-        for call in self.request.handover.calls:
-            if call.outcome in ("worked", "unknown") and call.name == name and _essence(name, call.input) == _essence(name, data):
-                return f"Not run: Claude already made this exact call before you took over ({call.outcome}). {call.said}".strip()
-        return None
+    def _already_made(self, name: str, data: dict[str, Any]) -> tuple[str | None, str | None]:
+        """The handover text says what Claude did. This makes sure of it for the very same call: why it must not run again,
+        or why Mohit has to say yes to it first. An error does not prove that nothing went out."""
+        same = [] if self.request.handover is None or only_looks(name) else [
+            call for call in self.request.handover.calls if call.name == name and _essence(name, call.input) == _essence(name, data)]
+        for call in same:
+            if call.outcome in ("worked", "unknown"):
+                return f"Not run: Claude already made this exact call before you took over ({call.outcome}). {call.said}".strip(), None
+        failed = next((call for call in same if call.outcome == "failed" and hard_to_undo(name)), None)
+        return None, None if failed is None else f"Claude already tried exactly this and it reported an error ({failed.said[:200]}). It may have gone through all the same."
 
-    async def _run(self, call_id: str, name: str, data: dict[str, Any]) -> Output:
+    async def _run(self, call_id: str, name: str, data: dict[str, Any], mac: bool) -> Output:
         if name in BUILTINS:
-            return await self.builtins.run(name, data)
+            return await self.builtins.run(name, data, mac)
         if name == "ToolSearch":
             return Output(self.box.find(data["query"]))
         if name == RESEARCH:
@@ -223,54 +220,56 @@ class CodexEngine:
             return request.model
         return os.environ.get("ONI_CODEX_MODEL") or None
 
-    async def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
+    async def run_turn(self, request: TurnRequest) -> AsyncGenerator[Event]:
         thread = self.threads.get(request.thread_id)
         if thread is None:
             yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
             return
-        prompt = self._prompt(thread.id, request, take_carryover(self.threads, thread))
+        prompt = self._prompt(thread.id, request, take_carryover(self.threads, thread, request))
         record_user(self.threads, thread.id, request)
         cwd = Path(request.cwd) if request.cwd else self.settings.data_dir / "scratch"
         cwd.mkdir(parents=True, exist_ok=True)
-        queue: asyncio.Queue[Any] = asyncio.Queue()
-        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist)
+        cwd = cwd.resolve()
+        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist, cwd=str(cwd))
         for reason in thread.taint_reasons:  # the session's taint carries into every turn, whichever engine read the text
             state.mark(reason)
-        turn = _Turn(self, request, state, queue.put, cwd.resolve())
+        turn = _Turn(self, request, state, cwd)
         self._turns[thread.id] = turn
-        yield Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": self._model(request) or "default"})
-        turn.task = asyncio.create_task(self._drive(turn, prompt, queue))
+        await turn.emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": self._model(request) or "default"}))
+        turn.task = asyncio.create_task(self._drive(turn, prompt))  # before the first event is out: Stop needs it
         try:
-            while (item := await queue.get()) is not _DONE:
-                yield item
+            async with contextlib.aclosing(follow(turn.task, turn.queue, lambda: state.stopped)) as events:
+                async for event in events:
+                    yield event
         finally:
-            if not turn.task.done():
-                turn.task.cancel()
-            await asyncio.gather(turn.task, return_exceptions=True)
+            close_books(self.threads, request, turn.record, turn.ended, state.stopped)
             if self._turns.get(thread.id) is turn:  # not the next turn's: it may have started on this one's result
                 self.approvals.deny_all(thread.id)
                 self._turns.pop(thread.id, None)
 
-    async def _drive(self, turn: _Turn, prompt: str, queue: asyncio.Queue[Any]) -> None:
+    async def _drive(self, turn: _Turn, prompt: str) -> None:
         try:
             async with contextlib.AsyncExitStack() as stack:
                 await self._converse(turn, prompt, stack)
         except asyncio.CancelledError:
-            if not turn.stopping:
+            if not turn.state.stopped:
                 raise
-            await turn.emit(Event("error", {"message": "stopped", "kind": "cancelled"}))
+            await self._failed(turn, CodexError("stopped"))
         except CodexError as exc:
             await self._failed(turn, exc)
         except Exception as exc:  # Oni's own code: surface it, never crash the server
             log.exception("codex engine failed")
             await self._failed(turn, CodexError(str(exc) or type(exc).__name__))
-        finally:
-            queue.put_nowait(_DONE)
 
     async def _failed(self, turn: _Turn, exc: CodexError) -> None:
-        if turn.stopping:
-            await turn.emit(Event("error", {"message": "stopped", "kind": "cancelled"}))
+        if turn.ended is not None:  # the answer is out; only the cleaning up went wrong
             return
+        await self.approvals.withdraw_all(turn.state.thread_id, turn.emit)
+        if turn.state.stopped:
+            turn.ended = "Mohit stopped it"
+            await turn.emit(Event("error", dict(STOPPED)))
+            return
+        turn.ended = f"Codex failed ({exc})"
         resets_at = (exc.resets_at or self.usage.codex.resets_at()) if exc.kind == RATE_LIMIT else None
         if exc.kind != ENGINE:  # at its limit or signed out: the next turn would fail the same way
             self.usage.codex.failed(resets_at)
@@ -300,6 +299,9 @@ class CodexEngine:
             "dynamicTools": turn.box.specs(),
         })
         effort = os.environ.get("ONI_CODEX_EFFORT") or ("low" if request.background or request.channel in SPOKEN else "medium")
+        # Whatever Codex does from here on, a session of Claude's knows nothing of it: the next turn, on either engine, starts
+        # from Oni's transcript. Also when this one fails.
+        self.threads.set_session(thread_id, self.name, None)
         texts: list[str] = []
         async for method, body in app.turn(codex_thread, prompt, ITEMS, effort=effort, model=self._model(request)):
             item = body.get("item") or {}
@@ -310,16 +312,23 @@ class CodexEngine:
                 await turn.emit(Event("text", {"text": item["text"], "agent": None}))
             elif method == "item/completed" and item.get("type") == "reasoning" and (summary := "\n\n".join(item.get("summary") or [])):
                 await turn.emit(Event("thinking", {"text": summary, "agent": None}))
-        if turn.stopping:
+            elif method == "thread/tokenUsage/updated":
+                self._context(thread_id, body)
+        if turn.state.stopped:
             raise CodexError("stopped")
         if not texts:
             raise CodexError("Codex stopped without an answer")
         self.usage.codex.worked()
-        # No session to resume: the next turn, on either engine, starts from Oni's transcript.
-        self.threads.set_session(thread_id, self.name, None)
         self.threads.append(thread_id, "assistant", texts[-1], engine=self.name, channel=request.channel, turn_id=request.turn_id,
                             reply_to=request.user_message_id)
+        turn.ended = ""
         await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts)}))
+
+    def _context(self, thread_id: str, body: dict[str, Any]) -> None:
+        """The size of the prompt so far, which decides when a Space's session rolls over (and its taint ends)."""
+        with contextlib.suppress(AttributeError, TypeError, ValueError):  # bookkeeping never ends a turn
+            if size := int(((body.get("tokenUsage") or {}).get("last") or {}).get("inputTokens") or 0):
+                self.threads.set_context_tokens(thread_id, size)
 
     # ---- Mohit's buttons ----------------------------------------------------------------------------------------
 
@@ -334,11 +343,12 @@ class CodexEngine:
     async def stop(self, thread_id: str) -> bool:
         """End the turn now: nothing waiting is run, and Codex and whatever command it started are killed."""
         turn = self._turns.get(thread_id)
-        self.approvals.deny_all(thread_id)
-        if turn is None or turn.task is None or turn.task.done():
+        if turn is None or turn.ended is not None:
+            self.approvals.deny_all(thread_id)
             return False
-        if not turn.stopping:  # a second press must not cut the cleaning up short
-            turn.stopping = True
+        first, turn.state.stopped = not turn.state.stopped, True  # before denying: a denied call goes on at once
+        self.approvals.deny_all(thread_id)
+        if first and turn.task is not None:  # a second press must not cut the cleaning up short
             turn.task.cancel()
         return True
 

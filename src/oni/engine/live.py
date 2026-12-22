@@ -28,6 +28,8 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from oni.engine.base import to_the_end
+
 log = logging.getLogger(__name__)
 
 IDLE_S = 600.0  # a conversation that pauses longer than this starts a new process
@@ -123,6 +125,11 @@ class LiveProcess:
                 return
 
     @property
+    def asking(self) -> bool:
+        """A message is with the CLI and its answer is not complete yet: only then can the CLI be interrupted."""
+        return self._active
+
+    @property
     def gone(self) -> bool:
         """The process has ended, or is ending."""
         return self._task.done() or not self._inbox.empty()
@@ -144,8 +151,9 @@ class LiveProcess:
         self.spoiled = True
         if not self._task.done() and not self._task.cancelling():  # a second cancel would interrupt the SDK's own clean-up
             self._task.cancel()
-        done, _ = await asyncio.wait([self._task], timeout=CLOSE_S)
-        if not done:
+        waiting = asyncio.create_task(asyncio.wait([self._task], timeout=CLOSE_S))
+        await to_the_end(waiting)
+        if not self._task.done():
             log.warning("a Claude process did not end within %.0f s", CLOSE_S)
 
 

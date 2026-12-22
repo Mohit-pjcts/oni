@@ -15,9 +15,11 @@ Responsibilities:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
-from collections.abc import AsyncIterator, Callable
+import re
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -46,21 +48,23 @@ from claude_agent_sdk.types import McpHttpServerConfig
 from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
-from oni.engine.base import TurnRequest, record_user, take_carryover
-from oni.engine.gate import NO_WEB, Gate
+from oni.engine import sandbox
+from oni.engine.base import STOPPED, TurnRequest, follow, record_user, take_carryover
+from oni.engine.gate import Gate
 from oni.engine.live import LiveProcess, LiveProcesses
+from oni.engine.record import TurnRecord, close_books
 from oni.events import Event
 from oni.outage import ENGINE, OUTAGE_KINDS, RATE_LIMIT, failure_kind
 from oni.phone import action_for
 from oni.policy import TurnState
-from oni.spaces import load_trusted
+from oni.protected import places
 from oni.threads import ThreadStore
+from oni.trusted import TrustedLedger
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
-_DONE = object()
 
 # The built-in tools Oni uses. The rest of Claude Code's set only costs tokens, and AskUserQuestion shows a card Mohit
 # never sees. The web tools are here for the researcher subagent; the hook below keeps the main agent off them.
@@ -75,6 +79,9 @@ FILING = "mcp__oni__vault_writeback"
 DEFAULT_MODEL = "sonnet"
 BACKGROUND_MODEL = "haiku"
 MAX_TURNS = 40
+STOP_S = 5.0  # how long Claude may take to end a stopped turn by itself before its process is ended
+# The CLI's own words when it never started a call: a tool that does not exist, or arguments that do not fit.
+_NEVER_STARTED = re.compile(r"\s*(?:<tool_use_error>)?\s*(?:InputValidationError|Error: No such tool available)")
 
 
 def _prompt(name: str) -> str:
@@ -114,6 +121,32 @@ class _Progress:
         return "\n\n".join([*self.lead, last]) if last else "\n\n".join(self.texts)
 
 
+class _Turn:
+    """One running turn: everything that must not be mixed up with another turn of the same session."""
+
+    def __init__(self, request: TurnRequest, state: TurnState) -> None:
+        self.request, self.state = request, state
+        self.queue: asyncio.Queue[Any] = asyncio.Queue()
+        self.record = TurnRecord()
+        self.progress = _Progress()
+        self.process: LiveProcess | None = None  # the one that has the message, once it does
+        self.task: asyncio.Task[None] | None = None
+        self.ended: str | None = None  # how it is over: "" when Claude's session has all of it, otherwise what went wrong
+
+    async def emit(self, event: Event) -> None:
+        self.record.note(event)
+        self.queue.put_nowait(event)
+
+
+def _deny(reason: str) -> dict[str, Any]:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
+
+
+def _hidden() -> list[str]:
+    """Rules for the CLI's own searches: a Grep through a folder must skip the keys in it, which the gate cannot see."""
+    return [f"Read(/{path}{below})" for path in places().secret for below in ("", "/**")]
+
+
 class ClaudeEngine:
     """Runs turns through the Claude Agent SDK."""
 
@@ -126,21 +159,20 @@ class ClaudeEngine:
         usage: UsageTracker,
         settings: Settings | None = None,
         client_factory: Callable[..., Any] = ClaudeSDKClient,
+        shell_prefix: str | None = None,  # the evals' own sandbox, in place of Oni's: macOS allows only one
     ) -> None:
         self.threads = threads
         self.approvals = approvals
         self.usage = usage
         self.settings = settings or get_settings()
         self._client_factory = client_factory
-        self._running: dict[str, LiveProcess] = {}
+        self.shell_prefix = shell_prefix
+        self._turns: dict[str, _Turn] = {}  # thread id -> its running turn
         self._live = LiveProcesses()
         # Two turns of one session never use it at the same time, not even while the first one is only cleaning up.
         self._sessions: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._phone_pending: dict[str, dict[str, Any]] = {}  # tool_use id -> action, until its result arrives
         self._calls: dict[str, tuple[str, Any, Any]] = {}  # tool_use id -> (name, input, agent), until its result arrives
-        self._states: dict[str, TurnState] = {}  # thread id -> the running turn's gate state (for Untaint)
-        self._requests: dict[str, TurnRequest] = {}  # thread id -> the running turn's request
-        self._stopping: set[str] = set()  # threads whose running turn Mohit stopped: its errors mean nothing
 
     # ------------------------------------------------------------------ options
 
@@ -157,42 +189,48 @@ class ClaudeEngine:
         """Isolated options for one turn. Pure apart from reading prompt files."""
         scratch = Path(cwd) if cwd else self.settings.data_dir / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
-        gate = Gate(state, self.approvals, self.threads, emit, load_trusted(self.settings.vault_dir))
+        state.cwd = str(scratch.resolve())
+        gate = Gate(state, self.approvals, self.threads, emit, TrustedLedger(self.settings.vault_dir))
 
         async def pre_tool_use(input_data, tool_use_id, context):
-            # Checked here too: the CLI can allow a web tool by itself, without asking can_use_tool.
-            if gate.quarantined(input_data.get("tool_name", ""), input_data.get("agent_id")):
-                return {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": NO_WEB,
-                    }
-                }
+            tool, tool_input = input_data.get("tool_name", ""), input_data.get("tool_input") or {}
+            state.cwd = input_data.get("cwd") or state.cwd  # a `cd` in the shell moves it
+            # What can never run is refused here too: the CLI lets some tools and commands run without asking can_use_tool.
+            why = gate.refuses(tool, tool_input, input_data.get("agent_id"))
             # A turn ends when the main agent stops talking, and a background subagent's result would arrive after
             # that with nowhere to go (a scheduled weather text and a Japan-trip board task both stopped at "I'll
             # do it once the researcher reports back"). Subagents must run in the foreground so the turn waits.
-            if input_data.get("tool_name") in ("Agent", "Task") and (input_data.get("tool_input") or {}).get("run_in_background"):
-                return {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": "Do not run subagents in the background: call it again without "
-                                                    "run_in_background and wait for its result in this turn.",
-                    }
-                }
-            return {}
+            if not why and tool in ("Agent", "Task") and tool_input.get("run_in_background"):
+                why = "Do not run subagents in the background: call it again without run_in_background and wait for its result in this turn."
+            if not why:
+                return {}
+            state.never_ran.add(tool_use_id or "")
+            return _deny(why)
+
+        def advice(event: str, tool: str, output: Any) -> dict[str, Any]:
+            hint = sandbox.hint(str(output)) if tool == "Bash" else None
+            return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": hint}} if hint else {}
 
         async def post_tool_use(input_data, tool_use_id, context):
-            await gate.after(input_data.get("tool_name", ""), input_data.get("tool_input"), input_data.get("tool_response"),
-                             input_data.get("agent_id"))
-            return {}
+            tool, response = input_data.get("tool_name", ""), input_data.get("tool_response")
+            await gate.after(tool, input_data.get("tool_input"), response, input_data.get("agent_id"))
+            return advice("PostToolUse", tool, response)
+
+        async def post_tool_use_failure(input_data, tool_use_id, context):
+            tool, error = input_data.get("tool_name", ""), str(input_data.get("error") or "")
+            if (tool_use_id or "") in state.never_ran or _NEVER_STARTED.match(error):
+                return {}
+            await gate.after(tool, input_data.get("tool_input"), error, input_data.get("agent_id"), ok=False)
+            return advice("PostToolUseFailure", tool, error)
 
         async def can_use_tool(tool_name, tool_input, ctx):
-            ruling = await gate.before(tool_name, tool_input, ctx.agent_id)
-            if ruling.allowed:
-                return PermissionResultAllow(updated_input=ruling.input)
-            return PermissionResultDeny(message=ruling.message)
+            ruling = await gate.before(tool_name, tool_input, ctx.agent_id, call=ctx.tool_use_id)
+            if not ruling.allowed:
+                state.never_ran.add(ctx.tool_use_id or "")
+                return PermissionResultDeny(message=ruling.message)
+            if ruling.mac and not self.shell_prefix:
+                return PermissionResultAllow(updated_input={**tool_input, "command": sandbox.grant(tool_input["command"])})
+            return PermissionResultAllow(updated_input=ruling.input)
 
         headers = {"X-Oni-Space": space} if space else {}
         if state.allowlist is not None:  # without ToolSearch every schema is sent, so offer only what the job may call
@@ -207,10 +245,11 @@ class ClaudeEngine:
             tools=[] if state.allowlist is not None else BUILTINS,
             can_use_tool=can_use_tool,
             # Session-only Claude Code schedulers silently lose the task (a 1:00am call never ran); use schedule_task.
-            disallowed_tools=["CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"],
+            disallowed_tools=["CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger", *_hidden()],
             hooks={
                 "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
                 "PostToolUse": [HookMatcher(hooks=[post_tool_use])],
+                "PostToolUseFailure": [HookMatcher(hooks=[post_tool_use_failure])],
             },
             # The Space header lets oni-tools file media under that Space's Oni/media/ (it resolves the
             # folder from its own registry; no path travels in the header).
@@ -232,13 +271,19 @@ class ClaudeEngine:
             resume=resume,
             max_turns=MAX_TURNS,
             cwd=str(scratch),
-            env=engine_env() | CLI_ENV,
+            env=engine_env() | CLI_ENV | self._shell_env(),
             include_partial_messages=watched,  # nobody watches a background job write
         )
 
+    def _shell_env(self) -> dict[str, str]:
+        """How the CLI starts its shell commands: through the sandbox. Without one the gate refuses every command."""
+        if self.shell_prefix is None and sandbox.missing():
+            return {}
+        return {"CLAUDE_CODE_SHELL_PREFIX": self.shell_prefix or sandbox.install(), "SHELL": sandbox.SHELL}
+
     # ------------------------------------------------------------------ turns
 
-    async def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
+    async def run_turn(self, request: TurnRequest) -> AsyncGenerator[Event]:
         thread = self.threads.get(request.thread_id)
         if thread is None:
             yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
@@ -259,47 +304,34 @@ class ClaudeEngine:
             )
         elif resume is None and request.preamble:
             prompt = f"{request.preamble}\n\n---\nNew message from Mohit:\n{request.prompt}"
-        if carry := take_carryover(self.threads, thread):
+        if carry := take_carryover(self.threads, thread, request):
             prompt = carry + prompt
         record_user(self.threads, thread.id, request)
-
-        queue: asyncio.Queue[Any] = asyncio.Queue()
-
-        async def emit(event: Event) -> None:
-            await queue.put(event)
 
         state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist)
         for reason in thread.taint_reasons:  # the session's taint carries into every turn until rollover/Untaint
             state.mark(reason)
-        self._states[thread.id] = state
-        self._requests[thread.id] = request
-        self._stopping.discard(thread.id)
+        turn = _Turn(request, state)
+        self._turns[thread.id] = turn
         model = self._model(request)
-        options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space,
+        options = self.build_options(state, turn.emit, resume, model, cwd=request.cwd, space=request.space,
                                      watched=not request.background)
-        await emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
+        await turn.emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
         # Only a conversation has a next message worth waiting for. A task with sends approved in advance, or a job, gets a
         # process of its own that ends with it.
         keep = thread.kind == "space" and not request.background and not request.pre_approved and request.allowlist is None
-        task = asyncio.create_task(self._drive(prompt, options, state, emit, keep))
+        turn.task = asyncio.create_task(self._drive(turn, prompt, options, keep))  # before the first event is out: Stop needs it
         try:
-            while True:
-                item = await queue.get()
-                if item is _DONE:
-                    break
-                yield item
+            async with contextlib.aclosing(follow(turn.task, turn.queue, lambda: state.stopped)) as events:
+                async for event in events:
+                    yield event
         finally:
-            if not task.done():
-                task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            close_books(self.threads, request, turn.record, turn.ended, state.stopped)
             # Clean up only what is still THIS turn's: the next turn on the same session may already have started
             # (its caller sees our ``result`` event before this generator finishes), and must keep its state.
-            if self._requests.get(thread.id) is request:
+            if self._turns.get(thread.id) is turn:
                 self.approvals.deny_all(thread.id)
-                self._running.pop(thread.id, None)
-                self._states.pop(thread.id, None)
-                self._requests.pop(thread.id, None)
-                self._stopping.discard(thread.id)
+                self._turns.pop(thread.id, None)
 
     @staticmethod
     def _model(request: TurnRequest) -> str:
@@ -328,16 +360,14 @@ class ClaudeEngine:
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""
         self.threads.clear_taint(thread_id)
-        if (state := self._states.get(thread_id)) is not None:
-            state.tainted = False
-            state.taint_reasons.clear()
+        if (turn := self._turns.get(thread_id)) is not None:
+            turn.state.tainted = False
+            turn.state.taint_reasons.clear()
         return self.approvals.release_taint(thread_id)
 
-    async def _drive(
-        self, prompt: str, options: ClaudeAgentOptions, state: TurnState, emit: Callable[[Event], Any], keep: bool
-    ) -> None:
+    async def _drive(self, turn: _Turn, prompt: str, options: ClaudeAgentOptions, keep: bool) -> None:
         """Run one message on the session's live process, or on a new one, and decide whether that process may stay."""
-        thread_id, progress = state.thread_id, _Progress()
+        thread_id, progress, state = turn.state.thread_id, turn.progress, turn.state
         process: LiveProcess | None = None
         try:
             async with self._sessions.setdefault(thread_id, asyncio.Lock()):
@@ -346,60 +376,66 @@ class ClaudeEngine:
                         for reason in thread.taint_reasons:  # again: the turn before may have ended only now
                             state.mark(reason)
                     process = await self._live.take(thread_id, options if keep else None)
-                    if process is not None and not await self._answer(process, prompt, options, thread_id, progress, emit, True):
+                    if process is not None and not await self._answer(turn, process, prompt, options, True):
                         await process.close()  # it had died while it waited, and never got the message
                         process = None
                     if process is None:
                         process = LiveProcess(self._client_factory, options)
-                        await self._answer(process, prompt, options, thread_id, progress, emit, False)
+                        await self._answer(turn, process, prompt, options, False)
                     if not progress.ended:  # the CLI went away without a word: that is a failure, not an empty answer
-                        await self._failed(thread_id, ENGINE, "Claude stopped before finishing", emit)
+                        await self._failed(turn, ENGINE, "Claude stopped before finishing")
                 except Exception as exc:  # engine/transport failure: surface it, never crash the server
                     log.exception("claude engine failed")
                     message = str(exc) or type(exc).__name__
                     if progress.handling:
-                        await emit(Event("error", {"message": message, "kind": ENGINE}))
+                        await self._failed(turn, ENGINE, message, claude=False)
                     elif not progress.ended:  # after the result the turn's outcome is already known
-                        kind = failure_kind(progress.error, getattr(exc, "api_error_status", None), message)
-                        await self._failed(thread_id, kind, message, emit)
+                        await self._failed(turn, failure_kind(progress.error, getattr(exc, "api_error_status", None), message), message)
                 finally:
                     if process is not None:
-                        clean = progress.ended and not progress.failed and not process.spoiled and thread_id not in self._stopping
+                        clean = progress.ended and not progress.failed and not process.spoiled and not state.stopped
                         if keep and clean and not any(p.thread_id == thread_id for p in self.approvals.pending()):
                             self._live.keep(thread_id, process)
                         else:
                             await process.close()
-        finally:
-            await emit(_DONE)  # type: ignore[arg-type]
+        except asyncio.CancelledError:
+            if not state.stopped:  # the server goes down
+                raise
+            if not progress.ended:
+                await self._failed(turn, ENGINE, "stopped")
 
-    async def _answer(self, process: LiveProcess, prompt: str, options: ClaudeAgentOptions, thread_id: str,
-                      progress: _Progress, emit: Callable[[Event], Any], waited: bool) -> bool:
+    async def _answer(self, turn: _Turn, process: LiveProcess, prompt: str, options: ClaudeAgentOptions, waited: bool) -> bool:
         """Ask the process and pass on what it says. False: it had waited, and was gone before it saw the message."""
-        self._running[thread_id] = process
+        turn.process, progress = process, turn.progress
         heard = False
         try:
             async for msg in process.ask(prompt, options):
                 heard = heard or not isinstance(msg, SystemMessage)
                 progress.handling = True
-                await self._translate(msg, thread_id, progress, emit, process)
+                await self._translate(msg, turn, process)
                 progress.handling = False
         except Exception:
             if heard or progress.handling or not waited:
                 raise
             log.info("the live Claude process was gone; starting a new one", exc_info=True)
-        return heard or not waited or thread_id in self._stopping
+        return heard or not waited or turn.state.stopped
 
     async def close(self) -> None:
         """The server is going down: end the processes that wait for a next message."""
         await self._live.close()
 
-    async def _failed(self, thread_id: str, kind: str, message: str, emit: Callable[[Event], Any]) -> None:
-        """End a turn with an error event, after telling the outage monitor (so whoever sees the event sees the outage)."""
-        if thread_id in self._stopping:
-            await emit(Event("error", {"kind": "cancelled", "message": "stopped"}))
+    async def _failed(self, turn: _Turn, kind: str, message: str, claude: bool = True) -> None:
+        """End a turn with an error event, after telling the outage monitor (so whoever sees the event sees the outage).
+        ``claude``: the failure is Claude's, not Oni's own."""
+        await self.approvals.withdraw_all(turn.state.thread_id, turn.emit)
+        if turn.ended is None:
+            turn.ended = "Mohit stopped it" if turn.state.stopped else f"Claude failed ({message[:200]})"
+        if turn.state.stopped:
+            await turn.emit(Event("error", dict(STOPPED)))
             return
-        self._report(kind, message)
-        await emit(Event("error", {
+        if claude:
+            self._report(kind, message)
+        await turn.emit(Event("error", {
             "kind": kind if kind in (RATE_LIMIT, *OUTAGE_KINDS) else ENGINE,
             "message": message,
             "resets_at": self.usage.snapshot.resets_at if kind == RATE_LIMIT else None,
@@ -418,15 +454,9 @@ class ClaudeEngine:
         except Exception:
             log.exception("outage bookkeeping failed")
 
-    async def _translate(
-        self,
-        msg: Any,
-        thread_id: str,
-        progress: _Progress,
-        emit: Callable[[Event], Any],
-        process: LiveProcess,
-    ) -> None:
+    async def _translate(self, msg: Any, turn: _Turn, process: LiveProcess) -> None:
         """Turn one SDK message into zero or more events."""
+        progress, emit, thread_id = turn.progress, turn.emit, turn.state.thread_id
         if isinstance(msg, StreamEvent):
             if msg.parent_tool_use_id is None:  # a subagent's half-written words are not the reply
                 await self._partial(msg.event, progress, emit)
@@ -447,7 +477,11 @@ class ClaudeEngine:
             return
 
         if isinstance(msg, RateLimitEvent):
-            snap = self.usage.update(msg.rate_limit_info.raw)
+            try:
+                snap = self.usage.update(msg.rate_limit_info.raw)
+            except Exception:  # bookkeeping never ends a turn
+                log.exception("could not read Claude's limits")
+                return
             await emit(Event("usage", {
                 "five_hour": snap.five_hour, "seven_day": snap.seven_day,
                 "status": snap.status, "resets_at": snap.resets_at,
@@ -460,11 +494,7 @@ class ClaudeEngine:
                 progress.error = msg.error
                 progress.error_text = "\n".join(b.text for b in msg.content if isinstance(b, TextBlock)) if msg.error else ""
             if agent is None and msg.usage:
-                # The prompt size of the main agent's latest call is the session's context size (rollover check).
-                u = msg.usage
-                size = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-                if size:
-                    self.threads.set_context_tokens(thread_id, size)
+                self._context(thread_id, msg.usage)
             for block in msg.content:
                 if isinstance(block, TextBlock) and block.text.strip():
                     if msg.error:  # the CLI reporting a problem, not something Oni said
@@ -490,9 +520,11 @@ class ClaudeEngine:
                 if isinstance(block, ToolResultBlock):
                     if (action := self._phone_pending.pop(block.tool_use_id, None)) and not block.is_error:
                         await emit(Event("phone_action", action))
+                    never = block.tool_use_id in turn.state.never_ran or (block.is_error and _NEVER_STARTED.match(result_text(block.content)))
                     await emit(Event("tool_result", {
                         "id": block.tool_use_id,
                         "ok": not block.is_error,
+                        "ran": not never,
                         "preview": _preview(block.content),
                     }))
                     name, tool_input, agent = self._calls.pop(block.tool_use_id, ("", None, None))
@@ -504,25 +536,33 @@ class ClaudeEngine:
             progress.ended = True
             failed = progress.failed = msg.is_error or progress.error is not None
             final = msg.result if failed and msg.result else progress.reply(msg.result)
+            turn.ended = ""
             self.threads.set_session(thread_id, self.name, msg.session_id)
             if final and not failed:  # an error's text ("limit reached") is not part of the conversation
-                req = self._requests.get(thread_id)
+                req = turn.request
                 self.threads.append(thread_id, "assistant", final, engine=self.name,
-                                    channel=req.channel if req else None, turn_id=req.turn_id if req else None,
-                                    reply_to=req.user_message_id if req else None)
+                                    channel=req.channel, turn_id=req.turn_id, reply_to=req.user_message_id)
             if failed:
                 said = msg.result if msg.is_error else None  # without the flag the result is Oni's own answer
                 message = said or "; ".join(msg.errors or []) or progress.error_text or "the engine reported an error"
                 if msg.subtype == "error_max_turns":  # Claude worked fine, for too long
                     self._report(None)
-                await self._failed(thread_id, failure_kind(progress.error, msg.api_error_status, message, msg.subtype), message, emit)
-            elif thread_id not in self._stopping:
+                await self._failed(turn, failure_kind(progress.error, msg.api_error_status, message, msg.subtype), message)
+            elif not turn.state.stopped:
                 self._report(None)
             await emit(Event("result", {
                 "text": final, "session_id": msg.session_id, "is_error": failed,
                 "cost_usd": msg.total_cost_usd,  # the session's running total; TraceStore works out the turn's share
                 "turns": msg.num_turns,
             }))
+
+    def _context(self, thread_id: str, usage: dict[str, Any]) -> None:
+        """The prompt size of the main agent's latest call is the session's context size (rollover check)."""
+        try:
+            if size := sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")):
+                self.threads.set_context_tokens(thread_id, size)
+        except Exception:  # bookkeeping never ends a turn
+            log.exception("could not note the session's size")
 
     @staticmethod
     async def _partial(raw: dict[str, Any], progress: _Progress, emit: Callable[[Event], Any]) -> None:
@@ -543,14 +583,27 @@ class ClaudeEngine:
             await emit(Event("doing", {"what": doing[0], "tool": doing[1]}))
 
     async def stop(self, thread_id: str) -> bool:
-        """Interrupt a running turn and deny any approval it is waiting on."""
-        process = self._running.get(thread_id)
-        client = process.client if process else None  # None while it is still starting
-        if process is not None and client is not None:
-            process.spoiled = True  # an interrupted conversation does not go on in the same process
-            self._stopping.add(thread_id)  # before denying: the turn can end while the interrupt is on its way
-        self.approvals.deny_all(thread_id)
-        if client is None:
+        """End the running turn, whatever it is doing: waiting for the session or for the CLI to start, thinking, running a
+        tool, or waiting for Mohit."""
+        turn = self._turns.get(thread_id)
+        if turn is None or turn.ended is not None:
+            self.approvals.deny_all(thread_id)
             return False
-        await client.interrupt()
+        first, turn.state.stopped = not turn.state.stopped, True  # before denying: a denied call goes on at once
+        self.approvals.deny_all(thread_id)
+        if not first or turn.task is None:  # a second press must not cut the cleaning up short
+            return True
+        process = turn.process
+        if process is None or not process.asking:  # Claude has not seen the message, and never will
+            turn.task.cancel()
+            return True
+        process.spoiled = True  # an interrupted conversation does not go on in the same process
+        # Interrupted, Claude writes a proper end into its session. If it does not do so soon, its process is ended.
+        late = asyncio.get_running_loop().call_later(STOP_S, turn.task.cancel)
+        turn.task.add_done_callback(lambda _: late.cancel())
+        try:
+            await asyncio.wait_for(process.client.interrupt(), STOP_S)
+        except Exception:
+            log.warning("could not interrupt Claude; ending its process", exc_info=True)
+            turn.task.cancel()
         return True

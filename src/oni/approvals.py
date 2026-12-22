@@ -64,8 +64,11 @@ class ApprovalBroker:
         emit: Callable[[Event], Awaitable[None]],
         voice_approvable: bool = False,
         taint_only: bool = False,
+        call: str | None = None,
+        wait_forever: bool = False,
     ) -> Answer:
-        """Ask for approval and wait. The answer is true only on an explicit Approve."""
+        """Ask for approval and wait. The answer is true only on an explicit Approve. ``call`` is the id of the tool call
+        this is about: two calls of one tool can wait at the same time."""
         loop = asyncio.get_running_loop()
         approval = PendingApproval(
             id=uuid.uuid4().hex[:10],
@@ -87,17 +90,33 @@ class ApprovalBroker:
                     "reason": reason,
                     "voice_approvable": voice_approvable,
                     "taint_only": taint_only,
+                    "call": call,
                 },
             )
         )
         try:
-            answer = await asyncio.wait_for(approval.future, timeout=self._timeout_s)
+            answer = await asyncio.wait_for(approval.future, timeout=None if wait_forever else self._timeout_s)
         except TimeoutError:
             answer = Answer.TIMED_OUT
-        finally:
-            self._pending.pop(approval.id, None)
-        await emit(Event("approval_resolved", {"id": approval.id, "approved": bool(answer), "timed_out": answer is Answer.TIMED_OUT}))
+        except asyncio.CancelledError:  # who asked is gone; a card that stays could only be clicked into nothing
+            await self._withdraw(approval, emit)
+            raise
+        if self._pending.pop(approval.id, None) is not None:  # otherwise it was taken back, and that has been said
+            await emit(Event("approval_resolved", {"id": approval.id, "approved": bool(answer), "timed_out": answer is Answer.TIMED_OUT}))
         return answer
+
+    async def _withdraw(self, approval: PendingApproval, emit: Callable[[Event], Awaitable[None]]) -> None:
+        if self._pending.pop(approval.id, None) is None:
+            return
+        if not approval.future.done():
+            approval.future.set_result(Answer.STOPPED)
+        await emit(Event("approval_resolved", {"id": approval.id, "approved": False, "timed_out": False, "withdrawn": True}))
+
+    async def withdraw_all(self, thread_id: str, emit: Callable[[Event], Awaitable[None]]) -> None:
+        """The turn is over, whatever its cards were waiting for: take them off the dashboard."""
+        for approval in list(self._pending.values()):
+            if approval.thread_id == thread_id:
+                await self._withdraw(approval, emit)
 
     def resolve(self, approval_id: str, approved: bool) -> bool:
         """Resolve a pending approval. Returns False if it is unknown or already resolved."""

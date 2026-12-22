@@ -66,7 +66,7 @@ async def test_session_taint_persists_and_untaint_clears(tmp_path):
 
     async def script(options, client):
         if client.prompt == "again":
-            seen["state"] = engine._states[s.id].tainted
+            seen["state"] = engine._turns[s.id].state.tainted
             yield result("sdk-3", "ok")
             return
         hook = options.hooks["PostToolUse"][0].hooks[0]
@@ -101,7 +101,9 @@ async def test_finishing_turn_never_clears_the_next_turns_state():
     async for ev in gen:
         if ev.type == "result":
             break
-    second = TurnRequest(s.id, "b")
-    engine._requests[s.id] = second  # the next turn has started before the first generator is closed
+    second = engine.run_turn(TurnRequest(s.id, "b"))
+    await anext(second)  # the next turn has started before the first generator is closed
+    running = engine._turns[s.id]
     await gen.aclose()
-    assert engine._requests.get(s.id) is second
+    assert engine._turns.get(s.id) is running and running.request.prompt == "b"
+    await second.aclose()

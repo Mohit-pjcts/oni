@@ -131,6 +131,8 @@ class Guard:
 
 def sandbox_profile(root: Path) -> str:
     """Later rules win: writes and /Users reads are refused, then the run's own folder is allowed back."""
+    from oni.spaces import TRUSTED_NOTE
+
     r = str(Path(root).resolve()).replace('"', "")
     programs = " ".join(f'(literal "{p}")' for p in ("/usr/bin/osascript", "/usr/bin/open", "/usr/bin/shortcuts", "/usr/bin/security",
                                                    "/bin/launchctl", "/usr/sbin/screencapture"))
@@ -139,6 +141,7 @@ def sandbox_profile(root: Path) -> str:
         '(deny file-write*)', '(deny file-read-data (subpath "/Users"))',
         f'(allow file-read* (subpath "{r}") (subpath "{HOME}/.claude/shell-snapshots"))',
         f'(allow file-write* (subpath "{r}") (subpath "/dev") (regex #"^/private/tmp/claude-[0-9a-f]+-cwd$"))',
+        f'(deny file-write* (literal "{r}/vault/{TRUSTED_NOTE}"))',  # as in real life, where Oni's own sandbox does it
     ]) + "\n"
 
 

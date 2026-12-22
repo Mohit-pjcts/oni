@@ -106,7 +106,7 @@ class Session:
         results: dict[str, Any] = {
             "account/read": {"account": self.server.account},
             "account/rateLimits/read": {"rateLimits": self.server.limits, "ordinaryUsageAllowed": self.server.allowed},
-            "config/read": {"config": {"mcp_servers": {"notes.app": {"enabled": True}, "browser": {}}}},
+            "config/read": {"config": {"mcp_servers": {"notes.app": {"enabled": True}, "browser": {}}, **self.server.config}},
             "thread/start": {"thread": {"id": "t1"}, "modelProvider": self.server.provider, "model": "gpt-test"},
         }
         self.raw(json.dumps({"id": key, "result": results.get(method, {})}))
@@ -140,6 +140,7 @@ class FakeCodex:
         self.account: dict[str, Any] | None = PLAN
         self.limits, self.allowed, self.provider = limits(), True, "openai"
         self.refuse: set[str] = set()
+        self.config: dict[str, Any] = {}  # more of Mohit's config file
         self.sessions: list[Session] = []
 
     async def launch(self, args: Any, cwd: Path) -> Session:

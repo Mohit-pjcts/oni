@@ -21,9 +21,11 @@ EventType = Literal[
     "doing",  # {what: thinking|tool, tool}   what the main agent has just started on, before there is anything to show
     "thinking",  # {text}
     "tool_use",  # {id, name, input, agent}
-    "tool_result",  # {id, ok, preview}
-    "approval_request",  # {id, tool, input, reason, voice_approvable}
-    "approval_resolved",  # {id, approved, timed_out}   timed_out: nobody answered, as opposed to Mohit declining
+    "tool_result",  # {id, ok, preview, ran}   ran is False when the gate or a wrong argument kept the call from starting
+    "approval_request",  # {id, tool, input, reason, voice_approvable, taint_only, call}   call: the tool_use it is about
+    # {id, approved, timed_out, withdrawn}   timed_out: nobody answered, as opposed to Mohit declining; withdrawn: the turn
+    # that asked is over
+    "approval_resolved",
     "taint",  # {tool, reason}           the turn just became tainted
     "usage",  # {five_hour, seven_day, status, resets_at}
     "result",  # {text, session_id, is_error, cost_usd, turns}   cost_usd: the engine session's total so far, not the turn's
@@ -36,6 +38,8 @@ EventType = Literal[
 # Shown while they happen and kept nowhere: not in the trace, not in a run's replay buffer. What they announce arrives as
 # a stored event of its own.
 LIVE_ONLY = frozenset({"text_delta", "doing"})
+# What a watcher must not miss, however far behind it is: the cards, and how a turn ended.
+MUST_ARRIVE = frozenset({"approval_request", "approval_resolved", "result", "error"})
 
 
 @dataclass
@@ -82,7 +86,7 @@ def acts(events: Iterable[tuple[str, dict[str, Any]]]) -> Acts:
             continue
         if call[0] in out.ran:
             out.ran.remove(call[0])
-        if answer is None or call in granted:  # None: still waiting for a click when the turn was cut off
+        if answer is None or answer.get("withdrawn") or call in granted:  # still waiting for a click when the turn was cut off
             continue
         if answer.get("timed_out"):
             out.unanswered.append(call[0])

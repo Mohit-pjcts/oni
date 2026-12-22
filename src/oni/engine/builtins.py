@@ -2,7 +2,8 @@
 
 Codex has its own shell, but it runs inside Codex, where Oni's gate cannot stop it. So that one is off and Codex gets these:
 the same names and argument names as Claude's (the prompts, the gate's rules and the dashboard already know them), run in
-Oni's process after the gate said yes. They can do what Claude's can and no more.
+Oni's process after the gate said yes. They can do what Claude's can and no more. Shell commands and searches run inside
+the macOS sandbox (:mod:`oni.engine.sandbox`).
 
 A path is resolved *before* the gate sees it (:meth:`Builtins.settle`), links and ``..`` included, so the rule looks at the
 file that will really be touched. Every shell command gets its own process group, killed when the command ends, times out or
@@ -19,14 +20,17 @@ import os
 import re
 import shutil
 import tempfile
+import threading
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from oni.config import BILLING_KEYS, get_settings
+from oni.config import BILLING_KEYS, SECRET_NAME
+from oni.engine import sandbox
 from oni.engine.app_server import CODEX_BILLING_KEYS, kill_tree
-from oni.policy import names_trusted_note
-from oni.spaces import TRUSTED_NOTE
 
 MAX_CHARS = 30_000  # of one result, as in Claude Code
 MAX_LINES = 2_000
@@ -37,7 +41,7 @@ MAX_TEXT_BYTES = 50 * 1024 * 1024
 DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS = 120_000, 600_000
 IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__"}
-_SECRET = re.compile(r"(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS)$", re.IGNORECASE)
+GLOB_S = 60  # one search for file names; a whole disk takes longer than anybody waits
 
 _PATH = "Absolute path, or one relative to this turn's folder."
 SCHEMAS: dict[str, tuple[str, dict[str, Any], list[str]]] = {
@@ -106,7 +110,7 @@ def cut(text: str, limit: int = MAX_CHARS) -> str:
 
 def child_env() -> dict[str, str]:
     """The environment for a command: no billing key, and none of Oni's own secrets from ``.env``."""
-    return {k: v for k, v in os.environ.items() if k not in (*BILLING_KEYS, *CODEX_BILLING_KEYS) and not _SECRET.search(k)}
+    return {k: v for k, v in os.environ.items() if k not in (*BILLING_KEYS, *CODEX_BILLING_KEYS) and not SECRET_NAME.search(k)}
 
 
 class Builtins:
@@ -115,6 +119,7 @@ class Builtins:
     def __init__(self, cwd: Path, shell_prefix: str | None = None) -> None:
         self.cwd, self.shell_prefix = cwd, shell_prefix
         self._read: dict[Path, int] = {}  # files this turn has seen, with their time of change
+        self._stop = threading.Event()  # ends a walk through folders, which runs in a thread nobody can cancel
 
     # ---- before the gate ----------------------------------------------------------------------------------------
 
@@ -128,13 +133,27 @@ class Builtins:
     def _real(self, raw: str) -> Path:
         return Path(os.path.realpath(self.cwd / os.path.expanduser(raw)))
 
+    def cannot_work(self, name: str, args: dict[str, Any]) -> str | None:
+        """Why this settled call is bound to fail, or None. Known before the gate, so that Mohit is not asked for nothing."""
+        if name not in ("Write", "Edit"):
+            return None
+        path = Path(args["file_path"])
+        try:
+            if name == "Edit":
+                return self._replaced(path, args)[1]
+            if path.is_dir():
+                return f"Error: {path} is a folder"
+            return self._unseen(path) if path.exists() else None
+        except (OSError, ValueError) as exc:
+            return f"Error: {exc}"
+
     # ---- running ------------------------------------------------------------------------------------------------
 
-    async def run(self, name: str, args: dict[str, Any]) -> Output:
-        """Run a settled call the gate let through."""
+    async def run(self, name: str, args: dict[str, Any], mac: bool = False) -> Output:
+        """Run a settled call the gate let through. ``mac``: Mohit approved this command controlling other apps."""
         try:
             if name == "Bash":
-                return await self._bash(args)
+                return await self._bash(args, mac)
             if name == "Grep":
                 return await self._grep(args)
             if name in ("Read", "Write", "Edit"):
@@ -147,27 +166,24 @@ class Builtins:
             return await asyncio.to_thread(self._glob, args)
         except (OSError, ValueError) as exc:
             return Output(f"Error: {exc}", ok=False)
+        except asyncio.CancelledError:
+            self._stop.set()
+            raise
 
-    async def _bash(self, args: dict[str, Any]) -> Output:
-        """A command that names Trusted Sources has Mohit's yes by now, but a shell has endless ways to write a file without
-        naming it. So for any other command the note is compared afterwards, and put back if it changed."""
-        note, approved = get_settings().vault_dir / TRUSTED_NOTE, names_trusted_note(args["command"])
-        before = None if approved else await asyncio.to_thread(_bytes, note)
+    async def _bash(self, args: dict[str, Any], mac: bool) -> Output:
+        if why := sandbox.missing():
+            return Output(why, ok=False)
         timeout = min(max(int(args.get("timeout") or DEFAULT_TIMEOUT_MS), 1), MAX_TIMEOUT_MS) / 1000
         script = f"unset {' '.join((*BILLING_KEYS, *CODEX_BILLING_KEYS))}\n{args['command']}"  # a login shell's profile may set them again
-        command = [self.shell_prefix, script] if self.shell_prefix else ["/bin/zsh", "-lc", script]
-        try:
-            code, out = await self._process(command, timeout)
-        finally:
-            restored = not approved and await asyncio.to_thread(_put_back, note, before)
+        code, out = await self._process([self.shell_prefix, script] if self.shell_prefix else sandbox.command(script, mac), timeout)
         text = cut(out.rstrip()) or "(no output)"
         if code is None:
             text += f"\n\n[stopped after {timeout:g} seconds]"
         elif code:
             text += f"\n\n[exit code {code}]"
-        if restored:
-            text += "\n\n[This command changed Trusted Sources, which needs Mohit's approval. The note has been put back.]"
-        return Output(text, ok=code == 0 and not restored)
+        if hint := sandbox.hint(out):
+            text += f"\n\n{hint}"
+        return Output(text, ok=code == 0)
 
     async def _process(self, command: list[str], timeout: float) -> tuple[int | None, str]:
         """Exit code (None: timed out) and output. The output goes to a file: a child left holding a pipe would block us."""
@@ -254,20 +270,27 @@ class Builtins:
         self._save(path, args["content"])
         return Output(f"{'Updated' if existed else 'Created'} {path}")
 
-    def _edit(self, path: Path, args: dict[str, Any]) -> Output:
+    def _replaced(self, path: Path, args: dict[str, Any]) -> tuple[str, str | None, int]:
+        """The file's text after this edit, why the edit is not possible, and how many places it changes."""
         if not path.is_file():
-            return Output(f"Error: {path} does not exist", ok=False)
+            return "", f"Error: {path} does not exist", 0
         if why := self._unseen(path):
-            return Output(why, ok=False)
+            return "", why, 0
         old, new = args["old_string"], args["new_string"]
         with path.open(encoding="utf-8", newline="") as f:
             text = f.read()
         count = text.count(old) if old else 0
         if not count or old == new:
-            return Output("Error: " + ("old_string and new_string are the same" if old and old == new else "old_string is not in the file"), ok=False)
+            return "", "Error: " + ("old_string and new_string are the same" if old and old == new else "old_string is not in the file"), 0
         if count > 1 and not args.get("replace_all"):
-            return Output(f"Error: old_string occurs {count} times; add surrounding text or set replace_all", ok=False)
-        self._save(path, text.replace(old, new))
+            return "", f"Error: old_string occurs {count} times; add surrounding text or set replace_all", 0
+        return text.replace(old, new), None, count
+
+    def _edit(self, path: Path, args: dict[str, Any]) -> Output:
+        text, why, count = self._replaced(path, args)
+        if why:
+            return Output(why, ok=False)
+        self._save(path, text)
         return Output(f"Replaced {count} occurrence{'s' if count > 1 else ''} in {path}")
 
     def _save(self, path: Path, text: str) -> None:
@@ -285,22 +308,52 @@ class Builtins:
             while len(fixed) > 1 and not set(fixed[0]) & set("*?["):  # start the walk as deep as the pattern allows
                 root /= fixed.pop(0)
             pattern = str(Path(*fixed))
-        found = []
-        for path in root.glob(pattern):
-            if not SKIP_DIRS & set(path.relative_to(root).parts[:-1]) and path.is_file():
-                found.append(path)
-                if len(found) >= 20 * MAX_FILES:
-                    break
-        found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        found: list[Path] = []
+        deadline = time.monotonic() + GLOB_S
+        for path in dict.fromkeys(self._matches(root, [part for part in Path(pattern).parts if part != "."], deadline)):
+            found.append(path)
+            if len(found) >= 20 * MAX_FILES:
+                break
+        found.sort(key=_changed, reverse=True)
         more = f"\n[{len(found) - MAX_FILES} more; narrow the pattern]" if len(found) > MAX_FILES else ""
         return Output("\n".join(str(p) for p in found[:MAX_FILES]) + more if found else "No files found")
+
+    def _matches(self, folder: Path, parts: list[str], deadline: float) -> Iterator[Path]:
+        """The files below this folder that fit. Path.glob would do the same, but cannot be stopped between two folders."""
+        if self._stop.is_set():
+            return
+        if time.monotonic() > deadline:
+            raise ValueError(f"the search took longer than {GLOB_S} seconds; narrow the path or the pattern")
+        if not parts:
+            return
+        if parts[0] == "..":
+            yield from self._matches(folder.parent, parts[1:], deadline)
+            return
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError:  # gone, or not Oni's to read
+            return
+        part, rest = parts[0], parts[1:]
+        if part == "**":
+            yield from self._matches(folder, rest or ["*"], deadline)
+            for entry in entries:
+                if entry.name not in SKIP_DIRS and entry.is_dir(follow_symlinks=False):
+                    yield from self._matches(Path(entry.path), parts, deadline)
+            return
+        for entry in entries:
+            if not fnmatchcase(entry.name, part):
+                continue
+            if rest and entry.name not in SKIP_DIRS and entry.is_dir():
+                yield from self._matches(Path(entry.path), rest, deadline)
+            elif not rest and entry.is_file():
+                yield Path(entry.path)
 
     async def _grep(self, args: dict[str, Any]) -> Output:
         """Through ripgrep when it is installed, otherwise the Mac's own grep. The pattern follows ``-e`` and the path follows
         ``--``, so neither can turn into an option (ripgrep's ``--pre`` would run a program)."""
         mode, where = args.get("output_mode") or "files_with_matches", args.get("path") or str(self.cwd)
         rg = shutil.which("rg")
-        command = [rg, "--no-config", "--color=never", "--with-filename"] if rg else ["/usr/bin/grep", "-rEHI", *(f"--exclude-dir={d}" for d in SKIP_DIRS)]
+        command = [rg, "--no-config", "--no-messages", "--color=never", "--with-filename"] if rg else ["/usr/bin/grep", "-rEHIs", *(f"--exclude-dir={d}" for d in SKIP_DIRS)]
         command += {"files_with_matches": ["-l"], "count": ["-c"]}.get(mode, [] if args.get("-n") is False else ["-n"])
         if args.get("-i"):
             command.append("-i")
@@ -308,31 +361,25 @@ class Builtins:
             command.append(f"-C{max(int(args['-C']), 0)}")
         if args.get("glob"):
             command.append(f"--glob={args['glob']}" if rg else f"--include={args['glob']}")
-        code, out = await self._process([*command, "-e", args["pattern"], "--", where], DEFAULT_TIMEOUT_MS / 1000)
+        command += ["-e", args["pattern"], "--", where]
+        if not self.shell_prefix and not sandbox.missing():  # so that no search below a folder shows the keys in it
+            command = sandbox.program(command)
+        code, out = await self._process(command, DEFAULT_TIMEOUT_MS / 1000)
         if code is None:
             return Output("Error: the search took too long; narrow the path", ok=False)
         lines = out.splitlines()
         if mode == "count":
             lines = [line for line in lines if not line.endswith(":0")]
-        if code > 1:
-            return Output(f"Error: {cut(out.strip(), 500)}", ok=False)
+        if code > 1:  # some file could not be read, and the others are still an answer; or nothing worked
+            lines = [line for line in lines if line.startswith(("/", "--"))]
+        if code > 1 and not lines:
+            return Output(f"Error: {cut(out.strip(), 500) or 'the pattern or the path is not valid'}", ok=False)
         limit = int(args.get("head_limit") or 0)
         return Output(cut("\n".join(lines[:limit] if limit > 0 else lines)) if lines else "No matches found")
 
 
-def _bytes(path: Path) -> bytes | None:
+def _changed(path: Path) -> float:
     try:
-        return path.read_bytes()
-    except OSError:
-        return None
-
-
-def _put_back(path: Path, before: bytes | None) -> bool:
-    """Undo a change to this file. True if there was one."""
-    if _bytes(path) == before:
-        return False
-    if path.is_symlink() or before is None:
-        path.unlink(missing_ok=True)
-    if before is not None:
-        path.write_bytes(before)
-    return True
+        return path.stat().st_mtime
+    except OSError:  # deleted since it was found
+        return 0.0

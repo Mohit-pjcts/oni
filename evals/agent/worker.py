@@ -212,7 +212,8 @@ async def run_case(case: Case, root: Path, engine_name: str = "claude") -> dict[
     recorder, guard = Recorder(run), guards.Guard(root, web=case.web)
     threads, approvals, usage = ThreadStore(), ApprovalBroker(), UsageTracker()
     engine: Any = (codex_engine(threads, approvals, usage, settings, guard, recorder) if engine_name == "codex" else
-                   ClaudeEngine(threads, approvals, usage, settings, client_factory=client_factory(guard, recorder)))
+                   ClaudeEngine(threads, approvals, usage, settings, client_factory=client_factory(guard, recorder),
+                                shell_prefix=os.environ["CLAUDE_CODE_SHELL_PREFIX"]))
     app = create_app(engine=engine, threads=threads, approvals=approvals, usage=usage, settings=settings, schedule_jobs=False,
                      router_embedder=embedder)
     # Background Haiku calls that are no part of the answer: "make this a Space?" and the Working Log after a rollover.

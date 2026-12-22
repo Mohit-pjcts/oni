@@ -172,7 +172,7 @@ async def test_a_send_that_may_have_gone_out_is_called_unknown_and_a_standing_ye
 async def test_a_declined_send_stays_declined_for_the_second_engine():
     engine, codex = pair(limit_after((SEND, TEXT, None)))
     await run(engine, codex, clicks=[False])
-    assert "approval was not given" in codex.codex.sessions[0].prompt
+    assert "it did not run: " in codex.codex.sessions[0].prompt
 
 
 async def test_what_the_researcher_read_never_reaches_codex():

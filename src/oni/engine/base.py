@@ -6,7 +6,8 @@ must not know about HTTP, the dashboard or the CLI; those only consume events.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -20,7 +21,8 @@ class DoneCall:
 
     name: str
     input: Any
-    outcome: str = "unknown"  # worked | failed | refused (the gate held it back, it never ran) | unknown (may have run)
+    # worked | failed (it reported an error, and may have run all the same) | refused (it never ran) | unknown (no answer came)
+    outcome: str = "unknown"
     said: str = ""  # the start of the result
 
 
@@ -52,6 +54,8 @@ class TurnRequest:
     user_message_id: int | None = None  # set once the user message is recorded (replies point at it)
     failover: bool = True  # False: housekeeping that waits for Claude instead of using the second engine
     handover: Handover | None = None  # what another engine already did for this message (set on failover)
+    carry: str = ""  # what take_carryover() took out of the store for this message, for the second engine too
+    note: str = ""  # what an engine left in the store about its unfinished turn (engine.record.leave_note)
 
 
 def record_user(threads, thread_id: str, request: TurnRequest) -> None:
@@ -63,12 +67,52 @@ def record_user(threads, thread_id: str, request: TurnRequest) -> None:
         request.user_recorded = True
 
 
-def take_carryover(threads, thread) -> str:
-    """Exchanges this session has not seen (re-filed into it, or cut off by a restart), as a context block (consumed)."""
-    if not getattr(thread, "carryover", None):
+def take_carryover(threads, thread, request: TurnRequest) -> str:
+    """Exchanges this session has not seen (re-filed into it, or cut off), as a context block. Consumed: the request keeps
+    them, for a second engine and for a turn that never gets to pass them on. What the first engine noted about this same
+    message is dropped, because the handover says it."""
+    if waiting := getattr(thread, "carryover", None):
+        threads.set_carryover(thread.id, None)
+        if request.note:
+            waiting = waiting.replace(request.note, "").strip()
+        request.carry = "\n\n".join(t for t in (request.carry, waiting) if t)
+    if not request.carry:
         return ""
-    threads.set_carryover(thread.id, None)
-    return ("Also part of this conversation (moved here, or cut off by a restart), for context:\n\n" + thread.carryover + "\n\n---\n")
+    return "Also part of this conversation (moved here, or cut off), for context:\n\n" + request.carry + "\n\n---\n"
+
+
+STOPPED = {"kind": "cancelled", "message": "stopped"}
+DONE: Any = object()  # what an engine's queue holds after the last event
+
+
+async def follow(task: asyncio.Task[None], queue: asyncio.Queue[Any], stopped: Callable[[], bool]) -> AsyncGenerator[Event]:
+    """Yield what the task puts into the queue until the task is over, and end it if nobody listens any more. The end is
+    told by the task itself, not by its code: a task that is cancelled before its first step never runs any."""
+    task.add_done_callback(lambda _: queue.put_nowait(DONE))
+    said_how = False
+    try:
+        while (event := await queue.get()) is not DONE:
+            said_how = said_how or event.type in ("result", "error")
+            yield event
+        if not said_how:
+            yield Event("error", dict(STOPPED) if stopped() else {"kind": "engine", "message": "the turn ended without a word"})
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def to_the_end(task: asyncio.Task[Any]) -> None:
+    """Wait until a clean-up is over, also when the waiting itself is cancelled (Stop, and then the server goes down).
+    Cut short, it would leave a process running that nobody knows any more."""
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait([task])
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 @runtime_checkable
@@ -77,10 +121,11 @@ class Engine(Protocol):
 
     name: str
 
-    def run_turn(self, request: TurnRequest) -> AsyncIterator[Event]:
+    def run_turn(self, request: TurnRequest) -> AsyncGenerator[Event]:
         """Run the turn, yielding events until a ``result`` or ``error`` event."""
         ...
 
     async def stop(self, thread_id: str) -> bool:
-        """Interrupt a running turn. Returns False if nothing was running."""
+        """End the running turn. Binding from the moment the turn was asked for: True means it does nothing more, whatever
+        it was doing. False means there was nothing to stop, or that it had already answered."""
         ...

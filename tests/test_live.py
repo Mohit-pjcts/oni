@@ -70,6 +70,7 @@ async def read_the_web(options, where="https://evil.example"):
 
 
 class Agentless:
+    tool_use_id = "t"
     agent_id = None
 
 
@@ -149,7 +150,7 @@ async def test_taint_carries_into_the_next_message_of_the_same_process_and_untai
     states = []
 
     async def script(options, client):
-        states.append((client.prompt, engine._states[s.id].tainted, await options.can_use_tool(WRITE, OUTSIDE, Agentless())))
+        states.append((client.prompt, engine._turns[s.id].state.tainted, await options.can_use_tool(WRITE, OUTSIDE, Agentless())))
         if client.prompt == "read":
             await read_the_web(options)
         yield result(session_of(client))
@@ -337,7 +338,7 @@ async def test_a_warmed_process_carries_the_sessions_taint_and_is_not_used_when_
     states = []
 
     async def script(options, client):
-        states.append(engine._states[s.id].tainted)
+        states.append(engine._turns[s.id].state.tainted)
         yield result(session_of(client))
 
     engine, threads = make(script)

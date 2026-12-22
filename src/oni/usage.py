@@ -52,9 +52,9 @@ class CodexUsage:
     def update(self, limits: dict[str, Any]) -> None:
         """Fold in one of the app server's rate-limit records. They can be partial: what is missing is unchanged."""
         for raw in (limits.get("primary"), limits.get("secondary")):
-            if isinstance(raw, dict) and raw.get("usedPercent") is not None:
-                minutes = raw.get("windowDurationMins")
-                window = {"used": float(raw["usedPercent"]) / 100, "window_minutes": minutes, "resets_at": raw.get("resetsAt")}
+            if isinstance(raw, dict) and isinstance(raw.get("usedPercent"), (int, float)):
+                minutes, resets = (n if isinstance(n := raw.get(key), (int, float)) else None for key in ("windowDurationMins", "resetsAt"))
+                window = {"used": float(raw["usedPercent"]) / 100, "window_minutes": minutes, "resets_at": resets}
                 if (minutes or 300) <= 24 * 60:
                     self.five_hour = window
                 else:

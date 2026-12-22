@@ -965,7 +965,7 @@ class DemoEngine:
         if thread is None:
             yield Event("error", {"message": f"unknown thread {request.thread_id}", "kind": "client"})
             return
-        take_carryover(self.threads, thread)
+        take_carryover(self.threads, thread, request)
         record_user(self.threads, thread.id, request)
         yield Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": request.model or "sonnet"})
         queue: asyncio.Queue[Any] = asyncio.Queue()

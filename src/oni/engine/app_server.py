@@ -25,8 +25,10 @@ import signal
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol, Self
+from urllib.parse import urlparse
 
 from oni.config import BILLING_KEYS
+from oni.engine.base import to_the_end
 from oni.outage import ENGINE, LOGIN, RATE_LIMIT
 
 log = logging.getLogger(__name__)
@@ -155,11 +157,32 @@ def _failure(error: dict[str, Any]) -> CodexError:
     return CodexError(message)
 
 
+def _part(record: Any, key: str) -> dict[str, Any]:
+    found = record.get(key) if isinstance(record, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def _full(window: dict[str, Any]) -> bool:
+    used = window.get("usedPercent")
+    return isinstance(used, (int, float)) and used >= 100
+
+
 def _on_credits(limits: Any) -> bool:
     """True once the plan is used up and bought credits would pay for the rest. Without credits OpenAI itself stops."""
-    if not isinstance(limits, dict) or not (limits.get("credits") or {}).get("hasCredits"):
+    if not _part(limits, "credits").get("hasCredits"):
         return False
-    return bool(limits.get("rateLimitReachedType")) or any((limits.get(w) or {}).get("usedPercent", 0) >= 100 for w in ("primary", "secondary"))
+    return bool(limits.get("rateLimitReachedType")) or any(_full(_part(limits, w)) for w in ("primary", "secondary"))
+
+
+def _elsewhere(config: dict[str, Any]) -> str | None:
+    """A server other than OpenAI's that Codex's config file sends the conversation to. The provider is still called
+    "openai" then, so its name proves nothing."""
+    for key in ("openai_base_url", "chatgpt_base_url"):
+        if url := str(config.get(key) or ""):
+            host = urlparse(url).hostname or ""
+            if not url.startswith("https://") or not (host in ("openai.com", "chatgpt.com") or host.endswith((".openai.com", ".chatgpt.com"))):
+                return url
+    return None
 
 
 class AppServer:
@@ -171,6 +194,7 @@ class AppServer:
         self._notes: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
         self._answering: set[asyncio.Task[None]] = set()
         self._gone = False
+        self._closing: asyncio.Task[None] | None = None
         self._reader = asyncio.create_task(self._read())
         self.on_tool: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None  # runs a tool Codex calls
         self.on_limits: Callable[[dict[str, Any]], None] = lambda limits: None
@@ -194,10 +218,15 @@ class AppServer:
         await self.close()
 
     async def close(self) -> None:
-        """End the process and everything it started, and any tool call still running for it."""
-        self._gone = True
-        for task in list(self._answering):
-            task.cancel()
+        """End the process and everything it started, and any tool call still running for it. Always to the end."""
+        if self._closing is None:
+            self._gone = True
+            for task in self._answering:  # now, not a moment later: a call that has not begun must not begin
+                task.cancel()
+            self._closing = asyncio.create_task(self._close())
+        await to_the_end(self._closing)
+
+    async def _close(self) -> None:
         await asyncio.gather(*self._answering, return_exceptions=True)
         await self._transport.close()
         self._reader.cancel()
@@ -262,7 +291,7 @@ class AppServer:
             task.add_done_callback(self._answering.discard)
         elif isinstance(method, str):
             if method == "account/rateLimits/updated" and isinstance(params.get("rateLimits"), dict):
-                self.on_limits(params["rateLimits"])
+                self._limits_seen(params["rateLimits"])
             self._notes.put_nowait((method, params))
         elif isinstance(key, int) and (reply := self._replies.get(key)) is not None and not reply.done():
             reply.set_result(message)
@@ -281,23 +310,34 @@ class AppServer:
         with contextlib.suppress(CodexError):
             await self._send({"id": key} | reply)
 
+    def _limits_seen(self, limits: dict[str, Any]) -> None:
+        """Keep the books. A field of an unexpected kind in there must not cost Mohit an answer."""
+        try:
+            self.on_limits(limits)
+        except Exception:
+            log.warning("could not read codex's limits", exc_info=True)
+
     # ---- the account --------------------------------------------------------------------------------------------
 
     async def check_plan(self, look: bool = True) -> None:
         """Raise unless a ChatGPT plan with something left on it will pay for this turn. ``look`` asks OpenAI how much is
         left, which takes two seconds: not needed when it said a moment ago that there is plenty."""
-        account, limits = await asyncio.gather(self.request("account/read", {}), self._limits() if look else asyncio.sleep(0, {}))
+        account, limits, config = await asyncio.gather(
+            self.request("account/read", {}), self._limits() if look else asyncio.sleep(0, {}), self.request("config/read", {"includeLayers": False}))
         login = account.get("account")
         if not isinstance(login, dict):
             raise CodexError("Codex is signed out: run `codex login` on the Mac", LOGIN)
         if login.get("type") != "chatgpt":
             raise CodexError(f"Codex is signed in with {login.get('type')}, not a ChatGPT plan. Stopping to avoid pay-per-token billing.", "billing")
+        if url := _elsewhere(_part(config, "config")):
+            raise CodexError(f"Codex's config file sends conversations to {url}, not to the ChatGPT plan", "billing")
         windows = limits.get("rateLimits")
         if isinstance(windows, dict):
-            self.on_limits(windows)
-            full = [w for w in (windows.get("primary"), windows.get("secondary")) if isinstance(w, dict) and (w.get("usedPercent") or 0) >= 100]
+            self._limits_seen(windows)
+            full = [w for w in (_part(windows, "primary"), _part(windows, "secondary")) if _full(w)]
             if full or windows.get("rateLimitReachedType") or limits.get("ordinaryUsageAllowed") is False:
-                raise CodexError("Codex has reached its usage limit", RATE_LIMIT, max((int(w.get("resetsAt") or 0) for w in full), default=0) or None)
+                resets = [int(w["resetsAt"]) for w in full if isinstance(w.get("resetsAt"), (int, float))]
+                raise CodexError("Codex has reached its usage limit", RATE_LIMIT, max(resets, default=None))
 
     async def _limits(self) -> dict[str, Any]:
         """The plan's windows, or nothing: a failed look must not stop a turn the plan may well cover."""

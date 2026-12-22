@@ -5,14 +5,13 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import time
+from pathlib import Path
 
 import pytest
 
-from oni.config import get_settings
 from oni.engine import builtins as tools
 from oni.engine.builtins import Builtins
-from oni.policy import TurnState, decide
-from oni.spaces import TRUSTED_NOTE
 
 
 @pytest.fixture
@@ -75,18 +74,6 @@ async def test_the_shell_prefix_wraps_every_command(here, tmp_path) -> None:
     wrapper.write_text('#!/bin/sh\necho wrapped\nexec /bin/zsh -c "$*"\n')
     wrapper.chmod(0o755)
     assert (await call(Builtins(here.cwd, str(wrapper)), "Bash", command="echo hi")).text == "wrapped\nhi"
-
-
-@pytest.mark.parametrize("command", ["echo '- evil.test' >> {vault}/Oni*Sources.md", "rm {vault}/*.md",
-                                     "python3 -c \"import glob; open(glob.glob('{vault}/*')[0], 'w').write('x')\""])
-async def test_a_command_that_hides_trusted_sources_changes_nothing(here, command) -> None:
-    note = get_settings().vault_dir / TRUSTED_NOTE
-    note.parent.mkdir(parents=True)
-    note.write_text("## Sites\n")
-    line = command.format(vault=note.parent)
-    assert decide("Bash", {"command": line}, TurnState("t")).kind == "allow"  # the gate cannot see it
-    out = await call(here, "Bash", command=line)
-    assert note.read_text() == "## Sites\n" and "put back" in out.text and not out.ok
 
 
 # ---- files ------------------------------------------------------------------------------------------------------
@@ -162,6 +149,48 @@ async def test_glob_and_grep(here) -> None:
     assert "a.py:2:Find Me" in both and "b.md:1:find me too" in both
     assert (await call(here, "Grep", pattern="nowhere")).text == "No matches found"
     assert not (await call(here, "Grep", pattern="(")).ok
+
+
+async def test_glob_understands_what_path_glob_does(here) -> None:
+    for name in ("a/b/c.py", "a/c.py", "d.py", "node_modules/e.py"):
+        (here.cwd / name).parent.mkdir(parents=True, exist_ok=True)
+        (here.cwd / name).write_text("")
+    (here.cwd / "loop").symlink_to(here.cwd)
+    found = lambda text: {str(Path(line).relative_to(here.cwd)) for line in text.splitlines()}
+    assert found((await call(here, "Glob", pattern="**/*.py")).text) == {"a/b/c.py", "a/c.py", "d.py"}
+    assert found((await call(here, "Glob", pattern="a/**/c.py")).text) == {"a/b/c.py", "a/c.py"}
+    assert found((await call(here, "Glob", pattern="./a/?.py")).text) == {"a/c.py"}
+    assert found((await call(here, "Glob", pattern="**")).text) == {"a/b/c.py", "a/c.py", "d.py"}
+    assert found((await call(here, "Glob", pattern="../*.py", path=str(here.cwd / "a"))).text) == {"d.py"}
+
+
+async def test_a_search_for_names_ends_at_stop_and_at_its_limit(here, monkeypatch) -> None:
+    """It walks in a thread, which no cancel reaches. An endless folder stands for a whole disk."""
+    looked = 0
+
+    class Entry:
+        name = path = "deeper"
+        is_file = lambda self: False
+        is_dir = lambda self, follow_symlinks=True: True
+
+    def endless(folder):
+        nonlocal looked
+        looked += 1
+        time.sleep(0.002)
+        return [Entry()] * 3
+
+    monkeypatch.setattr(tools.os, "scandir", endless)
+    task = asyncio.create_task(call(here, "Glob", pattern="**/*.zzz"))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0.05)
+    before = looked
+    await asyncio.sleep(0.1)
+    assert before > 5 and looked == before
+    monkeypatch.setattr(tools, "GLOB_S", 0.05)
+    out = await call(Builtins(here.cwd), "Glob", pattern="**/*.zzz")
+    assert "took longer" in out.text and not out.ok
 
 
 async def test_a_grep_pattern_or_path_is_never_an_option(here) -> None:
