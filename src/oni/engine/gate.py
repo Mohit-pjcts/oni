@@ -66,6 +66,10 @@ class Gate:
         decision = decide(tool, tool_input, self.state)
         return decision.reason if decision.kind == "deny" else None
 
+    def would_ask(self, tool: str, tool_input: dict[str, Any]) -> bool:
+        """Does this call wait for Mohit?"""
+        return decide(tool, tool_input, self.state).kind == "ask"
+
     async def before(self, tool: str, tool_input: dict[str, Any], agent: str | None = None, call: str | None = None,
                      ask: str | None = None) -> Ruling:
         """Decide on a call that is about to run. Waits for Mohit when the rules say to ask, or when ``ask`` gives a reason

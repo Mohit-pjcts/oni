@@ -203,7 +203,9 @@ class ClaudeEngine:
             if not why and tool in ("Agent", "Task") and tool_input.get("run_in_background"):
                 why = "Do not run subagents in the background: call it again without run_in_background and wait for its result in this turn."
             if not why:
-                return {}
+                # Otherwise the CLI runs a command it takes for harmless (`echo`) by itself, also in a tainted session.
+                asks = gate.would_ask(tool, tool_input)
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}} if asks else {}
             state.never_ran.add(tool_use_id or "")
             return _deny(why)
 

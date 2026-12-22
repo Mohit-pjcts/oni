@@ -415,3 +415,18 @@ async def test_unreadable_bookkeeping_does_not_end_a_claude_turn(monkeypatch):
 
     monkeypatch.setattr(engine.usage, "update", broken)
     assert (await collect(engine, threads.create().id))[-1].data["text"] == "hi"
+
+
+async def test_a_tainted_session_asks_about_every_command():
+    """The CLI runs `echo` without asking can_use_tool (seen with the real one), unless the hook tells it to ask."""
+    async def script(options, client):
+        hook, echo = options.hooks["PreToolUse"][0].hooks[0], {"tool_name": "Bash", "tool_input": {"command": "echo hi"}}
+        client.said = [await hook(echo, "t1", None)]
+        await options.hooks["PostToolUse"][0].hooks[0]({"tool_name": "Bash", "tool_input": {"command": "curl x.test"}}, "t2", None)
+        client.said.append(await hook(echo, "t3", None))
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    clean, tainted = FakeClient.last.said
+    assert clean == {} and tainted["hookSpecificOutput"]["permissionDecision"] == "ask"
