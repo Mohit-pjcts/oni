@@ -1,114 +1,22 @@
-import { ShieldAlert, Keyboard, Mic } from "lucide-react";
-import { InstrumentCard } from "@/components/ui/instrument-card";
-import { Chip as Pill } from "@/components/ui/chip";
+import { useEffect, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { question, whyAsked } from "@/components/stream/say";
 import type { InterruptPayload } from "@/lib/api";
 
-// PLAN.md Phase 29 Stage 2: Astryx's Card/VStack/HStack/Heading/Text/
-// Button/Badge replaced by InstrumentCard + plain elements — a pure
-// presentation swap, same discipline Phase 20's own Astryx migration
-// documented for this exact file: every data-testid, every per-action
-// field, and every piece of verbatim text stays byte-identical. Nothing
-// about WHAT this component shows or WHEN it calls onApprove/onDecline
-// changed — see this file's own module docstring below for the
-// still-load-bearing security contract.
-
-function GateButton({
-  children,
-  onClick,
-  disabled,
-  primary,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  primary?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={
-        primary
-          ? "rounded-md bg-accent-signal px-4 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          : "rounded-md border border-graphite/40 px-4 py-1.5 text-sm font-medium transition-colors hover:bg-graphite/10 disabled:opacity-50"
-      }
-    >
-      {children}
-    </button>
-  );
-}
+// The approval card: a question, exactly what will happen, and two buttons that say what they do. The content is always the
+// payload itself, in full and never paraphrased: a summary is the one thing this gate exists to prevent.
 
 interface InterruptGateProps {
   payload: InterruptPayload;
   onApprove: () => void;
   onDecline: () => void;
   disabled?: boolean;
+  /** It asks only because the Space read something untrusted: the action itself would not normally ask. */
+  taintOnly?: boolean;
+  /** Who a phone number or address belongs to, when this turn looked it up in Contacts. */
+  who?: string | null;
 }
-
-// Fixed, content-independent description text per action — deliberately
-// NEVER derived from the payload's own content (that would just be a
-// summary, the exact thing this gate exists to avoid). Phase 12 checkpoint
-// requirement, STEPS.md 63. Phase 14 added the three Mac-native actions
-// (run_shortcut, calendar_create_event/calendar_update_event — Apple
-// Calendar, distinct action names from Google's create_calendar_event/
-// update_calendar_event above) that previously fell through to the raw
-// JSON fallback.
-const ACTION_DESCRIPTIONS: Record<string, string> = {
-  send_email: "The assistant wants to send this email:",
-  modify_gmail_labels: "The assistant wants to change labels on this email:",
-  create_calendar_event: "The assistant wants to create this calendar event:",
-  update_calendar_event: "The assistant wants to update this calendar event:",
-  delete_calendar_event: "The assistant wants to delete this calendar event:",
-  create_gmail_filter:
-    "The assistant wants to create this Gmail filter — a STANDING rule that will keep acting on every future matching email:",
-  delete_gmail_filter: "The assistant wants to delete this Gmail filter:",
-  run_shortcut: "The assistant wants to run this Shortcut:",
-  calendar_create_event: "The assistant wants to create this Apple Calendar event:",
-  calendar_update_event: "The assistant wants to update this Apple Calendar event:",
-  // calendar_delete_event is deliberately absent — ungated at the user's
-  // own explicit request, 2026-08-25 (mac_tools.py's own docstring), so
-  // it never gates and this entry would be dead/misleading code.
-  send_imessage: "The assistant wants to send this iMessage:",
-  write_disk_file: "The assistant wants to write this file OUTSIDE the workspace:",
-  delete_disk_file: "The assistant wants to DELETE this file OUTSIDE the workspace:",
-  // PLAN.md Phase 25: one confirmation covering an entire multi-step,
-  // cross-specialist plan, not a single action — see WorkflowPlanGateBody.
-  propose_workflow: "The assistant wants to run this multi-step workflow:",
-  // stage.py's iphone (PLAN.md Phase 34): a phone run stopped on its final
-  // screen (place order / pay) and makes that one tap only if approved.
-  iphone_final_tap:
-    "Your iPhone is on the final screen. Approving makes the assistant tap this button:",
-  // backstage/onstage (stage.py) are deliberately absent here too — ungated
-  // at the user's own explicit request (STEPS.md 156), so they never gate.
-  // run_shortcut_on_phone is deliberately absent here — the user chose to
-  // leave phone_tools.py's run_shortcut_on_phone ungated, so it never
-  // gates and this entry would be dead/misleading code.
-};
-
-// Small source badge so it's visible at a glance which system a gate
-// touches — matters most for the two calendar systems this project keeps
-// deliberately disambiguated everywhere else (SUPERVISOR_SYSTEM_PROMPT,
-// MAC_CONTROL_SYSTEM_PROMPT — see STEPS.md 69).
-const ACTION_SOURCE: Record<string, string> = {
-  send_email: "Gmail",
-  modify_gmail_labels: "Gmail",
-  create_calendar_event: "Google Calendar",
-  update_calendar_event: "Google Calendar",
-  delete_calendar_event: "Google Calendar",
-  create_gmail_filter: "Gmail",
-  delete_gmail_filter: "Gmail",
-  run_shortcut: "Mac Control",
-  calendar_create_event: "Apple Calendar",
-  calendar_update_event: "Apple Calendar",
-  send_imessage: "Messages",
-  write_disk_file: "Full-disk access",
-  delete_disk_file: "Full-disk access",
-  iphone_final_tap: "iPhone",
-  // propose_workflow is deliberately absent here — it spans MULTIPLE
-  // specialists (one per step), so no single source badge fits; each
-  // step shows its own owning specialist inline instead (WorkflowPlanGateBody).
-};
 
 function str(v: unknown, fallback = ""): string {
   return typeof v === "string" ? v : fallback;
@@ -126,7 +34,7 @@ function VerbatimBlock({ children, testId }: { children: React.ReactNode; testId
   return (
     <pre
       data-testid={testId}
-      className="whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-sm"
+      className="gate-verbatim"
     >
       {children}
     </pre>
@@ -135,19 +43,19 @@ function VerbatimBlock({ children, testId }: { children: React.ReactNode; testId
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="text-sm">
-      <span className="font-medium">{label}:</span> {value}
+    <div className="gate-field">
+      <span>{label}</span> <span>{value}</span>
     </div>
   );
 }
 
 function AddressList({ label, addresses }: { label: string; addresses: string[] }) {
-  return <Field label={label} value={addresses.length > 0 ? addresses.join(", ") : "(none)"} />;
+  return <Field label={label} value={addresses.length > 0 ? addresses.join(", ") : "Nobody"} />;
 }
 
 function EmailGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <AddressList label="To" addresses={list(payload.to)} />
       <AddressList label="Cc" addresses={list(payload.cc)} />
       {/* Bcc rendered ALWAYS, even empty — smuggling a recipient into bcc
@@ -155,7 +63,7 @@ function EmailGateBody({ payload }: { payload: InterruptPayload }) {
       <AddressList label="Bcc" addresses={list(payload.bcc)} />
       <Field label="Subject" value={str(payload.subject)} />
       <div>
-        <span className="text-sm font-medium">Body:</span>
+        <span className="gate-label">Body</span>
         <VerbatimBlock testId="interrupt-email-body">{str(payload.body)}</VerbatimBlock>
       </div>
     </div>
@@ -165,7 +73,7 @@ function EmailGateBody({ payload }: { payload: InterruptPayload }) {
 function LabelModifyGateBody({ payload }: { payload: InterruptPayload }) {
   const message = (payload.message as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="From" value={str(message.from, str(message.raw, "(unknown)"))} />
       <Field label="Subject" value={str(message.subject)} />
       <AddressList label="Add labels" addresses={list(payload.add_label_ids)} />
@@ -189,7 +97,7 @@ function eventFields(event: Record<string, unknown>) {
 function EventFields({ event, testId }: { event: Record<string, unknown>; testId?: string }) {
   const f = eventFields(event);
   return (
-    <div className="space-y-2" data-testid={testId}>
+    <div className="gate-fields" data-testid={testId}>
       <Field label="Title" value={f.title} />
       <Field label="Start" value={f.start} />
       <Field label="End" value={f.end} />
@@ -211,7 +119,7 @@ function EventFields({ event, testId }: { event: Record<string, unknown>; testId
       />
       {f.description && (
         <div>
-          <span className="text-sm font-medium">Description:</span>
+          <span className="gate-label">Description</span>
           <VerbatimBlock>{f.description}</VerbatimBlock>
         </div>
       )}
@@ -227,13 +135,13 @@ function UpdateEventGateBody({ payload }: { payload: InterruptPayload }) {
   const current = (payload.current as Record<string, unknown>) ?? {};
   const changes = (payload.changes as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-4">
+    <div className="gate-fields">
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Current:</p>
+        <p className="gate-label">Current</p>
         <EventFields event={current} testId="interrupt-event-current" />
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Requested changes:</p>
+        <p className="gate-label">Requested changes</p>
         <VerbatimBlock testId="interrupt-event-changes">
           {JSON.stringify(changes, null, 2)}
         </VerbatimBlock>
@@ -252,9 +160,9 @@ function CreateFilterGateBody({ payload }: { payload: InterruptPayload }) {
   const action = (payload.resulting_action as Record<string, unknown>) ?? {};
   const forwardTo = typeof action.forward_to === "string" ? action.forward_to : null;
   return (
-    <div className="space-y-3">
+    <div className="gate-fields">
       <div>
-        <span className="text-sm font-medium">Matches mail where:</span>
+        <span className="gate-label">Matches mail where</span>
         <VerbatimBlock testId="interrupt-filter-criteria">
           {JSON.stringify(criteria, null, 2)}
         </VerbatimBlock>
@@ -266,9 +174,9 @@ function CreateFilterGateBody({ payload }: { payload: InterruptPayload }) {
       {forwardTo && (
         <div
           data-testid="interrupt-filter-forward"
-          className="rounded-md border border-destructive/60 bg-destructive/10 p-2 text-sm font-medium text-destructive"
+          className="gate-loud"
         >
-          ⚠ Forwards matching mail to: {forwardTo}
+          <TriangleAlert aria-hidden /> Forwards matching mail to: {forwardTo}
         </div>
       )}
     </div>
@@ -298,7 +206,7 @@ function appleEventFields(event: Record<string, unknown>) {
 function AppleEventFields({ event, testId }: { event: Record<string, unknown>; testId?: string }) {
   const f = appleEventFields(event);
   return (
-    <div className="space-y-2" data-testid={testId}>
+    <div className="gate-fields" data-testid={testId}>
       <Field label="Calendar" value={f.calendarName} />
       <Field label="Title" value={f.title} />
       <Field label="Start" value={f.start} />
@@ -307,7 +215,7 @@ function AppleEventFields({ event, testId }: { event: Record<string, unknown>; t
       {f.location && <Field label="Location" value={f.location} />}
       {f.description && (
         <div>
-          <span className="text-sm font-medium">Description:</span>
+          <span className="gate-label">Description</span>
           <VerbatimBlock>{f.description}</VerbatimBlock>
         </div>
       )}
@@ -323,13 +231,13 @@ function AppleCalendarUpdateEventGateBody({ payload }: { payload: InterruptPaylo
   const current = (payload.current as Record<string, unknown>) ?? {};
   const changes = (payload.changes as Record<string, unknown>) ?? {};
   return (
-    <div className="space-y-4">
+    <div className="gate-fields">
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Current:</p>
+        <p className="gate-label">Current</p>
         <AppleEventFields event={current} testId="interrupt-apple-event-current" />
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted-foreground">Requested changes:</p>
+        <p className="gate-label">Requested changes</p>
         <VerbatimBlock testId="interrupt-apple-event-changes">
           {JSON.stringify(changes, null, 2)}
         </VerbatimBlock>
@@ -356,7 +264,7 @@ function RunShortcutGateBody({ payload }: { payload: InterruptPayload }) {
 function UpfrontSummaryGateBody({ payload }: { payload: InterruptPayload }) {
   return (
     <div>
-      <span className="text-sm font-medium">
+      <span className="gate-label">
         What will happen (the assistant's own description):
       </span>
       <VerbatimBlock testId="interrupt-upfront-summary">{str(payload.summary)}</VerbatimBlock>
@@ -369,10 +277,10 @@ function UpfrontSummaryGateBody({ payload }: { payload: InterruptPayload }) {
 // paraphrase. voice_approvable: False (mac_tools.py), same tier as email.
 function IMessageGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
-      <Field label="To" value={str(payload.recipient, "(unknown)")} />
+    <div className="gate-fields">
+      <Field label="To" value={typeof payload.who === "string" ? `${payload.who}, ${str(payload.recipient)}` : str(payload.recipient, "(unknown)")} />
       <div>
-        <span className="text-sm font-medium">Message:</span>
+        <span className="gate-label">Message</span>
         <VerbatimBlock testId="interrupt-imessage-body">{str(payload.message)}</VerbatimBlock>
       </div>
     </div>
@@ -388,7 +296,7 @@ function WriteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
   const existed = payload.existed === true;
   const previous = typeof payload.previous_content === "string" ? payload.previous_content : null;
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Path" value={str(payload.path, "(unknown)")} />
       <Field
         label="Already exists"
@@ -396,12 +304,12 @@ function WriteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
       />
       {existed && previous !== null && (
         <div>
-          <span className="text-sm font-medium">Current content:</span>
+          <span className="gate-label">Current content</span>
           <VerbatimBlock testId="interrupt-disk-file-previous">{previous}</VerbatimBlock>
         </div>
       )}
       <div>
-        <span className="text-sm font-medium">New content:</span>
+        <span className="gate-label">New content</span>
         <VerbatimBlock testId="interrupt-disk-file-new">{str(payload.new_content)}</VerbatimBlock>
       </div>
     </div>
@@ -410,10 +318,10 @@ function WriteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
 
 function DeleteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Path" value={str(payload.path, "(unknown)")} />
       <div>
-        <span className="text-sm font-medium">Current content:</span>
+        <span className="gate-label">Current content</span>
         <VerbatimBlock testId="interrupt-disk-file-delete-content">
           {str(payload.content)}
         </VerbatimBlock>
@@ -429,11 +337,11 @@ function DeleteDiskFileGateBody({ payload }: { payload: InterruptPayload }) {
 function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
   const shot = str(payload.screenshot);
   return (
-    <div className="space-y-2">
+    <div className="gate-fields">
       <Field label="Job" value={str(payload.goal, "(unknown)")} />
       <Field label="Button" value={str(payload.button, "(unknown)")} />
       <div>
-        <span className="text-sm font-medium">What the screen shows:</span>
+        <span className="gate-label">What the screen shows</span>
         <VerbatimBlock testId="interrupt-iphone-details">{str(payload.details)}</VerbatimBlock>
       </div>
       {shot.startsWith("data:image/") && (
@@ -441,10 +349,10 @@ function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
           src={shot}
           alt="The iPhone's final screen"
           data-testid="interrupt-iphone-screen"
-          className="max-h-96 rounded-md border"
+          className="gate-screen"
         />
       )}
-      <p className="text-xs text-muted-foreground">
+      <p className="muted">
         Answer here on the Mac: unlocking the iPhone disconnects iPhone Mirroring.
       </p>
     </div>
@@ -462,22 +370,19 @@ function IPhoneFinalTapGateBody({ payload }: { payload: InterruptPayload }) {
 function WorkflowPlanGateBody({ payload }: { payload: InterruptPayload }) {
   const steps = Array.isArray(payload.steps) ? (payload.steps as Record<string, unknown>[]) : [];
   return (
-    <div className="space-y-3" data-testid="interrupt-workflow-steps">
+    <div className="gate-fields" data-testid="interrupt-workflow-steps">
       <Field label="Goal" value={str(payload.goal, "(none)")} />
-      <div className="space-y-2">
+      <div className="gate-fields">
         {steps.map((step, i) => (
           <div
             key={i}
-            className="rounded-md border p-2"
+            className="gate-step"
             data-testid={`interrupt-workflow-step-${i}`}
           >
-            <div className="mb-1 flex items-center gap-2">
-              <Pill>{`Step ${i + 1}`}</Pill>
-              <span className="text-sm font-medium">{str(step.action, "(unknown action)")}</span>
-              {typeof step.specialist === "string" && step.specialist && (
-                <span className="text-xs text-muted-foreground">via {step.specialist}</span>
-              )}
-            </div>
+            <p>
+              <strong>{`${i + 1}. ${str(step.action, "(unknown action)")}`}</strong>
+              {typeof step.specialist === "string" && step.specialist && <span className="muted"> by {step.specialist}</span>}
+            </p>
             <VerbatimBlock testId={`interrupt-workflow-step-${i}-summary`}>
               {str(step.summary)}
             </VerbatimBlock>
@@ -507,95 +412,43 @@ const ACTION_BODIES: Record<string, (props: { payload: InterruptPayload }) => Re
     iphone_final_tap: IPhoneFinalTapGateBody,
   };
 
-// The confirmation-gate UI affordance PLAN.md's Phase 9 step 3 requires.
-// Renders whatever raw payload the gated tool constructed — never
-// re-summarized. For email/calendar/filter writes, the content is shown
-// verbatim (no LLM paraphrase, no content-derived description text) with
-// no voice/speak affordance in this component at all (voice approval is
-// decided server-side by voice_daemon.py reading voice_approvable off the
-// same payload, independent of this GUI). Only a genuinely unrecognized
-// action falls back to a raw JSON dump — every known gated action gets a
-// dedicated, human-readable renderer.
-//
-// Memory writes no longer reach this component at all (2026-07-28): the
-// per-turn interrupt()-gated fact proposal was replaced by
-// memory_review_agent.py's nightly batch pass, which queues candidates
-// into MemoryPanel's own approve/decline review section instead — see
-// memory_extraction.py's module docstring for the full reasoning.
-export function InterruptGate({ payload, onApprove, onDecline, disabled }: InterruptGateProps) {
-  const action = typeof payload.action === "string" ? payload.action : undefined;
-  // An upfront confirmation (a `summary`, outside a workflow plan) shows
-  // that summary, never the action's own field renderer — see
-  // UpfrontSummaryGateBody.
-  const isUpfront = typeof payload.summary === "string" && action !== "propose_workflow";
-  const ActionBody = isUpfront
-    ? UpfrontSummaryGateBody
-    : action
-      ? ACTION_BODIES[action]
-      : undefined;
-  const spokenPrompt = typeof payload.spoken_prompt === "string" ? payload.spoken_prompt : null;
+const HIDDEN = new Set(["action", "reason", "voice_approvable", "spoken_prompt", "who"]);
+const words = (key: string) => { const w = key.replace(/_/g, " "); return w.charAt(0).toUpperCase() + w.slice(1); };
 
-  const description =
-    action && ACTION_DESCRIPTIONS[action]
-      ? ACTION_DESCRIPTIONS[action]
-      : (spokenPrompt ?? `Action: ${String(payload.action ?? "unknown")}`);
-
-  const source = action ? ACTION_SOURCE[action] : undefined;
-  // Structural, not a guess: voice_daemon.py treats an ABSENT voice_approvable
-  // key as approvable-by-voice (True is the default) — mirror that exact
-  // rule here rather than inventing a separate UI-side convention.
-  const voiceApprovable = payload.voice_approvable !== false;
-
+/** A tool without a renderer of its own: every input it would be called with, by name, in full. */
+function AnyGateBody({ payload }: { payload: InterruptPayload }) {
+  const rows = Object.entries(payload).filter(([k]) => !HIDDEN.has(k));
+  if (!rows.length) return null;
   return (
-    <InstrumentCard
-      className="border-l-4 border-l-accent-signal p-4"
-      awaitingApproval
-      data-testid="interrupt-gate"
-    >
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="panel-label flex items-center gap-2 text-[0.7rem] text-accent-signal">
-            <ShieldAlert className="size-3.5" aria-hidden />
-            Approval required
-          </div>
-          <div className="flex items-center gap-1.5">
-            {source && <Pill>{source}</Pill>}
-            {/* No title-attr tooltip here — the badge's own visible label
-                already conveys the state, and a hidden title would put the
-                word "voice" into the document even for gates that must
-                render ZERO voice-related text (a real test requirement). */}
-            <Pill>
-              <span className="inline-flex items-center gap-1">
-                {voiceApprovable ? <Mic className="size-3" /> : <Keyboard className="size-3" />}
-                {voiceApprovable ? "Voice OK" : "Text only"}
-              </span>
-            </Pill>
-          </div>
-        </div>
-        <div className="flex flex-col gap-1">
-          <h4 className="font-heading text-base font-semibold">Confirmation needed</h4>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-        <div>
-          {ActionBody ? (
-            <ActionBody payload={payload} />
-          ) : (
-            !spokenPrompt && (
-              <pre className="overflow-x-auto rounded-md border bg-muted p-3 text-xs">
-                {JSON.stringify(payload, null, 2)}
-              </pre>
-            )
-          )}
-        </div>
-        <div className="flex gap-2">
-          <GateButton onClick={onApprove} disabled={disabled} primary>
-            Approve
-          </GateButton>
-          <GateButton onClick={onDecline} disabled={disabled}>
-            Decline
-          </GateButton>
-        </div>
+    <div className="gate-fields">
+      {rows.map(([k, v]) => {
+        const text = typeof v === "string" ? v : JSON.stringify(v, null, 2);
+        return text.length > 60 || text.includes("\n") ? <div key={k}><span className="gate-label">{words(k)}</span><VerbatimBlock>{text}</VerbatimBlock></div> : <Field key={k} label={words(k)} value={text} />;
+      })}
+    </div>
+  );
+}
+
+export function InterruptGate({ payload, onApprove, onDecline, disabled, taintOnly = false, who }: InterruptGateProps) {
+  const action = typeof payload.action === "string" ? payload.action : "action";
+  // An upfront confirmation (a `summary`, outside a workflow plan) shows that summary: the action's own fields don't exist yet.
+  const upfront = typeof payload.summary === "string" && action !== "propose_workflow";
+  const Body: (props: { payload: InterruptPayload }) => ReactNode = upfront ? UpfrontSummaryGateBody : ACTION_BODIES[action] ?? AnyGateBody;
+  const ask = question(action, payload);
+  const why = typeof payload.reason === "string" || taintOnly ? whyAsked(String(payload.reason ?? ""), taintOnly) : null;
+  // One press, one answer: the buttons rest until the question goes away, and come back if the answer never arrived.
+  const [answered, setAnswered] = useState<"yes" | "no" | null>(null);
+  useEffect(() => { if (!answered) return; const id = setTimeout(() => setAnswered(null), 8000); return () => clearTimeout(id); }, [answered]);
+  const answer = (which: "yes" | "no") => { if (answered) return; setAnswered(which); (which === "yes" ? onApprove : onDecline)(); };
+  return (
+    <section className="gate" data-testid="interrupt-gate" aria-label={ask.title}>
+      <h4>{ask.title}</h4>
+      <div className="gate-body"><Body payload={{ ...payload, who: who ?? undefined }} /></div>
+      {why && <p className="gate-why">{why}</p>}
+      <div className="actions">
+        <Button kind="primary" onClick={() => answer("yes")} busy={answered === "yes"} disabled={disabled || !!answered}>{ask.yes}</Button>
+        <Button onClick={() => answer("no")} busy={answered === "no"} disabled={disabled || !!answered}>{ask.no}</Button>
       </div>
-    </InstrumentCard>
+    </section>
   );
 }

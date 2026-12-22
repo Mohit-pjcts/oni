@@ -1,123 +1,148 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { type Health, type PendingApproval } from "./api";
-import { AgentPane } from "./components/AgentPane";
-import { Background } from "./components/Background";
-import { AutomationsPanel } from "./components/automations/AutomationsPanel";
-import { KanbanBoard } from "./components/board/KanbanBoard";
-import { CalendarPanel } from "./components/calendar/CalendarPanel";
-import { StreamPanel } from "./components/stream/StreamPanel";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
-import { CostPanel } from "./components/cost/CostPanel";
-import { JournalPanel } from "./components/journal/JournalPanel";
-import { Media } from "./components/Media";
-import { BrandMark } from "./components/nav/BrandMark";
-import { NavRail, type Tab } from "./components/nav/NavRail";
-import { TrailingCursor } from "./components/nav/TrailingCursor";
 import { OutageBanner } from "./components/OutageBanner";
-import { SplitView } from "./components/SplitView";
-import { Tabs, TabsContent } from "./components/ui/tabs";
-import { Usage } from "./components/Usage";
-import { VaultPane } from "./components/VaultPane";
+import { Palette } from "./components/shell/Palette";
+import { PhoneBar } from "./components/shell/PhoneBar";
+import { Shortcuts } from "./components/shell/Shortcuts";
+import { TopBar } from "./components/shell/TopBar";
+import { StreamPanel } from "./components/stream/StreamPanel";
+import { question } from "./components/stream/say";
+import { Button } from "./components/ui/Button";
+import { Dialog } from "./components/ui/Dialog";
+import { RenderBoundary } from "./components/ui/RenderBoundary";
 import { gatePayload, oni } from "./lib/api";
+import { chatBus } from "./lib/chatBus";
+import { later, type Later } from "./lib/later";
+import { PanelContext } from "./lib/panel";
+import { PLACES, usePlace, type Tab } from "./lib/places";
+import { recall, remember, useRemembered } from "./lib/remember";
+import { useShortcuts } from "./lib/shortcuts";
 import { LiveBus } from "./live";
 import { useVoice, type VoiceControls } from "./useVoice";
-import heroPoster from "./assets/landing-hero.jpg";
 
-function ChatSlot({ host }: { host: HTMLElement }) {
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { slot.current?.appendChild(host); }, [host]);
-  return <div ref={slot} className="h-full min-h-0" />;
-}
+// Only the conversation is in the first download. The map follows it, and the other pages once the browser has nothing better to do.
+const MapStage = later(() => import("./components/map/MapStage"));
+const PAGES: Record<Exclude<Tab, "chat">, Later<object>> = {
+  calendar: later(() => import("./components/calendar/CalendarPanel"), "Calendar"),
+  board: later(() => import("./components/board/KanbanBoard"), "The board"),
+  journal: later(() => import("./components/journal/JournalPanel"), "The journal"),
+  background: later(() => import("./components/Background"), "Brief & alerts"),
+  automations: later(() => import("./components/automations/AutomationsPanel"), "Automations"),
+  media: later(() => import("./components/media/Media"), "Media"),
+  cost: later(() => import("./components/cost/CostPanel"), "Cost"),
+};
 
-export default function App() {
-  const api = oni;
-  const bus = useMemo(() => new LiveBus(api), [api]);
-  const [focus, setFocus] = useState<string | null>(null);
-  const scopedBus = useMemo<Pick<LiveBus, "subscribe">>(() => ({
-    subscribe: (fn) => bus.subscribe((event) => {
-      if (focus === null || event.data.space === focus) fn(event);
-    }),
-  }), [bus, focus]);
+/** Health, and whether Oni is really unreachable: one slow or missed answer is not an outage, and before the first there is nothing to say. */
+function useHealth() {
   const [health, setHealth] = useState<Health | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
-  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
-  const [turnTick, setTurnTick] = useState(0);  // a finished turn may have changed the board, calendar or journal: those panels reload
-  const host = useMemo(() => { const el = document.createElement("div"); el.className = "h-full min-h-0"; return el; }, []);
-
+  const [lost, setLost] = useState(false);
+  const misses = useRef(0);
   const refresh = useCallback(async () => {
     if (document.hidden) return;
-    try {
-      setHealth(await api.health());
-    } catch { setHealth(null); }
-  }, [api]);
-  useEffect(() => { void refresh(); const id = setInterval(refresh, 5000); return () => clearInterval(id); }, [refresh]);
+    try { setHealth(await oni.health()); misses.current = 0; setLost(false); }
+    catch { if (++misses.current >= 2) { setLost(true); setHealth(null); } }
+  }, []);
+  // Every 5 seconds, and sooner while a miss is being checked.
+  useEffect(() => { void refresh(); let n = 0; const id = setInterval(() => { if (++n % 4 === 0 || misses.current === 1) void refresh(); }, 1250); return () => clearInterval(id); }, [refresh]);
+  return { health, lost };
+}
 
-  const voice = useVoice(api);
-
-  // The live feed tells us about approvals raised by turns this chat didn't start (voice, automations, another client).
+/** What Oni is waiting for you to decide, wherever it was asked: chat, voice, an automation, the phone. */
+function useApprovals(bus: LiveBus) {
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [turnTick, setTurnTick] = useState(0);  // a finished turn may have changed the board, calendar or journal: open tabs reload
   useEffect(() => {
-    const loadApprovals = () => api.approvals().then(setApprovals).catch(() => undefined);
-    void loadApprovals();
+    const load = () => oni.approvals().then(setApprovals).catch(() => undefined);
+    void load();
     const off = bus.subscribe((e) => {
-      if (e.type === "approval_request") void loadApprovals();
+      if (e.type === "approval_request") void load();
       else if (e.type === "approval_resolved") setApprovals((a) => a.filter((x) => x.id !== e.data.id));
-      else if (e.type === "result" || e.type === "error") setTurnTick((n) => n + 1);
+      else if (e.type === "result" || e.type === "error") { setTurnTick((n) => n + 1); void load(); }
     });
     bus.start();
     return () => { off(); bus.stop(); };
-  }, [api, bus]);
+  }, [bus]);
+  return { approvals, turnTick };
+}
 
-  const onChatTab = tab === "chat";
+type View = "both" | "read" | "map";
+
+export default function App() {
+  const bus = useMemo(() => new LiveBus(oni), []);
+  const { health, lost } = useHealth();
+  const { approvals, turnTick } = useApprovals(bus);
+  const [tab, setTab] = usePlace();
+  const [view, setViewNow] = useState<View>(() => (recall<View>("oni-view", "both") === "read" ? "read" : "both"));
+  const [dialog, setDialog] = useState<"palette" | "keys" | "approvals" | null>(null);
+  const [single, setSingle] = useRemembered("oni-single-keys", true);
+  const [opened, setOpened] = useState<Tab[]>([tab]);
+  const [mapWanted, setMapWanted] = useState(false);
+  const column = useRef<HTMLElement>(null);
+  const voice = useVoice(oni);
+
+  const chat = tab === "chat";
+  const go = useCallback((t: Tab) => { setTab(t); setViewNow((v) => (v === "map" ? "both" : v)); }, [setTab]);
+  const setView = useCallback((v: View) => { setViewNow(v); if (v !== "map") remember("oni-view", v); }, []);
+  const toggleReading = useCallback(() => setView(view === "read" ? "both" : "read"), [view, setView]);
+  const toggleMap = useCallback(() => { setTab("chat"); setView(view === "map" ? "both" : "map"); }, [view, setView, setTab]);
+
+  useEffect(() => { setOpened((o) => (o.includes(tab) ? o : [...o, tab])); document.title = tab === "chat" ? "Oni" : `${PLACES.find((p) => p.value === tab)!.label} · Oni`; }, [tab]);
+  // The conversation paints first; the map's code follows once the page is quiet.
+  useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setMapWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
+  // Ready before they are asked for: opening a page is then instant, and still works if Oni has stopped answering by then.
+  useEffect(() => { const id = setTimeout(() => { for (const page of Object.values(PAGES)) void page.preload(); }, 2500); return () => clearTimeout(id); }, []);
+  useEffect(() => { if (dialog === "approvals" && !approvals.length) setDialog(null); }, [dialog, approvals.length]);
+
+  const inChat = (fn: () => void) => () => { go("chat"); setTimeout(fn, 0); };
+  useShortcuts({
+    palette: () => setDialog((d) => (d === "palette" ? null : "palette")), help: () => setDialog("keys"), go,
+    compose: inChat(() => chatBus.send({ do: "compose" })), search: inChat(() => chatBus.send({ do: "search" })), spaces: inChat(() => chatBus.send({ do: "spaces" })),
+    reading: () => { if (chat) toggleReading(); }, map: toggleMap,
+  }, single);
+
   const voiceControls: VoiceControls = { phase: voice.phase, speaking: voice.speaking, credits: voice.credits, start: () => void voice.start(), stop: () => void voice.stop() };
-
-  const approvalStrip = !onChatTab && approvals.length > 0 && (
-    <div className="absolute inset-x-0 top-0 z-30 mx-auto flex max-w-xl flex-col gap-2 p-3" data-testid="foreign-approvals">
-      {approvals.map((a) => (
-        <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })}
-          onApprove={() => void api.answer(a.id, true)} onDecline={() => void api.answer(a.id, false)} />
-      ))}
-    </div>
-  );
+  const elsewhere = chat && view !== "map" ? [] : approvals;  // in the conversation the question stands under its message
 
   return (
-    <div className="relative flex h-screen overflow-hidden bg-background">
-      {onChatTab && <div className="split-backdrop" style={{ backgroundImage: `url(${heroPoster})` }} aria-hidden />}
-      <TrailingCursor />
-      <NavRail activeTab={tab} onChange={setTab} />
-      {createPortal(<StreamPanel voice={voiceControls} onFocus={setFocus} />, host)}
-
-      <main className="relative z-10 min-w-0 flex-1">
-        {!health && <div className="absolute inset-x-0 top-0 z-30 bg-alarm/20 px-3 py-1 text-center text-xs text-foreground">Can't reach the backend. Start it with `oni-server`.</div>}
+    <div className="shell" data-place={chat ? "chat" : "page"} data-view={view}>
+      <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onMap={toggleMap} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
+      <div className="notices">
+        {lost && <div role="status" className="notice"><p><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself, and what you write here is kept.</p></div>}
         {health?.outage && <OutageBanner outage={health.outage} />}
-        {approvalStrip}
-        {onChatTab && (
-          <div className="dark h-full">
-            <SplitView a={<VaultPane api={api} bus={scopedBus} scope={focus} />} b={<AgentPane api={api} bus={scopedBus} scope={focus} />} c={<ChatSlot host={host} />} />
+        {voice.error && <div role="alert" className="notice"><p><strong>Talk stopped.</strong> {voice.error}</p></div>}
+        {elsewhere.length > 0 && (
+          <div className="notice" data-tone="ask" role="status" data-testid="foreign-approvals">
+            <p><strong>Oni is waiting for you.</strong> {question(elsewhere[0].tool, elsewhere[0].input).title}{elsewhere.length > 1 && ` And ${elsewhere.length - 1} more.`}</p>
+            <Button kind="primary" onClick={() => setDialog("approvals")}>Look at it</Button>
           </div>
         )}
-        {voice.error && <div role="alert" className="absolute right-4 top-2 z-30 max-w-xs rounded bg-card px-3 py-1 text-xs text-alarm">{voice.error}</div>}
-        {!onChatTab && (
-          <div className="flex h-full min-h-0 flex-col gap-4 p-4">
-            <header className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
-                <BrandMark />
-                <h1 className="font-heading text-lg font-semibold tracking-tight">Oni</h1>
-              </div>
-              <Usage health={health} />
-            </header>
-            <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-0 flex-1">
-              <TabsContent value="journal" className="min-h-0"><JournalPanel key={`j-${turnTick}`} /></TabsContent>
-              <TabsContent value="cost" className="min-h-0"><CostPanel key={`c-${turnTick}`} /></TabsContent>
-              <TabsContent value="board" className="h-full min-h-0"><KanbanBoard key={`b-${turnTick}`} /></TabsContent>
-              <TabsContent value="calendar" className="min-h-0"><CalendarPanel key={`k-${turnTick}`} /></TabsContent>
-              <TabsContent value="automations" className="min-h-0"><AutomationsPanel key={`a-${turnTick}`} /></TabsContent>
-              <TabsContent value="background" className="min-h-0 overflow-y-auto"><div className="legacy"><Background api={api} /></div></TabsContent>
-              <TabsContent value="media" className="min-h-0 overflow-y-auto"><div className="legacy"><Media api={api} /></div></TabsContent>
-            </Tabs>
-          </div>
-        )}
-      </main>
+      </div>
+
+      <main ref={column} className="column" hidden={!chat}><StreamPanel voice={voiceControls} offline={lost} /></main>
+      {opened.filter((t): t is keyof typeof PAGES => t !== "chat").map((t) => {
+        const Panel = PAGES[t], visible = t === tab;
+        return (
+          <main key={t} className="page" hidden={!visible} data-testid={`page-${t}`}>
+            <PanelContext.Provider value={{ visible, tick: turnTick }}>
+              <RenderBoundary what="This page"><Panel /></RenderBoundary>
+            </PanelContext.Provider>
+          </main>
+        );
+      })}
+      {/* After the conversation, so that the keyboard reaches what you came for first. */}
+      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
+      <PhoneBar tab={tab} onChange={go} health={health} />
+
+      {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onMap={toggleMap} onHelp={() => setDialog("keys")} reading={view === "read"} />}
+      {dialog === "keys" && <Shortcuts onClose={() => setDialog(null)} single={single} onSingle={setSingle} />}
+      {dialog === "approvals" && approvals.length > 0 && (
+        <Dialog title={approvals.length === 1 ? "Oni is asking" : `Oni is asking ${approvals.length} things`} onClose={() => setDialog(null)} width="42rem" testId="approvals">
+          {approvals.map((a) => (
+            <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
+          ))}
+        </Dialog>
+      )}
     </div>
   );
 }

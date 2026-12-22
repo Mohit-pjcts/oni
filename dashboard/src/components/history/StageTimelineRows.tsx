@@ -6,11 +6,10 @@ import type {
   StageStepLine,
   StageTaskEndLine,
 } from "@/lib/api";
-import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import { Disclosure } from "./Disclosure";
 import { JsonBlock } from "./JsonBlock";
-import { TONE_CLASSES, formatClock, formatDuration, formatSeconds, formatUsd } from "./format";
+import { BADGE, formatClock, formatDuration, formatSeconds, formatUsd } from "./format";
 import { chosenItemText, taskCostUsd, taskTone } from "./stageSummary";
 
 // The three kinds of line a Stage task's timeline is made of (step, helper,
@@ -33,27 +32,27 @@ function confidence(value: number | undefined): string | null {
 
 function ResultLine({ result }: { result: StageActionResult }) {
   return (
-    <li className="font-mono text-[0.7rem] leading-snug" data-testid="stage-result">
-      <span className={result.ok ? "text-moss" : "text-rust"}>{result.ok ? "ok" : "failed"}</span>
+    <li className="font-mono text-sm leading-snug" data-testid="stage-result">
+      <span className={result.ok ? "text-moss" : "text-alarm"}>{result.ok ? "ok" : "failed"}</span>
       {result.channel && <span> · {result.channel}</span>}
-      {result.route && <span className="text-muted-foreground"> · route {result.route}</span>}
-      {result.effect && <span className="text-muted-foreground"> · {result.effect}</span>}
+      {result.route && <span className="text-ink-2"> · route {result.route}</span>}
+      {result.effect && <span className="text-ink-2"> · {result.effect}</span>}
       {result.error && (
-        <span className="text-rust">{` · ${result.error.code}: ${result.error.detail}`}</span>
+        <span className="text-alarm">{` · ${result.error.code}: ${result.error.detail}`}</span>
       )}
       {typeof result.ms === "number" && (
-        <span className="text-muted-foreground"> · {formatDuration(result.ms)}</span>
+        <span className="text-ink-2"> · {formatDuration(result.ms)}</span>
       )}
-      {result.cli && <div className="break-words text-muted-foreground">{result.cli}</div>}
+      {result.cli && <div className="break-words text-ink-2">{result.cli}</div>}
     </li>
   );
 }
 
 function ItemsTable({ items }: { items: StageItem[] }) {
   return (
-    <div className="max-h-80 overflow-auto rounded-md border border-graphite/30">
-      <table className="w-full border-collapse text-left font-mono text-[0.7rem]">
-        <thead className="sticky top-0 bg-muted text-muted-foreground">
+    <div className="max-h-80 overflow-auto rounded-lg border border-rule">
+      <table className="w-full border-collapse text-left font-mono text-sm">
+        <thead className="sticky top-0 bg-sunk text-ink-2">
           <tr>
             <th className="px-2 py-1 font-medium">#</th>
             <th className="px-2 py-1 font-medium">role</th>
@@ -66,7 +65,7 @@ function ItemsTable({ items }: { items: StageItem[] }) {
           {items.map((item, index) => (
             <tr
               key={`${item.i}-${index}`}
-              className="border-t border-graphite/20 align-top"
+              className="border-t border-rule align-top"
               data-testid="stage-item-row"
             >
               <td className="px-2 py-1">{item.i}</td>
@@ -99,24 +98,24 @@ export function StageStepRow({ line }: { line: StageStepLine }) {
 
   return (
     <div
-      className="flex flex-col gap-1.5 border-l-2 border-graphite/40 pl-2.5"
+      className="flex flex-col gap-1.5 border-l-2 border-rule-2 pl-2.5"
       data-testid="stage-step"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-sm">
         <span className="font-medium">{`step ${line.step}`}</span>
         {decision && <span>{`${decision.backend ?? "?"}:${decision.kind}`}</span>}
         {decision && decision.item !== undefined && (
           <span>{`item ${decision.item}${chosen ? ` “${chosen}”` : ""}`}</span>
         )}
         {decision?.text !== undefined && <span>{`text “${decision.text}”`}</span>}
-        {kindConf && <span className="text-muted-foreground">{`conf ${kindConf}`}</span>}
-        {itemConf && <span className="text-muted-foreground">{`item conf ${itemConf}`}</span>}
-        {gate && <span className="text-muted-foreground">{`gate ${gate}`}</span>}
-        {line.truncated && <Chip className={TONE_CLASSES.warn}>truncated</Chip>}
-        <span className="ml-auto text-[0.7rem] text-muted-foreground">{formatClock(line.t)}</span>
+        {kindConf && <span className="text-ink-2">{`conf ${kindConf}`}</span>}
+        {itemConf && <span className="text-ink-2">{`item conf ${itemConf}`}</span>}
+        {gate && <span className="text-ink-2">{`gate ${gate}`}</span>}
+        {line.truncated && <span className="badge" data-tone="care">truncated</span>}
+        <span className="ml-auto text-sm text-ink-2">{formatClock(line.t)}</span>
       </div>
-      {line.acted && <p className="break-words text-xs">{line.acted}</p>}
-      <div className="flex flex-wrap gap-x-3 font-mono text-[0.7rem] text-muted-foreground">
+      {line.acted && <p className="break-words text-sm">{line.acted}</p>}
+      <div className="flex flex-wrap gap-x-3 font-mono text-sm text-ink-2">
         {phases.map(([name, value]) => {
           const text = formatDuration(value);
           return text ? <span key={name}>{`${name} ${text}`}</span> : null;
@@ -141,7 +140,7 @@ export function StageStepRow({ line }: { line: StageStepLine }) {
           <ItemsTable items={items} />
         </Disclosure>
       ) : (
-        <span className="font-mono text-[0.7rem] text-muted-foreground">no controls listed</span>
+        <span className="font-mono text-sm text-ink-2">no controls listed</span>
       )}
       <RawToggle value={line} what="step line" />
     </div>
@@ -152,19 +151,19 @@ export function StageHelperRow({ line }: { line: StageHelperLine }) {
   const cost = formatUsd(line.costUsd);
   return (
     <div
-      className="flex flex-col gap-1.5 border-l-2 border-accent-signal/50 pl-2.5"
+      className="flex flex-col gap-1.5 border-l-2 border-mark pl-2.5"
       data-testid="stage-helper"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-sm">
         <span className="font-medium">helper</span>
-        <Chip>{line.what}</Chip>
-        {cost && <span className="text-muted-foreground">{cost}</span>}
+        <span className="badge">{line.what}</span>
+        {cost && <span className="text-ink-2">{cost}</span>}
         {typeof line.ms === "number" && (
-          <span className="text-muted-foreground">{formatDuration(line.ms)}</span>
+          <span className="text-ink-2">{formatDuration(line.ms)}</span>
         )}
-        <span className="ml-auto text-[0.7rem] text-muted-foreground">{formatClock(line.t)}</span>
+        <span className="ml-auto text-sm text-ink-2">{formatClock(line.t)}</span>
       </div>
-      <p className="whitespace-pre-wrap break-words text-xs">{line.detail}</p>
+      <p className="whitespace-pre-wrap break-words text-sm">{line.detail}</p>
       <RawToggle value={line} what="helper line" />
     </div>
   );
@@ -178,19 +177,19 @@ export function StageTaskEndRow({ line }: { line: StageTaskEndLine }) {
     <div
       className={cn(
         "flex flex-col gap-1.5 border-l-2 pl-2.5",
-        task?.status === "failed" ? "border-rust" : "border-moss/60",
+        task?.status === "failed" ? "border-alarm" : "border-moss",
       )}
       data-testid="stage-task-end"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-sm">
         <span className="font-medium">task_end</span>
-        {task && <Chip className={TONE_CLASSES[taskTone(task.status)]}>{task.status}</Chip>}
+        {task && <span className="badge" data-tone={BADGE[taskTone(task.status)]}>{task.status}</span>}
         {typeof task?.steps === "number" && (
-          <span className="text-muted-foreground">{`${task.steps} steps`}</span>
+          <span className="text-ink-2">{`${task.steps} steps`}</span>
         )}
-        {seconds && <span className="text-muted-foreground">{seconds}</span>}
-        {cost && <span className="text-muted-foreground">{cost}</span>}
-        <span className="ml-auto text-[0.7rem] text-muted-foreground">{formatClock(line.t)}</span>
+        {seconds && <span className="text-ink-2">{seconds}</span>}
+        {cost && <span className="text-ink-2">{cost}</span>}
+        <span className="ml-auto text-sm text-ink-2">{formatClock(line.t)}</span>
       </div>
       <RawToggle value={line} what="task_end line" />
     </div>
@@ -205,10 +204,10 @@ export function StageOtherRow({ line }: { line: unknown }) {
     typeof line === "object" && line !== null && "type" in line ? String(line.type) : "unknown";
   return (
     <div
-      className="flex flex-col gap-1.5 border-l-2 border-graphite/40 pl-2.5"
+      className="flex flex-col gap-1.5 border-l-2 border-rule-2 pl-2.5"
       data-testid="stage-other-line"
     >
-      <span className="font-mono text-xs font-medium">{type}</span>
+      <span className="font-mono text-sm font-medium">{type}</span>
       <RawToggle value={line} what={`${type} line`} />
     </div>
   );

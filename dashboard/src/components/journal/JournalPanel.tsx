@@ -1,239 +1,68 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { InstrumentCard } from "@/components/ui/instrument-card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
-  deleteDiaryEntry,
-  fetchDiaryEntries,
-  saveDiaryEntry,
-  type DiaryEntry,
-} from "@/lib/api";
-import { cn } from "@/lib/utils";
+// One entry a day, kept as a plain note in the Vault. Oni can read the journal and never writes in it: this page is the only
+// thing that does. What you have not saved yet stays in this browser, per day, until you save it.
+import { useState } from "react";
+import { Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Confirm } from "@/components/ui/Dialog";
+import { Page } from "@/components/ui/Page";
+import { Refresh, Shown, plainError } from "@/components/ui/State";
+import { deleteDiaryEntry, fetchDiaryEntries, saveDiaryEntry, type DiaryEntry } from "@/lib/api";
+import { formatDayLong, toIso } from "@/lib/calendar";
+import { usePanelData } from "@/lib/panel";
+import { useRemembered } from "@/lib/remember";
 
-function todayIso(): string {
-  return new Date().toLocaleDateString("en-CA"); // en-CA formats as YYYY-MM-DD
-}
+export default function JournalPanel() {
+  const today = toIso(new Date());
+  const [day, setDay] = useState(today), [unsaved, setUnsaved] = useRemembered<Record<string, string>>("oni-journal-unsaved", {});
+  const [saving, setSaving] = useState(false), [saved, setSaved] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [deleting, setDeleting] = useState(false);
+  const panel = usePanelData<DiaryEntry[]>(fetchDiaryEntries);
+  const entry = panel.data?.find((e) => e.date === day), text = unsaved[day] ?? entry?.content ?? "", changed = day in unsaved && unsaved[day] !== (entry?.content ?? "");
+  const keep = (date: string, value: string | null) => { const next = { ...unsaved }; if (value === null) delete next[date]; else next[date] = value; setUnsaved(next); };
+  const open = (date: string) => { setDay(date); setError(null); setSaved(null); };
 
-function formatDay(iso: string): string {
-  const parsed = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString(undefined, {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
-
-// Daily diary (PLAN.md, built at the user's own direct request: "I want to
-// diary everyday and give Oni access to every diary entry so she can know
-// more about me"). Two decisions locked before building: entries live as
-// plain Notes in the existing Obsidian vault (assistant/diary_store.py),
-// not a new store; authored here via a dedicated journal box (typed, no
-// back-and-forth with Oni needed). Voice is the one realtime Talk feature, not a dictation button here. Oni already has full
-// read/search access to the vault (Phase 27), Diary/ included, with no
-// code change needed there; it can never write or delete an entry (see
-// diary_store.py's own module docstring) — this panel is the only writer.
-export function JournalPanel() {
-  const [entries, setEntries] = useState<DiaryEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState(todayIso());
-  const [content, setContent] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [deletingDate, setDeletingDate] = useState<string | null>(null);
-  const [openDialogDate, setOpenDialogDate] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    fetchDiaryEntries()
-      .then((next) => {
-        setEntries(next);
-        const today = next.find((e) => e.date === todayIso());
-        if (today) setContent(today.content);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  function selectEntry(date: string) {
-    setSelectedDate(date);
-    setSavedAt(null);
-    const existing = entries.find((e) => e.date === date);
-    setContent(existing?.content ?? "");
-  }
-
-  function startNewToday() {
-    selectEntry(todayIso());
-  }
-
-  async function handleSave() {
-    const trimmed = content.trim();
-    if (!trimmed) return;
-    setSaving(true);
-    setError(null);
+  const save = async () => {
+    if (!text.trim() || !changed || saving) return;
+    setSaving(true); setError(null);
     try {
-      const saved = await saveDiaryEntry(trimmed, selectedDate);
-      setEntries((prev) => {
-        const rest = prev.filter((e) => e.date !== saved.date);
-        return [saved, ...rest].sort((a, b) => (a.date < b.date ? 1 : -1));
-      });
-      setSavedAt(Date.now());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleConfirmDelete(date: string) {
-    setDeletingDate(date);
-    setError(null);
-    try {
-      await deleteDiaryEntry(date);
-      setEntries((prev) => prev.filter((e) => e.date !== date));
-      if (selectedDate === date) startNewToday();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDeletingDate(null);
-      setOpenDialogDate(null);
-    }
-  }
-
-  const isToday = selectedDate === todayIso();
-  const hasUnsavedChanges =
-    content !== (entries.find((e) => e.date === selectedDate)?.content ?? "");
+      const done = await saveDiaryEntry(text.trim(), day);
+      panel.set((all) => [done, ...all.filter((e) => e.date !== done.date)].sort((a, b) => (a.date < b.date ? 1 : -1)));
+      keep(day, null); setSaved(day);
+    } catch (e) { setError(`Not saved. ${plainError((e as Error).message)} Your words are kept in this browser.`); }
+    finally { setSaving(false); }
+  };
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          A daily diary Oni can read and search, but never edit or delete.
-        </p>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </Button>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <div className="flex flex-col gap-2 rounded-md border p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p
-            className="panel-label text-[0.7rem] text-muted-foreground"
-            data-testid="journal-editor-date"
-          >
-            {formatDay(selectedDate)}
-            {!isToday && " (past entry)"}
-          </p>
-          {!isToday && (
-            <Button variant="ghost" size="sm" onClick={startNewToday}>
-              Back to today
-            </Button>
-          )}
-        </div>
-        <Textarea
-          placeholder="What happened today?"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          disabled={saving}
-          rows={8}
-          data-testid="journal-entry-input"
-        />
-        <div className="flex items-center justify-end gap-2">
-          <div className="flex items-center gap-2">
-            {savedAt && !hasUnsavedChanges && (
-              <span className="text-xs text-muted-foreground">Saved</span>
+    <Page title="Journal" line="Oni can read this, and never writes in it." actions={<Refresh panel={panel} />}>
+      <Shown panel={panel} what="The journal" rows={2} height="12rem">{(entries) => (
+        <div className="journal">
+          <section className="journal-write" aria-label="Entry">
+            <div className="journal-head"><h2 data-testid="journal-editor-date">{formatDayLong(day)}</h2>{day !== today && <Button onClick={() => open(today)}>Back to today</Button>}</div>
+            <textarea className="input" aria-label={`Journal for ${formatDayLong(day)}`} rows={14} placeholder="What happened today?" value={text} disabled={saving} data-testid="journal-entry-input" onChange={(e) => { keep(day, e.target.value); setSaved(null); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }} />
+            {error && <p role="alert" className="text-alarm">{error}</p>}
+            <div className="actions">
+              <Button kind="solid" busy={saving} disabled={!text.trim() || !changed} title="Save (Cmd Enter)" onClick={() => void save()} data-testid="journal-save-button">Save entry</Button>
+              <span className="muted" role="status">{saved === day && !changed ? "Saved" : changed ? "Not saved yet" : ""}</span>
+              {entry && <button type="button" className="link journal-delete" onClick={() => setDeleting(true)}><Trash2 aria-hidden />Delete this entry</button>}
+            </div>
+          </section>
+          <section aria-label="Earlier entries">
+            <h2 className="journal-list-title">Entries</h2>
+            {entries.length === 0 ? <p className="muted">Nothing written yet. Today's entry will be the first.</p> : (
+              <ul className="rows">{entries.map((e) => (
+                <li key={e.date}><button type="button" className="row-main journal-row" aria-current={e.date === day || undefined} data-testid="journal-entry-row" onClick={() => open(e.date)}>
+                  <strong>{e.date === today ? "Today" : formatDayLong(e.date)}{e.date in unsaved && unsaved[e.date] !== e.content && ", not saved yet"}</strong><span className="muted">{e.content}</span>
+                </button></li>
+              ))}</ul>
             )}
-            <Button
-              size="sm"
-              onClick={() => void handleSave()}
-              disabled={saving || !content.trim() || !hasUnsavedChanges}
-              data-testid="journal-save-button"
-            >
-              {saving ? "Saving…" : "Save entry"}
-            </Button>
-          </div>
+          </section>
         </div>
-      </div>
-      <ScrollArea className="min-h-0 flex-1 rounded-md border p-4">
-        <div className="flex flex-col gap-2">
-          {entries.length === 0 && !loading && (
-            <p className="text-sm text-muted-foreground">No diary entries yet.</p>
-          )}
-          {entries.map((entry) => (
-            <InstrumentCard
-              key={entry.date}
-              className={cn(
-                "cursor-pointer p-3",
-                selectedDate === entry.date && "ring-1 ring-inset ring-accent-signal",
-              )}
-              onClick={() => selectEntry(entry.date)}
-              data-testid="journal-entry-row"
-            >
-              <div className="flex flex-col gap-2">
-                <div>
-                  <p className="text-sm font-medium">{formatDay(entry.date)}</p>
-                  <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">
-                    {entry.content}
-                  </p>
-                </div>
-                <div className="flex justify-end border-t border-graphite/20 pt-2">
-                  <AlertDialog
-                    open={openDialogDate === entry.date}
-                    onOpenChange={(open) => setOpenDialogDate(open ? entry.date : null)}
-                  >
-                    <AlertDialogTrigger
-                      render={
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          disabled={deletingDate === entry.date}
-                          onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                        >
-                          {deletingDate === entry.date ? "Deleting…" : "Delete"}
-                        </Button>
-                      }
-                    />
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete this entry?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Permanently removes your {formatDay(entry.date)} diary entry from the
-                          vault.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => void handleConfirmDelete(entry.date)}>
-                          Delete
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              </div>
-            </InstrumentCard>
-          ))}
-        </div>
-      </ScrollArea>
-    </div>
+      )}</Shown>
+      {deleting && entry && (
+        <Confirm title="Delete this entry?" yes="Delete entry" onClose={() => setDeleting(false)} onYes={async () => { await deleteDiaryEntry(day); keep(day, null); panel.set((all) => all.filter((e) => e.date !== day)); open(today); }}>
+          Your entry for {formatDayLong(day)} is removed from the Vault for good.
+        </Confirm>
+      )}
+    </Page>
   );
 }

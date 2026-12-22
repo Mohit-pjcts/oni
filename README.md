@@ -22,13 +22,14 @@ oni-tools MCP server (127.0.0.1, streamable HTTP) ◄── mounted by the engin
    vault · board · gmail/calendar · mac · stage · phone · codex · elevenlabs · runpod · media · notify_me
 ```
 
-The dashboard opens directly onto the Vault graph, agent graph and **Stream**. The Stream combines dashboard
-messages, Talk requests, `oni chat` and phone turns. Search or jump to a date to find an older exchange.
+The dashboard opens onto the conversation, the **Stream**, beside a map of the Vault: each Space is land, higher where
+there are more notes, and a line shows where Oni is while it works. Press `R` to hide the map and `⌘K` to go anywhere
+([dashboard/README.md](dashboard/README.md) has the rest). The Stream combines dashboard messages, Talk requests, `oni chat` and phone turns. Search or jump to a date to find an older exchange.
 Expand a tool line to inspect its recorded input and output. Approvals appear beside the turn that requested them.
 
 In **All**, Oni infers a Space from recent activity, Vault aliases and learned examples. Select a Space tab to pin
-the destination and scope activity on both graphs. Change the chip to move a queued message or re-file a finished
-exchange. A running turn must be stopped first. Open **+** and the book icon to inspect or forget learned examples.
+the destination and see only its messages; a click on its land does the same. Change the chip to move a queued message or re-file a finished
+exchange. A running turn must be stopped first. Open **+** and the light bulb to inspect or forget learned examples.
 Each Space has its own queue, Working Log and output folder. The Media view can filter across those folders.
 The Stream and its controls are available on the Mac over loopback. Shortcuts use the phone endpoint.
 

@@ -1,279 +1,67 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
-  createAutomation,
-  deleteAutomation,
-  fetchAutomationRuns,
-  fetchAutomations,
-  updateAutomation,
-  type Automation,
-  type AutomationAction,
-  type AutomationRun,
-} from "@/lib/api";
+// What Oni does by itself: every automation, whether it is on, what it may send without asking, and how its last runs went.
+import { useState } from "react";
+import { Play, Plus, Send, Trash2 } from "lucide-react";
+import type { Automation } from "@/api";
+import { clockHour } from "@/components/Background";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Confirm } from "@/components/ui/Dialog";
+import { Switch } from "@/components/ui/Field";
+import { Page } from "@/components/ui/Page";
+import { Empty, Refresh, Shown, plainError } from "@/components/ui/State";
+import { fetchAutomationRuns, oni, type AutomationRun } from "@/lib/api";
+import { usePanelData } from "@/lib/panel";
+import { dayTime } from "@/lib/relativeTime";
+import { NewAutomation } from "./NewAutomation";
 
-// PLAN.md Phase 24 — the dashboard-side half of the pre-approved
-// automation registry. Everything here is safe, ordinary CRUD (no
-// confirmation gate needed — registering/editing/disabling an automation
-// definition isn't itself a side effect, same reasoning MemoryPanel/
-// KanbanBoard already establish for user-curated-data panels). The
-// actual risk this phase introduces lives entirely in server.py's
-// POST /automations/{id}/fire — this panel never calls that endpoint
-// itself; firing only ever happens from the geofence-detecting Shortcut
-// on the phone (PHONE_SETUP.md).
-const ACTIONS: AutomationAction[] = ["send_imessage", "send_email"];
+const OUTCOME: Record<AutomationRun["outcome"], { text: string; tone?: string }> = { fired: { text: "Done" }, running: { text: "Running", tone: "live" }, interrupted: { text: "Cut off", tone: "bad" }, error: { text: "Failed", tone: "bad" } };
+const sends = (a: Automation) => a.pre_approved.map((p) => `${p.tool === "send_email" ? "Emails" : "Messages"} ${p.recipients.join(", ")} without asking`);
 
-const EMPTY_FORM = {
-  name: "",
-  trigger_description: "",
-  target: "",
-  goal: "",
-  action: ACTIONS[0],
-};
+export default function AutomationsPanel() {
+  const panel = usePanelData<{ all: Automation[]; runs: AutomationRun[] }>(async () => { const all = await oni.automations(); return { all, runs: await fetchAutomationRuns(all) }; }, { every: 15_000 });
+  const [creating, setCreating] = useState(false), [deleting, setDeleting] = useState<Automation | null>(null), [asking, setAsking] = useState<Automation | null>(null);
+  const [running, setRunning] = useState<string[]>([]), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
 
-export function AutomationsPanel() {
-  const [automations, setAutomations] = useState<Automation[]>([]);
-  const [runs, setRuns] = useState<AutomationRun[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [creating, setCreating] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [openDialogId, setOpenDialogId] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    Promise.all([fetchAutomations(), fetchAutomationRuns()])
-      .then(([a, r]) => {
-        setAutomations(a);
-        setRuns(r);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function handleCreate() {
-    if (
-      !form.name.trim() ||
-      !form.trigger_description.trim() ||
-      !form.target.trim() ||
-      !form.goal.trim()
-    ) {
-      setError("Every field is required.");
-      return;
-    }
-    setCreating(true);
-    setError(null);
-    try {
-      await createAutomation(form);
-      setForm(EMPTY_FORM);
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function handleToggleEnabled(automation: Automation) {
-    setBusyId(automation.id);
-    setError(null);
-    try {
-      await updateAutomation(automation.id, { enabled: !automation.enabled });
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleConfirmDelete(id: string) {
-    setBusyId(id);
-    setError(null);
-    try {
-      await deleteAutomation(id);
-      setAutomations((prev) => prev.filter((a) => a.id !== id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyId(null);
-      setOpenDialogId(null);
-    }
-  }
-
-  const runsByAutomation = new Map<string, AutomationRun[]>();
-  for (const run of runs) {
-    const list = runsByAutomation.get(run.automation_id) ?? [];
-    list.push(run);
-    runsByAutomation.set(run.automation_id, list);
-  }
+  const toggle = (a: Automation) => {
+    setNote(null);
+    panel.set((d) => ({ ...d, all: d.all.map((x) => (x.id === a.id ? { ...x, enabled: !a.enabled } : x)) }));
+    oni.setAutomationEnabled(a.id, !a.enabled).catch((e: unknown) => { setNote({ text: `${a.name} wasn't changed. ${plainError((e as Error).message)}`, bad: true }); void panel.reload(); });
+  };
+  const run = (a: Automation) => {
+    setNote(null); setRunning((r) => [...r, a.id]);
+    void oni.runAutomation(a.id)
+      .then((r) => setNote(r.error ? { text: `${a.name} didn't finish. ${r.error}`, bad: true } : { text: `${a.name} is done.` }), (e: unknown) => setNote({ text: `${a.name} didn't run. ${plainError((e as Error).message)}`, bad: true }))
+      .finally(() => { setRunning((r) => r.filter((x) => x !== a.id)); void panel.reload(); });
+  };
+  const on = panel.data?.all.filter((a) => a.enabled).length ?? 0;
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          Pre-approved automations — fire unattended off a geofence trigger from your phone, with no
-          live confirmation (PLAN.md Phase 24). Registering one here does NOT arm it by itself; you
-          still need to build the matching geofence Shortcut (PHONE_SETUP.md).
-        </p>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </Button>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-
-      <Card size="sm">
-        <CardContent>
-          <div className="flex flex-col gap-2">
-            <Input
-              placeholder="Name (e.g. Landing text to Mom)"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <Input
-              placeholder="Trigger (e.g. arrive at SFO)"
-              value={form.trigger_description}
-              onChange={(e) => setForm({ ...form, trigger_description: e.target.value })}
-            />
-            <Input
-              placeholder="Target (e.g. Mom's phone number)"
-              value={form.target}
-              onChange={(e) => setForm({ ...form, target: e.target.value })}
-            />
-            <Textarea
-              placeholder="Goal — what should the assistant accomplish (e.g. text them that I've landed)"
-              value={form.goal}
-              onChange={(e) => setForm({ ...form, goal: e.target.value })}
-            />
-            <select
-              className="h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm"
-              value={form.action}
-              onChange={(e) => setForm({ ...form, action: e.target.value as AutomationAction })}
-            >
-              {ACTIONS.map((action) => (
-                <option key={action} value={action}>
-                  {action}
-                </option>
-              ))}
-            </select>
-          </div>
-        </CardContent>
-        <CardFooter>
-          <Button size="sm" onClick={() => void handleCreate()} disabled={creating}>
-            {creating ? "Creating…" : "Register automation"}
-          </Button>
-        </CardFooter>
-      </Card>
-
-      <ScrollArea className="min-h-0 flex-1 rounded-md border p-4">
-        <div className="flex flex-col gap-2">
-          {automations.length === 0 && !loading && (
-            <p className="text-sm text-muted-foreground">No automations registered yet.</p>
-          )}
-          {automations.map((automation) => {
-            const recentRuns = (runsByAutomation.get(automation.id) ?? []).slice(0, 3);
-            return (
-              <Card key={automation.id} size="sm" data-testid="automation-row">
-                <CardContent>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{automation.name}</p>
-                    <span
-                      className={
-                        automation.enabled
-                          ? "text-xs font-medium text-primary"
-                          : "text-xs text-muted-foreground"
-                      }
-                    >
-                      {automation.enabled ? "Enabled" : "Disabled"}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Trigger: {automation.trigger_description} · Target: {automation.target} ·
-                    Action: {automation.action}
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm">{automation.goal}</p>
-                  {recentRuns.length > 0 && (
-                    <div className="mt-2 border-t pt-2">
-                      <p className="text-xs font-medium text-muted-foreground">Recent runs:</p>
-                      {recentRuns.map((run) => (
-                        <p key={run.id} className="font-mono text-xs text-muted-foreground">
-                          {run.fired_at} — {run.outcome}
-                          {run.detail ? `: ${run.detail}` : ""}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-                <CardFooter>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busyId === automation.id}
-                      onClick={() => void handleToggleEnabled(automation)}
-                    >
-                      {automation.enabled ? "Disable" : "Enable"}
-                    </Button>
-                    <AlertDialog
-                      open={openDialogId === automation.id}
-                      onOpenChange={(open) => setOpenDialogId(open ? automation.id : null)}
-                    >
-                      <AlertDialogTrigger
-                        render={
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={busyId === automation.id}
-                          >
-                            Delete
-                          </Button>
-                        }
-                      />
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Delete this automation?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            &ldquo;{automation.name}&rdquo; will no longer fire, even if its
-                            geofence Shortcut still calls it — the endpoint will 404.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={() => void handleConfirmDelete(automation.id)}
-                          >
-                            Delete
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </div>
-                </CardFooter>
-              </Card>
-            );
-          })}
-        </div>
-      </ScrollArea>
-    </div>
+    <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} on.` : undefined)}
+          actions={<><Button kind="solid" onClick={() => setCreating(true)}><Plus aria-hidden />New automation</Button><Refresh panel={panel} /></>}>
+      {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
+      <Shown panel={panel} what="The automations" rows={3} height="10rem">{({ all, runs }) => all.length === 0 ? (
+        <Empty title="Nothing runs by itself yet."><p>An automation is something you would ask Oni every day, like checking the tides before class. It runs at the hour you choose and tells your phone how it went.</p></Empty>
+      ) : (
+        <ul className="automations">{all.map((a) => {
+          const mine = runs.filter((r) => r.automation_id === a.id).slice(0, 3), busy = running.includes(a.id) || mine[0]?.outcome === "running";
+          return (
+            <li key={a.id} className="card automation" data-testid="automation-row">
+              <div className="automation-head"><h2>{a.name}</h2><Switch label={a.enabled ? "On" : "Off"} aria-label={`${a.name} runs by itself`} checked={a.enabled} onChange={() => toggle(a)} /></div>
+              <p className="muted">{a.hour === null ? "Runs only when you press Run" : `Every day at ${clockHour(a.hour)} HKT`}</p>
+              <p className="entry-text">{a.goal}</p>
+              {sends(a).map((s) => <p key={s} className="automation-sends"><Send aria-hidden />{s}</p>)}
+              {mine.length > 0 && (
+                <table className="runs"><caption className="sr-only">Last runs</caption><tbody>{mine.map((r) => (
+                  <tr key={r.id}><th scope="row"><time dateTime={r.fired_at}>{dayTime(r.fired_at)}</time></th><td><span className="badge" data-tone={OUTCOME[r.outcome].tone}>{OUTCOME[r.outcome].text}</span></td><td>{r.detail}</td></tr>
+                ))}</tbody></table>
+              )}
+              <div className="actions"><Button busy={busy} onClick={() => (a.pre_approved.length ? setAsking(a) : run(a))}>{!busy && <Play aria-hidden />}{busy ? "Running" : "Run now"}</Button><IconButton label={`Delete ${a.name}`} onClick={() => setDeleting(a)}><Trash2 aria-hidden /></IconButton></div>
+            </li>
+          );
+        })}</ul>
+      )}</Shown>
+      {creating && <NewAutomation onClose={() => setCreating(false)} onCreate={async (body) => { await oni.addAutomation(body); void panel.reload(); }} />}
+      {asking && <Confirm title={`Run ${asking.name} now?`} yes="Run it" onClose={() => setAsking(null)} onYes={() => { run(asking); }}>{sends(asking).join(". ")}.</Confirm>}
+      {deleting && <Confirm title="Delete this automation?" yes="Delete automation" onClose={() => setDeleting(null)} onYes={async () => { await oni.deleteAutomation(deleting.id); panel.set((d) => ({ ...d, all: d.all.filter((x) => x.id !== deleting.id) })); }}>“{deleting.name}” stops running, and its record of past runs goes with it.</Confirm>}
+    </Page>
   );
 }

@@ -6,9 +6,11 @@ import pytest
 from claude_agent_sdk import AssistantMessage, TextBlock, ToolPermissionContext
 
 from oni.approvals import ApprovalBroker
+from oni.config import get_settings
 from oni.engine.base import TurnRequest
 from oni.engine.claude import ClaudeEngine
 from oni.events import Event
+from oni.media import MediaLibrary
 from oni.server import create_app
 from oni.threads import ThreadStore
 from oni.usage import UsageTracker
@@ -161,6 +163,34 @@ async def test_media_listing_is_loopback_only():
         assert (await c.get("/media")).status_code == 200
     async with client_for(app, "http://oni.tailnet.example") as c:  # reached through a proxy
         assert (await c.get("/media")).status_code == 403
+
+
+async def test_a_media_file_is_served_to_this_mac_and_nothing_beside_it_is(tmp_path):
+    library = MediaLibrary(get_settings().media_dir)
+    picture = library.save_bytes("image", "a tide", "png", b"png bytes", prompt="a tide")
+    page = library.save_bytes("other", "a page", "html", b"<script>alert(1)</script>")
+    drawing = library.save_bytes("image", "a chart", "svg", b"<svg/>")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret")
+    stray = picture.path.with_name("stray.png")  # in the folder, but not something the library made
+    stray.write_bytes(b"x")
+    link = picture.path.with_name("link.png")
+    link.symlink_to(secret)
+    link.with_name("link.png.json").write_text("{}")
+
+    app = create_app(engine=FakeEngine())
+    async with client_for(app, "http://127.0.0.1") as c:
+        shown = await c.get("/media/file", params={"path": str(picture.path)})
+        assert (shown.status_code, shown.content, shown.headers["content-type"]) == (200, b"png bytes", "image/png")
+        for made in (page, drawing):  # neither may run anything on the API's own origin
+            r = await c.get("/media/file", params={"path": str(made.path)})
+            assert r.status_code == 200 and "sandbox" in r.headers["content-security-policy"] and r.headers["x-content-type-options"] == "nosniff"
+        assert (await c.get("/media/file", params={"path": str(page.path)})).headers["content-disposition"].startswith("attachment")
+        dotted = f"{picture.path.parent}/../../../{secret.name}"
+        for bad in (secret, stray, link, picture.path.parent, dotted, "nope", f"{picture.path}.json"):
+            assert (await c.get("/media/file", params={"path": str(bad)})).status_code == 404, bad
+    async with client_for(app, "http://oni.tailnet.example") as c:
+        assert (await c.get("/media/file", params={"path": str(picture.path)})).status_code == 403
 
 
 async def test_cors_allows_the_local_dashboard_and_refuses_other_origins():

@@ -43,9 +43,9 @@ export function CopyButton({
       disabled={text === ""}
       onClick={() => void handleCopy()}
       className={cn(
-        "rounded border border-graphite/40 px-1.5 py-0.5 font-mono text-[0.65rem] uppercase tracking-wide text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+        "rounded border border-rule-2 px-1.5 py-0.5 font-mono text-sm uppercase tracking-wide text-ink-2 hover:text-ink disabled:pointer-events-none disabled:opacity-40",
         state === "copied" && "text-moss",
-        state === "failed" && "text-rust",
+        state === "failed" && "text-alarm",
         className,
       )}
     >

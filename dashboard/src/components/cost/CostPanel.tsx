@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { InstrumentCard } from "@/components/ui/instrument-card";
-import { fetchLimits, type LimitWindow, type Limits } from "@/lib/api";
-import { cn } from "@/lib/utils";
-
-// The Cost tab: what is left of each allowance Oni spends from (src/oni/limits.py). Oni runs on subscriptions, so
-// these are usage fractions and balances, not dollar estimates. Each card stands alone: a provider that can't be read
-// says why on its own card and never blanks the others.
-
-const REFRESH_MS = 60_000;
+// What is left of each allowance Oni spends from (src/oni/limits.py). Oni runs on subscriptions, so these are shares used and
+// balances, not estimates in dollars. Each card stands alone: one that can't be read says why and never blanks the others.
+import type { ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
+import { Page } from "@/components/ui/Page";
+import { Refresh, Shown } from "@/components/ui/State";
+import { fetchLimits, type Limits, type LimitWindow } from "@/lib/api";
+import { formatMonth } from "@/lib/calendar";
+import { usePanelData } from "@/lib/panel";
 
 /** "in 2h 14m" / "in 3d 4h" for a unix-seconds reset time. */
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
 export function resetsIn(ts: number | null | undefined, now = Date.now() / 1000): string | null {
   if (!ts) return null;
   const s = Math.max(0, Math.round(ts - now));
@@ -25,7 +25,7 @@ export function ago(ts: number | null | undefined, now = Date.now() / 1000): str
   const s = Math.max(0, now - ts);
   if (s < 90) return "just now";
   if (s < 5400) return `${Math.round(s / 60)} min ago`;
-  if (s < 172800) return `${Math.round(s / 3600)} h ago`;
+  if (s < 172800) return `${Math.round(s / 3600)} hours ago`;
   return `${Math.round(s / 86400)} days ago`;
 }
 
@@ -36,93 +36,60 @@ export const usd = (n: number | undefined) => {
   return r === 0 ? "$0.00" : `${r < 0 ? "-" : ""}$${Math.abs(r).toFixed(2)}`;
 };
 
-function Bar({ label, used, resets, detail }: { label: string; used: number | null | undefined; resets?: number | null; detail?: string }) {
-  const known = used !== null && used !== undefined;
-  const pct = known ? Math.min(100, Math.max(0, used * 100)) : 0;
-  const tone = !known ? "bg-graphite/40" : pct >= 90 ? "bg-rust" : pct >= 70 ? "bg-amber-400" : "bg-operator";
-  const when = resetsIn(resets);
+/** A share used. The words carry the state; the colour of the bar only repeats them. */
+function Meter({ label, used, resets, detail }: { label: string; used: number | null | undefined; resets?: number | null; detail?: string }) {
+  const known = used != null, pct = known ? Math.round(Math.min(1, Math.max(0, used)) * 100) : 0, when = resetsIn(resets);
+  const level = pct >= 90 ? "high" : pct >= 70 ? "care" : undefined, state = pct >= 100 ? "used up" : level === "high" ? "nearly used up" : level === "care" ? "getting full" : null;
   return (
-    <div className="flex flex-col gap-1" data-testid={`bar-${label}`}>
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-mono tabular-nums text-foreground">{known ? `${Math.round(pct)}% used` : "—"}</span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-graphite/25" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? Math.round(pct) : undefined}>
-        <div className={cn("h-full rounded-full transition-[width] duration-700", tone)} style={{ width: `${pct}%` }} />
-      </div>
-      {(when || detail) && <div className="font-mono text-[0.68rem] text-muted-foreground">{[detail, when && `resets ${when}`].filter(Boolean).join(" · ")}</div>}
+    <div className="meter" data-testid={`bar-${label}`}>
+      <p><span>{label}</span><b>{known ? `${pct}% used` : "Not known yet"}</b></p>
+      <div className="meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? pct : undefined} aria-valuetext={known ? `${pct}% used${state ? `, ${state}` : ""}` : "not known yet"}><i data-level={level} style={{ width: `${pct}%` }} /></div>
+      {(when || detail || state) && <small>{capital([state, detail, when && `resets ${when}`].filter(Boolean).join(", "))}</small>}
     </div>
   );
 }
 
-function Card({ title, sub, error, note, index, children }: {
-  title: string; sub?: string | null; error?: string; note?: string | null; index: number; children?: React.ReactNode;
-}) {
+function Card({ title, sub, error, note, children }: { title: string; sub?: string | null; error?: string; note?: string | null; children: ReactNode }) {
   return (
-    <InstrumentCard className="flex flex-col gap-3 p-4" reveal revealDelayMs={index * 90}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium text-foreground">{title}</h2>
-        {sub && <span className="font-mono text-[0.68rem] text-muted-foreground">{sub}</span>}
-      </div>
-      {error ? <p className="text-xs text-muted-foreground">{error}</p> : children}
-      {note && <p className="text-[0.68rem] text-muted-foreground">{note}</p>}
-    </InstrumentCard>
+    <section className="card cost-card" aria-label={title}>
+      <h2>{title}{sub && <span className="badge">{sub}</span>}</h2>
+      {error ? <p className="ended" data-tone="bad"><CircleAlert aria-hidden /><span><strong>Can't be read right now.</strong> {error}</span></p> : children}
+      {!error && note && <p className="muted">{note}</p>}
+    </section>
   );
 }
 
 const windowLabel = (w: LimitWindow | null | undefined, fallback: string) =>
   !w?.window_minutes ? fallback : w.window_minutes >= 1440 ? `${Math.round(w.window_minutes / 1440)}-day window` : `${Math.round(w.window_minutes / 60)}-hour window`;
+const claudeStatus = (s: string | undefined) => (s === "rejected" ? "Limit reached" : s === "allowed_warning" ? "Close to the limit" : null);
 
-export function CostPanel() {
-  const [data, setData] = useState<Limits | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback((fresh = false) => {
-    setLoading(true);
-    fetchLimits(fresh)
-      .then((d) => { setData(d); setError(null); })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false));
-  }, []);
-  useEffect(() => { load(); const id = setInterval(() => load(), REFRESH_MS); return () => clearInterval(id); }, [load]);
-
-  const c = data?.claude, x = data?.codex, e = data?.elevenlabs, r = data?.runpod;
+export default function CostPanel() {
+  const panel = usePanelData<Limits>(() => fetchLimits(), { every: 60_000 });
+  const fresh = () => void fetchLimits(true).then((d) => panel.set(() => d), () => panel.reload());
   return (
-    <div className="flex h-full flex-col gap-3 overflow-y-auto" data-testid="cost-panel">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">How much of each allowance is left. Claude and Codex are subscriptions (usage windows, no per-turn charge); ElevenLabs and RunPod are credit balances.</p>
-        <Button variant="outline" size="sm" onClick={() => load(true)} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</Button>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {data && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <Card title="Claude" sub={c?.status === "rejected" ? "limit reached" : c?.status && c.status !== "unknown" ? c.status.replace("_", " ") : null} error={c?.error} index={0}
-                note={c?.seen_at ? `As of the last turn, ${ago(c.seen_at)}.` : "Shown after Oni's first turn since the backend started."}>
-            <Bar label="5-hour window" used={c?.five_hour} resets={c?.status === "rejected" ? c?.resets_at : null} />
-            <Bar label="7-day window" used={c?.seven_day} />
-          </Card>
-          <Card title="Codex" sub={x?.plan ?? null} error={x?.error} index={1}
-                note={x?.seen_at ? `From Codex's last session, ${ago(x.seen_at)}.${x.credits ? ` Credits: ${x.credits}.` : ""}` : null}>
-            <Bar label={windowLabel(x?.five_hour, "5-hour window")} used={x?.five_hour?.used} resets={x?.five_hour?.resets_at} />
-            <Bar label={windowLabel(x?.weekly, "weekly window")} used={x?.weekly?.used} resets={x?.weekly?.resets_at} />
-          </Card>
-          <Card title="ElevenLabs" sub={e?.tier ?? null} error={e?.error} index={2}
-                note={e?.floor ? `Talk refuses to start below ${e.floor.toLocaleString()} credits left.` : null}>
-            <Bar label="Monthly credits" used={e?.limit ? (e.used ?? 0) / e.limit : null} resets={e?.resets_at}
-                 detail={e?.left !== undefined && e.limit ? `${e.left.toLocaleString()} of ${e.limit.toLocaleString()} left` : undefined} />
-          </Card>
-          <Card title="RunPod" sub={r?.month ?? null} error={r?.error} index={3}
-                note={r?.account_error ?? (r?.spend_per_hour ? `Spending ${usd(r.spend_per_hour)}/h right now.` : "Nothing running.")}>
-            <Bar label="Oni's monthly cap" used={r?.cap ? (r.spent ?? 0) / r.cap : null} detail={`${usd(r?.spent)} of ${usd(r?.cap)} spent`} />
-            <div className="flex items-baseline justify-between text-xs">
-              <span className="text-muted-foreground">Account balance</span>
-              <span className="font-mono tabular-nums text-foreground" data-testid="runpod-balance">{usd(r?.balance)}</span>
-            </div>
-          </Card>
+    <Page title="Cost" line="How much is left of what Oni runs on." actions={<Refresh panel={panel} onRefresh={fresh} />}>
+      <Shown panel={panel} what="The balances" rows={2} height="14rem">{({ claude: c, codex: x, elevenlabs: e, runpod: r, read_at }) => (
+        <div data-testid="cost-panel">
+          <div className="cost-grid">
+            <Card title="Claude" sub={claudeStatus(c.status)} error={c.error} note={c.seen_at ? `A subscription. As of Oni's last turn, ${ago(c.seen_at)}.${c.resets_at ? ` The window that limits it resets ${resetsIn(c.resets_at)}.` : ""}${c.five_hour != null && c.five_hour >= 0.7 ? " Background jobs wait while the 5-hour window is above 70%." : ""}` : "Known after Oni's first turn since it started."}>
+              <Meter label="5-hour window" used={c.five_hour} />
+              <Meter label="7-day window" used={c.seven_day} />
+            </Card>
+            <Card title="Codex" sub={x.plan && capital(x.plan)} error={x.error} note={x.seen_at ? `A subscription, used when Claude can't run. As of its last session, ${ago(x.seen_at)}.${x.credits ? ` Credits: ${x.credits}.` : ""}` : "A subscription, used when Claude can't run."}>
+              <Meter label={windowLabel(x.five_hour, "5-hour window")} used={x.five_hour?.used} resets={x.five_hour?.resets_at} />
+              <Meter label={windowLabel(x.weekly, "7-day window")} used={x.weekly?.used} resets={x.weekly?.resets_at} />
+            </Card>
+            <Card title="ElevenLabs" sub={e.tier && capital(e.tier)} error={e.error} note={e.floor ? `Talk doesn't start with fewer than ${e.floor.toLocaleString("en-GB")} credits left.` : null}>
+              <Meter label="Voice credits this month" used={e.limit ? (e.used ?? 0) / e.limit : null} resets={e.resets_at} detail={e.left !== undefined && e.limit ? `${e.left.toLocaleString("en-GB")} of ${e.limit.toLocaleString("en-GB")} left` : undefined} />
+            </Card>
+            <Card title="RunPod" sub={r.month && formatMonth(r.month)} error={r.error} note={r.account_error ?? (r.spend_per_hour ? `Spending ${usd(r.spend_per_hour)} an hour right now.` : "Nothing is running.")}>
+              <Meter label="Oni's monthly cap" used={r.cap ? (r.spent ?? 0) / r.cap : null} detail={`${usd(r.spent)} of ${usd(r.cap)} spent`} />
+              <p className="cost-fact"><span>Account balance</span><b data-testid="runpod-balance">{usd(r.balance)}</b></p>
+            </Card>
+          </div>
+          <p className="muted source-line">Read {ago(read_at)}. This page reads them again every minute.</p>
         </div>
-      )}
-      {data?.read_at && <p className="text-[0.68rem] text-muted-foreground">Balances read {ago(data.read_at)}; refreshes every minute.</p>}
-    </div>
+      )}</Shown>
+    </Page>
   );
 }

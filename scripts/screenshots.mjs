@@ -9,13 +9,12 @@
 // Writes <size>-<theme>-<tab>.png, a film of the first four seconds and report.json. Exits 1 when a page or graph did not
 // become ready (a blank graph is expected in the empty and offline scenarios).
 //
-// Needs Playwright, which is deliberately not a dependency of this repo. It is looked for in $ONI_PLAYWRIGHT (a folder
-// holding node_modules), then the npx cache. To get it: npm i --prefix <folder> playwright-core
+// Needs playwright-core, a development dependency of the dashboard (cd dashboard && npm ci). $ONI_PLAYWRIGHT can name another
+// folder that holds it in node_modules.
 // Every run uses new browser contexts, so no profile, cookie or saved layout is involved.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -33,12 +32,10 @@ if (!args.out) throw new Error("--out <folder> is required");
 mkdirSync(args.out, { recursive: true });
 
 function playwright() {
-  const cache = path.join(homedir(), ".npm/_npx");
-  const places = [process.env.ONI_PLAYWRIGHT, ...(existsSync(cache) ? readdirSync(cache).map((d) => path.join(cache, d)) : [])].filter(Boolean);
-  for (const place of places) {
+  for (const place of [process.env.ONI_PLAYWRIGHT, path.join(REPO, "dashboard")].filter(Boolean)) {
     try { return createRequire(path.join(place, "x.js"))("playwright-core"); } catch { /* not here */ }
   }
-  throw new Error("Playwright not found. Run: npm i --prefix <folder> playwright-core, then set ONI_PLAYWRIGHT=<folder>");
+  throw new Error("Playwright not found. Run: cd dashboard && npm ci");
 }
 
 async function startStack() {
@@ -120,11 +117,11 @@ const layout = (page) => page.evaluate(() => {
 
 /** The control that opens a tab, wherever this layout keeps it (behind a menu on a phone, perhaps). */
 async function goTo(page, tab) {
-  const control = page.getByTestId(`nav-rail-${tab}`).or(page.getByRole("button", { name: TABS[tab] })).or(page.getByRole("link", { name: TABS[tab] })).or(page.getByRole("tab", { name: TABS[tab] })).or(page.getByRole("menuitem", { name: TABS[tab] }));
+  const control = page.getByTestId(`nav-rail-${tab}`).or(page.getByRole("button", { name: TABS[tab] })).or(page.getByRole("link", { name: TABS[tab] })).or(page.getByRole("tab", { name: TABS[tab] })).or(page.getByRole("menuitem", { name: TABS[tab] })).or(page.getByRole("menuitemradio", { name: TABS[tab] }));
   const visible = async () => { for (const c of await control.all()) if (await c.isVisible()) return c; return null; };
   let target = await visible();
   if (!target) {
-    await page.getByRole("button", { name: /^(more|menu|views|open navigation)/i }).first().click({ timeout: 2000 });
+    await page.getByRole("button", { name: /^(more|menu|views|open navigation)|more places$/i }).first().click({ timeout: 2000 });
     target = await visible();
   }
   if (!target) throw new Error(`no control opens "${tab}"`);
