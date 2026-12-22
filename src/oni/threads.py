@@ -59,6 +59,12 @@ MESSAGE_COLUMNS = {
     "channel": "TEXT",  # dashboard, talk, cli, phone, job
     "turn_id": "TEXT",
     "reply_to": "INTEGER",  # an assistant message's user message
+    # A Stream message's life: queued, running, then done, failed, stopped or interrupted (cut off by a restart).
+    # NULL = recorded before states existed, or not a Stream message.
+    "state": "TEXT",
+    # What it takes to run a queued message again; cleared once it ends, and never returned by an API.
+    "run_prompt": "TEXT",
+    "run_model": "TEXT",
 }
 
 
@@ -99,6 +105,22 @@ class Message:
     channel: str | None = None
     turn_id: str | None = None
     reply_to: int | None = None
+    state: str | None = None
+
+
+# Everything about a message except how to run it again.
+MESSAGE_FIELDS = ("id", "thread_id", "role", "content", "engine", "created_at", "channel", "turn_id", "reply_to", "state")
+_MESSAGE_SQL = ", ".join(f"m.{name}" for name in MESSAGE_FIELDS)
+
+
+@dataclass
+class Unfinished:
+    """A Stream message the last run of the server left queued or running."""
+
+    message: Message
+    space: str
+    prompt: str
+    model: str | None
 
 
 class ThreadStore:
@@ -108,11 +130,9 @@ class ThreadStore:
         self._conn = connect(path or get_settings().db_path("threads.sqlite"))
         self._conn.executescript(SCHEMA)
         for table, wanted in (("threads", THREAD_COLUMNS), ("messages", MESSAGE_COLUMNS)):
-            cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})").fetchall()}
-            for name, ddl in wanted.items():
-                if name not in cols:
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+            self._conn.add_columns(table, wanted)
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_threads_space ON threads(kind, project_id, closed_at)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_state ON messages(state) WHERE state IN ('queued', 'running')")
 
     def create(self, title: str = "New thread", project_id: str | None = None, kind: str = "chat") -> Thread:
         now = time.time()
@@ -133,6 +153,28 @@ class ThreadStore:
         ).fetchall()
         return [Thread(**dict(r)) for r in rows]
 
+    def last_messages(self, kinds: tuple[str, ...], quiet_since: float) -> dict[str, int]:
+        """Thread id -> its newest message id, for every Thread of these kinds not touched after ``quiet_since``."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._conn.execute(
+            f"SELECT t.id, MAX(m.id) AS last FROM threads t JOIN messages m ON m.thread_id=t.id"
+            f" WHERE t.kind IN ({marks}) AND t.updated_at<=? GROUP BY t.id ORDER BY t.updated_at", (*kinds, quiet_since)).fetchall()
+        return {r["id"]: int(r["last"]) for r in rows}
+
+    def old_jobs(self, kinds: tuple[str, ...], before: float) -> list[str]:
+        """Threads of these kinds not touched since ``before``, oldest first."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._conn.execute(f"SELECT id FROM threads WHERE kind IN ({marks}) AND updated_at<? ORDER BY updated_at",
+                                  (*kinds, before)).fetchall()
+        return [r["id"] for r in rows]
+
+    def delete_jobs(self, thread_ids: list[str], kinds: tuple[str, ...], before: float) -> int:
+        """Delete these Threads and their messages. The kind and age are checked again here, so a wrong id cannot take a
+        conversation with it."""
+        ids, marks = ",".join("?" * len(thread_ids)), ",".join("?" * len(kinds))
+        return self._conn.execute(f"DELETE FROM threads WHERE id IN ({ids}) AND kind IN ({marks}) AND updated_at<?",
+                                  (*thread_ids, *kinds, before)).rowcount
+
     def rename(self, thread_id: str, title: str) -> None:
         self._conn.execute("UPDATE threads SET title=? WHERE id=?", (title.strip()[:120], thread_id))
 
@@ -149,18 +191,19 @@ class ThreadStore:
     def append(
         self, thread_id: str, role: str, content: str | dict[str, Any], engine: str | None = None,
         channel: str | None = None, turn_id: str | None = None, reply_to: int | None = None,
+        state: str | None = None, run_prompt: str | None = None, run_model: str | None = None,
     ) -> int:
         text = content if isinstance(content, str) else json.dumps(content, default=str)
         cur = self._conn.execute(
-            "INSERT INTO messages(thread_id, role, content, engine, created_at, channel, turn_id, reply_to)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (thread_id, role, text, engine, time.time(), channel, turn_id, reply_to),
+            "INSERT INTO messages(thread_id, role, content, engine, created_at, channel, turn_id, reply_to, state,"
+            " run_prompt, run_model) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (thread_id, role, text, engine, time.time(), channel, turn_id, reply_to, state, run_prompt, run_model),
         )
         self._conn.execute("UPDATE threads SET updated_at=? WHERE id=?", (time.time(), thread_id))
         return int(cur.lastrowid)
 
     def messages(self, thread_id: str, limit: int | None = None) -> list[Message]:
-        sql = "SELECT * FROM messages WHERE thread_id=? ORDER BY id"
+        sql = f"SELECT {_MESSAGE_SQL} FROM messages m WHERE thread_id=? ORDER BY id"
         rows = self._conn.execute(sql, (thread_id,)).fetchall()
         msgs = [Message(**dict(r)) for r in rows]
         return msgs[-limit:] if limit else msgs
@@ -238,7 +281,7 @@ class ThreadStore:
                query: str | None = None, since: float | None = None, after: int | None = None) -> list[dict[str, Any]]:
         """A page of the Stream, oldest first. ``before`` pages back from a message; ``since`` (jump to a date) reads
         forward from a time instead; ``space`` filters to one Space; ``query`` is a plain substring search."""
-        sql = ("SELECT m.*, t.project_id AS space FROM messages m JOIN threads t ON t.id = m.thread_id"
+        sql = (f"SELECT {_MESSAGE_SQL}, t.project_id AS space FROM messages m JOIN threads t ON t.id = m.thread_id"
                " WHERE t.kind='space' AND m.role IN ('user','assistant')")
         args: list[Any] = []
         if before is not None:
@@ -263,20 +306,40 @@ class ThreadStore:
         return rows if forward else list(reversed(rows))
 
     def message(self, message_id: int) -> Message | None:
-        row = self._conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+        row = self._conn.execute(f"SELECT {_MESSAGE_SQL} FROM messages m WHERE id=?", (message_id,)).fetchone()
         return Message(**dict(row)) if row else None
 
     def reply_of(self, message_id: int) -> Message | None:
         row = self._conn.execute(
-            "SELECT * FROM messages WHERE reply_to=? AND role='assistant' ORDER BY id LIMIT 1", (message_id,)
+            f"SELECT {_MESSAGE_SQL} FROM messages m WHERE reply_to=? AND role='assistant' ORDER BY id LIMIT 1", (message_id,)
         ).fetchone()
         return Message(**dict(row)) if row else None
 
     def delete_message(self, message_id: int) -> None:
         self._conn.execute("DELETE FROM messages WHERE id=?", (message_id,))
 
-    def set_turn(self, message_id: int, turn_id: str) -> None:
-        self._conn.execute("UPDATE messages SET turn_id=? WHERE id=?", (turn_id, message_id))
+    # ---- a Stream message's state ------------------------------------------------------------
+
+    def start_message(self, message_id: int, turn_id: str) -> None:
+        """Its turn begins now. From here on it is never run again on its own: it may already have acted."""
+        self._conn.execute("UPDATE messages SET state='running', turn_id=? WHERE id=?", (turn_id, message_id))
+
+    def finish_message(self, message_id: int, state: str) -> None:
+        self._conn.execute("UPDATE messages SET state=?, run_prompt=NULL, run_model=NULL WHERE id=?", (state, message_id))
+
+    def interrupt_message(self, msg: Message, reply: str) -> None:
+        """Mark a message cut off and say so in the Stream, in one step (a running message with a reply counts as done)."""
+        with self._conn.transaction():
+            self.finish_message(msg.id, "interrupted")
+            self.append(msg.thread_id, "assistant", reply, channel=msg.channel, turn_id=msg.turn_id, reply_to=msg.id)
+
+    def unfinished(self) -> list[Unfinished]:
+        """What was queued or running when the server last went away, oldest first."""
+        rows = self._conn.execute(
+            f"SELECT {_MESSAGE_SQL}, m.run_prompt, m.run_model, t.project_id AS space FROM messages m"
+            " JOIN threads t ON t.id=m.thread_id WHERE m.state IN ('queued', 'running') ORDER BY m.id").fetchall()
+        return [Unfinished(Message(**{name: r[name] for name in MESSAGE_FIELDS}), r["space"] or "none",
+                           r["run_prompt"] or r["content"], r["run_model"]) for r in rows]
 
     def move_messages(self, ids: list[int], thread_id: str) -> None:
         for i in ids:
@@ -284,7 +347,7 @@ class ThreadStore:
 
     def last_user_message(self) -> dict[str, Any] | None:
         row = self._conn.execute(
-            "SELECT m.*, t.project_id AS space FROM messages m JOIN threads t ON t.id=m.thread_id"
+            f"SELECT {_MESSAGE_SQL}, t.project_id AS space FROM messages m JOIN threads t ON t.id=m.thread_id"
             " WHERE t.kind='space' AND m.role='user' ORDER BY m.id DESC LIMIT 1"
         ).fetchone()
         return dict(row) if row else None
@@ -292,7 +355,7 @@ class ThreadStore:
     def recent_exchanges(self, space: str, turns: int = 4) -> list[Message]:
         """The Space's last ``turns`` user messages and their replies, across sessions."""
         rows = self._conn.execute(
-            "SELECT m.* FROM messages m JOIN threads t ON t.id=m.thread_id"
+            f"SELECT {_MESSAGE_SQL} FROM messages m JOIN threads t ON t.id=m.thread_id"
             " WHERE t.kind='space' AND t.project_id=? AND m.role IN ('user','assistant')"
             " ORDER BY m.id DESC LIMIT ?", (space, turns * 2),
         ).fetchall()

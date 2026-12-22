@@ -8,10 +8,15 @@ Messages (a one-time click on the system prompt).
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import subprocess
 from collections.abc import Callable
+from typing import Any
 
 from oni.config import Settings, get_settings
+
+log = logging.getLogger(__name__)
 
 MAX_CHARS = 600
 
@@ -50,6 +55,10 @@ class Notifier:
         self._settings = settings or get_settings()
         self._sender = sender
 
+    @property
+    def configured(self) -> bool:
+        return bool(self._settings.notify_handle)
+
     def notify(self, text: str) -> str:
         handle = self._settings.notify_handle
         if not handle:
@@ -64,3 +73,35 @@ class Notifier:
             hint = " (grant Terminal/Oni Automation access to Messages in System Settings)" if "not allowed" in err.lower() or "1743" in err else ""
             return f"Error: could not send the notification: {err}{hint}"
         return "Notified Mohit."
+
+
+async def tell(notifier: Any, text: str, on_sent: Callable[[], object] | None = None) -> bool | None:
+    """Send from background code, off the event loop (osascript can block for 30 s). Never raises.
+
+    True = sent, False = the send failed (worth retrying later), None = there is no handle to send to (retrying cannot
+    help). ``on_sent`` runs in the same worker thread right after a successful send, so a shutdown that cancels the
+    caller cannot lose the fact that Mohit was already told. A standing problem is logged once, not on every retry."""
+    def problem(what: str) -> None:
+        if getattr(notifier, "last_problem", None) != what:
+            notifier.last_problem = what
+            log.warning("cannot message Mohit: %s", what)
+
+    if not getattr(notifier, "configured", True):
+        problem("ONI_NOTIFY_HANDLE is not set")
+        return None
+
+    def send() -> bool:
+        out = str(notifier.notify(text) or "")
+        if out.startswith("Error"):
+            problem(out)
+            return False
+        notifier.last_problem = None
+        if on_sent:
+            on_sent()
+        return True
+
+    try:
+        return await asyncio.to_thread(send)
+    except Exception as exc:  # noqa: BLE001 - a broken notifier must not break what it reports on
+        problem(f"{type(exc).__name__}: {exc}")
+        return False

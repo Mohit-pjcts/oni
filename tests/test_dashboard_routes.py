@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import time
 from datetime import date, timedelta
+from itertools import pairwise
 
 import httpx
 
 from oni.events import Event
+from oni.outage import OutageMonitor
 from oni.server import create_app
 from oni.threads import ThreadStore
 from oni.trace_store import TraceStore
+from oni.turns import TurnManager
 from oni.usage import UsageTracker
 from oni.writeback_sweep import QUIET_SECONDS, WritebackSweep, excerpt
 
@@ -179,8 +182,6 @@ def sweep_fixture(tmp_path, calls):
         *[Event("tool_use", {"id": str(i), "name": "mcp__oni__vault_writeback", "input": {"fact": f}}) for i, f in enumerate(calls)],
         Event("result", {"text": "saved", "is_error": False}),
     ])
-    from oni.turns import TurnManager
-
     turns = TurnManager(engine, trace)
     return threads, trace, engine, WritebackSweep(threads, turns, UsageTracker(), trace, path=tmp_path / "sw.sqlite")
 
@@ -207,6 +208,59 @@ async def test_sweep_runs_after_a_conversation_goes_quiet_and_only_once(tmp_path
     assert sweep.due(now=time.time() + 999) == []  # the cursor moved: nothing is swept twice
 
 
+async def test_a_quiet_conversation_is_found_behind_any_number_of_newer_job_threads(tmp_path):
+    threads, _trace, _engine, sweep = sweep_fixture(tmp_path, [])
+    t = threads.create("chat")
+    threads.append(t.id, "user", "I moved to Lantau")
+    for _ in range(250):
+        threads.create("Memory pass", kind="sweep")
+    assert sweep.due(now=time.time() + 999) == [t.id]
+
+
+async def test_a_pass_that_keeps_failing_backs_off_and_a_good_one_resets_it(tmp_path):
+    threads, trace, now = ThreadStore(tmp_path / "t.sqlite"), TraceStore(tmp_path / "tr.sqlite"), [time.time() + 999]
+    answer = [Event("error", {"kind": "engine", "message": "boom"})]
+    turns = TurnManager(PhoneEngine(lambda r: answer), trace)
+
+    def sweeper():
+        return WritebackSweep(threads, turns, UsageTracker(), trace, path=tmp_path / "sw.sqlite", clock=lambda: now[0])
+
+    sweep = sweeper()
+    t = threads.create("chat")
+    threads.append(t.id, "user", "I moved to Lantau")
+    tries = []
+    for _ in range(24 * 60):  # a day of one-minute ticks
+        before = len(threads.old_jobs(("sweep",), float("inf")))
+        await sweep.run_pending()
+        if len(threads.old_jobs(("sweep",), float("inf"))) > before:
+            tries.append(now[0])
+        now[0] += 60
+    gaps = [round((b - a) / 60) for a, b in pairwise(tries)]
+    assert gaps == [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360]
+    assert sweeper().due() == []  # a restart does not start hammering again
+    answer[:] = [Event("result", {"text": "NOTHING", "is_error": False})]
+    now[0] += 6 * 3600
+    assert (await sweep.run_pending()).swept == 1
+    threads.append(t.id, "user", "and I like it")
+    assert sweep.due(now[0]) == [t.id]
+
+
+async def test_an_outage_does_not_count_against_a_conversation(tmp_path):
+    threads, trace, usage = ThreadStore(tmp_path / "t.sqlite"), TraceStore(tmp_path / "tr.sqlite"), UsageTracker()
+    usage.outage = OutageMonitor(None, None, tmp_path / "o.sqlite")
+
+    def expired(request):
+        usage.outage.failed("login", "expired")
+        return [Event("error", {"kind": "login", "message": "expired"})]
+
+    sweep = WritebackSweep(threads, TurnManager(PhoneEngine(expired), trace), usage, trace, path=tmp_path / "sw.sqlite")
+    t = threads.create("chat")
+    threads.append(t.id, "user", "I moved to Lantau")
+    assert (await sweep.sweep(t.id)).deferred and (await sweep.sweep(t.id)).deferred
+    assert len(threads.old_jobs(("sweep",), float("inf"))) == 1  # the second one never started
+    assert sweep.due(now=time.time() + 999) == [t.id]
+
+
 async def test_sweep_never_mines_a_conversation_that_read_untrusted_content(tmp_path):
     threads, trace, engine, sweep = sweep_fixture(tmp_path, ["x"])
     t = threads.create("chat")
@@ -223,8 +277,6 @@ async def test_existing_conversations_are_not_swept_on_first_start(tmp_path):
     t = threads.create("old")
     threads.append(t.id, "user", "old news")
     trace = TraceStore(tmp_path / "tr.sqlite")
-    from oni.turns import TurnManager
-
     sweep = WritebackSweep(threads, TurnManager(PhoneEngine(lambda r: []), trace), UsageTracker(), trace, path=tmp_path / "sw.sqlite")
     assert sweep.due(now=time.time() + 999) == []
     threads.append(t.id, "user", "new decision")

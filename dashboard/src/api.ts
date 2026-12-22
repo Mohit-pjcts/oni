@@ -18,7 +18,10 @@ export interface Health {
   active_turns: string[];
   usage: { five_hour: number | null; seven_day: number | null; status: string | null; resets_at: number | null };
   defer_background: boolean;
+  outage?: Outage | null;  // absent on a backend from before outages were tracked
 }
+/** Claude cannot run: `login` needs Mohit, `engine` clears by itself. Times are unix seconds. */
+export interface Outage { kind: "login" | "engine"; since: number; message: string; next_probe_at: number }
 export interface Task { id: string; ref: string; column: string; priority: string; title: string; description: string; position: number; updated_at: string; space?: string | null }
 export const COLUMNS = ["todo", "in-progress", "in-review", "done"] as const;
 export interface PreApproval { tool: string; recipients: string[] }

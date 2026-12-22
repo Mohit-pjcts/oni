@@ -7,11 +7,13 @@ Session-centric: Threads own the transcript; a Turn runs detached on a Thread an
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import importlib.util
 import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import IO
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -20,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from oni import stage_history
+from oni import quick, stage_history
 from oni.activity import live_view
 from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
@@ -37,7 +39,9 @@ from oni.engine.failover import FailoverEngine
 from oni.local_only import require_local_client
 from oni.media import MediaLibrary
 from oni.notify import Notifier
+from oni.outage import OutageMonitor
 from oni.phone import PHONE_MARKER, PhoneStore
+from oni.retention import Retention
 from oni.router import SpaceRouter
 from oni.scheduled_tasks import TaskRunner, TaskStore
 from oni.scheduler import ticker
@@ -150,6 +154,19 @@ def _sse(events):
     return EventSourceResponse(gen())
 
 
+def own_data_dir(settings: Settings) -> IO[str] | None:
+    """Claim the data folder for this process (released when the file closes, or the process dies). None if another
+    server has it: that one's running turns must not be taken for leftovers of a crash, and its background jobs must
+    not run twice. Starting ``oni-server`` a second time gets this far before it finds the port taken."""
+    lock = settings.db_path("server.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
 def create_app(
     engine: Engine | None = None,
     threads: ThreadStore | None = None,
@@ -159,6 +176,7 @@ def create_app(
     schedule_jobs: bool = True,
     trace: TraceStore | None = None,
     router_embedder: Embedder | None = None,
+    notifier: Notifier | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if router_embedder is None:
@@ -168,6 +186,8 @@ def create_app(
     threads = threads or ThreadStore()
     approvals = approvals or ApprovalBroker()
     usage = usage or UsageTracker()
+    notifier = notifier or Notifier(settings)
+    outage = usage.outage = OutageMonitor(notifier, quick.probe)
     if engine is None:
         engine = ClaudeEngine(threads, approvals, usage, settings)
         if os.environ.get("ONI_FAILOVER", "on") != "off" and CodexEngine.available():
@@ -178,7 +198,6 @@ def create_app(
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
     sweep = WritebackSweep(threads, turns, usage, trace)
-    notifier = Notifier(settings)
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
     brief = BriefService(threads, turns, usage, notifier)
@@ -189,32 +208,66 @@ def create_app(
     agent_graph = build_agent_graph()
     space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder)
     stream = SpaceStream(threads, turns, spaces, usage, settings, router=space_router.route,
-                         vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest)
+                         vault_log=vault.log_change, learn=space_router.learn, suggest=space_router.suggest,
+                         notifier=notifier)
 
-    task_runner = TaskRunner(TaskStore(), stream, notifier)
+    task_runner = TaskRunner(TaskStore(), stream, notifier, outage)
+    retention = Retention(threads, trace, turns.active, settings.job_retention_days)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         stream.start()
+        jobs: list[asyncio.Task] = []
+
+        async def take_over() -> None:
+            """Report what the previous run left unfinished, then start the background jobs. In that order: the first tick
+            may start a task, which must not look like a leftover."""
+            try:
+                task_runner.recover()
+                await stream.recover()
+            except Exception:  # an Oni that starts is worth more than the report
+                log.exception("restart recovery failed")
+            if schedule_jobs:
+                jobs.extend(asyncio.create_task(ticker(name, job, every)) for name, job, every in (
+                    ("outage", outage.tick, 30.0),
+                    ("working log", stream.log_idle_sessions, 600.0),
+                    ("memory pass", sweep.run_pending, 60.0),
+                    ("automations", automation_runner.run_due, 60.0),
+                    ("scheduled tasks", task_runner.run_due, 30.0),
+                    ("brief", brief.run_if_due, 60.0),
+                    ("alerts", alerts.check, 300.0),
+                    ("retention", retention.run, 86_400.0),
+                ))
+
+        async def wait_for_owner() -> None:
+            nonlocal lock
+            while lock is None:
+                await asyncio.sleep(5)
+                lock = own_data_dir(settings)
+            log.warning("the other Oni server is gone: taking over its background jobs")
+            await take_over()
+
+        lock = own_data_dir(settings)
+        if lock:
+            await take_over()  # before any request is accepted
+        else:
+            log.warning("another Oni server is using %s: no background jobs here until it stops", settings.data_dir)
+            jobs.append(asyncio.create_task(wait_for_owner()))
         if hasattr(router_embedder, "load"):
             # Load the router's embedding model off the event loop; until then it routes by alias only.
             loading = asyncio.create_task(asyncio.to_thread(router_embedder.load))
             loading.add_done_callback(
                 lambda t: t.cancelled() or not t.exception() or log.warning("router embedder failed: %s", t.exception()))
-        jobs = [
-            asyncio.create_task(ticker("working log", stream.log_idle_sessions, every=600.0)),
-            asyncio.create_task(ticker("memory pass", sweep.run_pending, every=60.0)),
-            asyncio.create_task(ticker("automations", automation_runner.run_due)),
-            asyncio.create_task(ticker("scheduled tasks", task_runner.run_due, every=30.0)),
-            asyncio.create_task(ticker("brief", brief.run_if_due)),
-            asyncio.create_task(ticker("alerts", alerts.check, every=300.0)),
-        ] if schedule_jobs else []
         yield
+        # Nothing is marked finished on the way down: whatever is still open is reported by the next start's recovery.
         for job in jobs:
             job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+        await task_runner.close()
         await stream.close()
-        for tid in turns.active():
-            await turns.stop(tid)
+        await turns.shutdown()
+        if lock:
+            lock.close()
 
     app = FastAPI(title="Oni", version="0.1.0", lifespan=lifespan)
     # The browser dashboard (Vite dev server / Tauri webview) is a different origin from the API. Only
@@ -227,6 +280,7 @@ def create_app(
     )
     app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
     app.state.brief, app.state.phone, app.state.sweep = brief, phone, sweep
+    app.state.outage, app.state.task_runner = outage, task_runner
     app.state.stream, app.state.spaces, app.state.router = stream, spaces, space_router
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
@@ -241,8 +295,10 @@ def create_app(
     @app.get("/health")
     async def health():
         snap = usage.snapshot
+        down = outage.state()
         return {
-            "status": "ok",
+            "status": "degraded" if down else "ok",
+            "outage": down,
             "engine": engine.name,
             "active_turns": turns.active(),
             "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,

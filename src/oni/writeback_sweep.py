@@ -11,12 +11,16 @@ found and reverted, and the Vault is a git repo).
 Isolation (the injection defence): the pass sees only what Mohit typed and what Oni said back, never tool or web output, and
 it skips a conversation altogether once untrusted content reached it (a tainted turn). It can call only
 ``search_vault`` and ``vault_writeback``.
+
+A conversation whose pass keeps failing is tried less and less often, so one that can never succeed does not start a new
+Haiku turn every minute. While Claude is down (:mod:`oni.outage`) nothing is tried at all, and that does not count.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from oni.config import get_settings
@@ -30,6 +34,8 @@ from oni.usage import UsageTracker
 log = logging.getLogger(__name__)
 
 QUIET_SECONDS = 90  # a conversation is swept once nothing has been said for this long
+BACKOFF_SECONDS, MAX_BACKOFF_SECONDS = 60, 6 * 3600  # doubles from the first to the second
+KINDS = ("chat", "space")  # conversations with Mohit; everything else is Oni's own background work
 MAX_EXCERPT_CHARS = 6000
 SWEEP_TOOLS = ("search_vault", "vault_writeback")
 NOTHING = "NOTHING"
@@ -53,6 +59,7 @@ When finished reply with one short line (what you saved), or exactly {nothing} i
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sweep_cursor (thread_id TEXT PRIMARY KEY, last_message_id INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sweep_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sweep_backoff (thread_id TEXT PRIMARY KEY, failures INTEGER NOT NULL, next_at REAL NOT NULL);
 """
 
 
@@ -71,20 +78,19 @@ def excerpt(messages: list[Message], limit: int = MAX_EXCERPT_CHARS) -> str:
 
 
 class WritebackSweep:
-    def __init__(self, threads: ThreadStore, turns: TurnManager, usage: UsageTracker, trace: TraceStore, path=None) -> None:
+    def __init__(self, threads: ThreadStore, turns: TurnManager, usage: UsageTracker, trace: TraceStore, path=None,
+                 clock: Callable[[], float] = time.time) -> None:
         self._db = connect(path or get_settings().db_path("sweep.sqlite"))
         self._db.executescript(SCHEMA)
-        self.threads, self.turns, self.usage, self.trace = threads, turns, usage, trace
+        self.threads, self.turns, self.usage, self.trace, self.clock = threads, turns, usage, trace, clock
         self._baseline()
 
     def _baseline(self) -> None:
         """First start: conversations that already exist were never swept and are not now (only what is said from here on)."""
         if self._db.execute("SELECT 1 FROM sweep_meta WHERE key='baselined'").fetchone():
             return
-        for t in self.threads.list(limit=10_000):
-            msgs = self.threads.messages(t.id)
-            if msgs:
-                self._set_cursor(t.id, msgs[-1].id)
+        for tid, last in self.threads.last_messages(KINDS, quiet_since=float("inf")).items():
+            self._set_cursor(tid, last)
         self._db.execute("INSERT INTO sweep_meta(key, value) VALUES ('baselined', ?)", (str(time.time()),))
 
     def _cursor(self, thread_id: str) -> int:
@@ -95,17 +101,20 @@ class WritebackSweep:
         self._db.execute("INSERT OR REPLACE INTO sweep_cursor(thread_id, last_message_id) VALUES (?, ?)", (thread_id, message_id))
 
     def due(self, now: float | None = None) -> list[str]:
-        """Chat threads with unswept messages that have gone quiet and are not mid-turn."""
-        now = now or time.time()
-        busy = set(self.turns.active())
-        out = []
-        for t in self.threads.list(limit=200):
-            if t.kind not in {"chat", "space"} or t.id in busy or now - t.updated_at < QUIET_SECONDS:
-                continue
-            fresh = [m for m in self.threads.messages(t.id) if m.id > self._cursor(t.id)]
-            if fresh:
-                out.append(t.id)
-        return out
+        """Conversations with unswept messages that have gone quiet, are not mid-turn and are not backing off."""
+        now = self.clock() if now is None else now
+        skip = set(self.turns.active())
+        skip |= {r["thread_id"] for r in self._db.execute("SELECT thread_id FROM sweep_backoff WHERE next_at>?", (now,)).fetchall()}
+        swept = {r["thread_id"]: r["last_message_id"] for r in self._db.execute("SELECT * FROM sweep_cursor").fetchall()}
+        quiet = self.threads.last_messages(KINDS, quiet_since=now - QUIET_SECONDS)
+        return [tid for tid, last in quiet.items() if tid not in skip and last > swept.get(tid, 0)]
+
+    def _back_off(self, thread_id: str) -> None:
+        row = self._db.execute("SELECT failures FROM sweep_backoff WHERE thread_id=?", (thread_id,)).fetchone()
+        failures = (row["failures"] if row else 0) + 1
+        wait = min(BACKOFF_SECONDS * 2 ** min(failures - 1, 20), MAX_BACKOFF_SECONDS)
+        self._db.execute("INSERT OR REPLACE INTO sweep_backoff(thread_id, failures, next_at) VALUES (?,?,?)",
+                         (thread_id, failures, self.clock() + wait))
 
     async def sweep(self, thread_id: str, force: bool = False) -> SweepReport:
         report = SweepReport()
@@ -128,9 +137,11 @@ class WritebackSweep:
             return report
         if result.status == "done":
             self._set_cursor(thread_id, last)
+            self._db.execute("DELETE FROM sweep_backoff WHERE thread_id=?", (thread_id,))
             report.swept = 1
             report.saved = sum(1 for c in result.tool_calls if c["tool"] == "vault_writeback")
         else:
+            self._back_off(thread_id)
             log.warning("memory pass for %s failed: %s", thread_id, result.error)
         return report
 

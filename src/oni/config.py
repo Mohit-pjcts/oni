@@ -37,6 +37,7 @@ class Settings:
     dashboard_dir: Path
     notify_handle: str
     runpod_monthly_cap_usd: float
+    job_retention_days: float = 0.0  # 0 = keep background-job Threads forever (oni.retention)
 
     @property
     def tools_url(self) -> str:
@@ -45,6 +46,15 @@ class Settings:
     def db_path(self, name: str) -> Path:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return self.data_dir / name
+
+
+def _days(name: str) -> float:
+    """A number of days, or 0 (off) for anything else: a typo must never start deleting things."""
+    try:
+        days = float(os.environ.get(name, "").strip() or 0)
+    except ValueError:
+        return 0.0
+    return days if 1 <= days < float("inf") else 0.0
 
 
 def get_settings() -> Settings:
@@ -61,6 +71,7 @@ def get_settings() -> Settings:
         dashboard_dir=_expand(os.environ.get("ONI_DASHBOARD_DIR", str(Path(__file__).resolve().parents[2] / "dashboard" / "dist"))),
         notify_handle=os.environ.get("ONI_NOTIFY_HANDLE", "").strip(),
         runpod_monthly_cap_usd=float(os.environ.get("RUNPOD_MONTHLY_CAP_USD", "20")),
+        job_retention_days=_days("ONI_JOB_RETENTION_DAYS"),
     )
 
 

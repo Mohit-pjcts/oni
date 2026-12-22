@@ -9,6 +9,10 @@ Each Space has a hidden **session** (a ``kind="space"`` Thread). When a session'
 the next message starts a fresh session seeded with a small preamble (Space brief, Working Log "Now",
 the last few exchanges). Older detail stays reachable through ``search_conversations`` and the Vault.
 
+Every message's state is on disk (``queued``, ``running``, then how it ended), so a restart loses nothing silently:
+:meth:`SpaceStream.recover` puts back what had not started and reports what was cut off. It never re-runs a message whose
+turn had begun, because that turn may already have sent, bought or deleted something.
+
 Everything that happens is published to watchers as plain dicts (the dashboard's ``/stream/events``).
 """
 
@@ -29,8 +33,11 @@ from oni import policy, working_log
 from oni.config import Settings
 from oni.engine.base import TurnRequest
 from oni.events import Event
+from oni.notify import Notifier, tell
+from oni.policy import ONI_PREFIX
 from oni.spaces import NO_SPACE, Space, SpaceRegistry
 from oni.threads import Thread, ThreadStore
+from oni.trace_store import TraceStore
 from oni.turns import Busy, TurnManager, TurnRun
 from oni.usage import UsageTracker
 
@@ -40,6 +47,8 @@ MAX_CONCURRENT = 3
 ROLLOVER_TOKENS = 20_000  # growth of a session's prompt since its first call (fixed system/tool overhead excluded)
 PREAMBLE_TURNS = 4
 PREAMBLE_TURN_CHARS = 900
+REQUEUE_SECONDS = 1800  # a restart puts a queued message back only while it is this fresh
+RETRY_SECONDS = 60.0
 CHANNELS = ("dashboard", "talk", "cli", "phone", "scheduled")
 
 
@@ -58,6 +67,16 @@ Router = Callable[[str, str | None], Awaitable[Route]]
 
 
 @dataclass
+class Outcome:
+    """How a message ended: ``done``, ``failed``, ``stopped`` (Mohit stopped its turn) or ``cancelled`` (taken out of the
+    queue before it began)."""
+
+    status: str
+    reason: str = ""
+    tools: list[str] = field(default_factory=list)  # tools its turn called, so a failure can say what may have happened
+
+
+@dataclass
 class Item:
     message_id: int
     text: str
@@ -66,7 +85,7 @@ class Item:
     prompt: str  # what the engine sees (may carry a voice hint); ``text`` is what the Stream shows
     model: str | None = None
     started: asyncio.Future[TurnRun | None] | None = None
-    queued_at: float = field(default_factory=time.time)
+    finished: asyncio.Future[Outcome] | None = None
 
 
 async def pinned_or_none(text: str, pinned: str | None) -> Route:
@@ -82,6 +101,7 @@ class SpaceStream:
         vault_log: Callable[[str], None] | None = None,
         learn: Callable[[str, str, str], None] | None = None,
         suggest: Callable[[str], Awaitable[dict[str, Any] | None]] | None = None,
+        notifier: Notifier | None = None,
     ) -> None:
         self.threads, self.turns, self.spaces, self.usage, self.settings = threads, turns, spaces, usage, settings
         self.router = router
@@ -90,6 +110,7 @@ class SpaceStream:
         self._vault_log = vault_log  # Write-back Log line for plain-code changes (re-files)
         self.learn = learn  # router learning: (text, space, source) for pins and corrections
         self.suggest = suggest  # "make a space?" for an unfiled message (background, Haiku)
+        self.notifier = notifier  # tells Mohit when a restart cut something off
         self._sem = asyncio.Semaphore(max_concurrent)
         self._queues: dict[str, deque[Item]] = {}
         self._workers: dict[str, asyncio.Task] = {}
@@ -122,9 +143,51 @@ class SpaceStream:
             self._relay = asyncio.create_task(self._relay_turn_events())
 
     async def close(self) -> None:
-        for task in [self._relay, *self._workers.values(), *self._log_tasks]:
-            if task:
-                task.cancel()
+        """Stop working. Message states stay as they are on disk, exactly like after a crash: :meth:`recover` sorts them
+        out at the next start."""
+        tasks = [t for t in (self._relay, *self._workers.values(), *self._log_tasks) if t and not t.done()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def recover(self, now: float | None = None) -> int:
+        """Sort out what the last run of the server left unfinished. Call before accepting work (messages this process has
+        taken since then are its own and are left alone). Returns how many messages were interrupted."""
+        now = time.time() if now is None else now
+        again: list[Item] = []
+        interrupted, unreported = 0, 0
+        for left in self.threads.unfinished():
+            msg = left.message
+            if self.is_queued(msg.id):  # ours: the running message also stays in its queue until it is over
+                continue
+            if msg.state == "running" and self.threads.reply_of(msg.id):
+                self.threads.finish_message(msg.id, "done")  # it had finished; only the bookkeeping was lost
+            elif msg.state == "queued" and msg.channel == "dashboard" and now - msg.created_at < REQUEUE_SECONDS:
+                again.append(Item(msg.id, msg.content, msg.channel, left.space, left.prompt, left.model))
+            else:
+                self.threads.interrupt_message(msg, cut_off_reply(msg.state == "running", self._tools_called(msg.turn_id)))
+                interrupted += 1
+                unreported += msg.channel != "scheduled"  # the task runner reports those
+        for item in again:
+            self._enqueue(item)
+        if again or interrupted:
+            log.warning("restart recovery: %d messages back in the queue, %d interrupted", len(again), interrupted)
+        if unreported and self.notifier:
+            what = "a message" if unreported == 1 else f"{unreported} messages"
+            self._spawn(self._tell(f"Oni restarted and did not finish {what}. Nothing was run again. The Stream says what each one had done."))
+        return interrupted
+
+    def _tools_called(self, turn_id: str | None) -> list[str]:
+        trace = self.turns.trace
+        return trace.tools_called(turn_id) if trace and turn_id else []
+
+    async def _tell(self, text: str) -> None:
+        """Send one message, trying a few times: right after a reboot Messages may not be up yet."""
+        for attempt in range(5):
+            if attempt:
+                await asyncio.sleep(RETRY_SECONDS)
+            if await tell(self.notifier, text) is not False:
+                return
 
     async def _relay_turn_events(self) -> None:
         q = self.turns.watch()
@@ -157,8 +220,10 @@ class SpaceStream:
 
     async def submit(self, text: str, channel: str = "dashboard", pinned: str | None = None,
                      prompt: str | None = None, model: str | None = None,
-                     started: asyncio.Future[TurnRun | None] | None = None) -> dict[str, Any]:
-        """Route, record and queue one message. Returns at once; the turn runs in the background."""
+                     started: asyncio.Future[TurnRun | None] | None = None,
+                     finished: asyncio.Future[Outcome] | None = None) -> dict[str, Any]:
+        """Route, record and queue one message. Returns at once; the turn runs in the background. ``started`` gets the run
+        when the turn begins (None if it never does), ``finished`` gets the :class:`Outcome` when it is over."""
         text = text.strip()
         if not text:
             raise ValueError("empty message")
@@ -171,8 +236,9 @@ class SpaceStream:
         if space != NO_SPACE and (found := self.spaces.get(space)) is not None:
             space = found.id
         session = self.threads.session_for(space)
-        mid = self.threads.append(session.id, "user", text, channel=channel)
-        item = Item(mid, text, channel, space, prompt or text, model, started)
+        item = Item(0, text, channel, space, prompt or text, model, started, finished)
+        mid = item.message_id = self.threads.append(session.id, "user", text, channel=channel, state="queued",
+                                                    run_prompt=item.prompt, run_model=model)
         position = self._enqueue(item)
         self.publish("message", space, {"role": "user", "content": text, "channel": channel, "route": route.how,
                                         "score": route.score, "position": position}, mid)
@@ -329,11 +395,19 @@ class SpaceStream:
             for item in list(q):
                 if item.message_id == message_id and self._running.get(space) is not item:
                     q.remove(item)
-                    if item.started and not item.started.done():
-                        item.started.set_result(None)
+                    self.threads.finish_message(message_id, "stopped")  # so a restart cannot bring it back
+                    self._resolve(item, Outcome("cancelled", "cancelled before it started"))
                     self.publish("cancelled", space, {}, message_id)
                     return True
         return False
+
+    @staticmethod
+    def _resolve(item: Item, outcome: Outcome) -> None:
+        """Release whoever follows this item."""
+        if item.started and not item.started.done():
+            item.started.set_result(None)
+        if item.finished and not item.finished.done():
+            item.finished.set_result(outcome)
 
     async def stop(self, space: str) -> bool:
         """Stop the Space's running turn (queued messages stay queued)."""
@@ -350,15 +424,21 @@ class SpaceStream:
                     break
                 item = queue[0]
                 self._running[space] = item
+                outcome: Outcome | None = None
                 try:
-                    await self._run(item)
-                except Exception:
+                    outcome = await self._run(item)
+                except Exception as exc:
                     log.exception("stream turn failed in %s", space)
+                    outcome = Outcome("failed", f"it could not run: {exc}")
+                    with contextlib.suppress(Exception):  # the database may be the thing that failed
+                        self.threads.finish_message(item.message_id, "failed")
                     self.publish("turn.error", space, {"message": "the turn failed to start", "kind": "engine"},
                                  item.message_id)
                 finally:
-                    if item.started and not item.started.done():
-                        item.started.set_result(None)
+                    if outcome:
+                        self._resolve(item, outcome)
+                    elif item.started and not item.started.done():  # shutting down: ``finished`` stays open, since
+                        item.started.set_result(None)  # nobody may record this message as over
                     self._running.pop(space, None)
                     with contextlib.suppress(ValueError):
                         queue.remove(item)
@@ -397,11 +477,11 @@ class SpaceStream:
                          + "\n\n".join(lines))
         return "\n\n".join(parts)
 
-    async def _run(self, item: Item) -> None:
+    async def _run(self, item: Item) -> Outcome:
         session = self.threads.session_for(item.space)
         msg = self.threads.message(item.message_id)
-        if msg is None:  # deleted while queued
-            return
+        if msg is None:
+            return Outcome("cancelled", "deleted before it started")
         if msg.thread_id != session.id:  # the session rolled over (or the message was re-filed) while it waited
             self.threads.move_messages([item.message_id], session.id)
         self._session_space[session.id] = item.space
@@ -411,8 +491,9 @@ class SpaceStream:
         request = TurnRequest(
             session.id, item.prompt, model=item.model, space=found.id if found else None, cwd=cwd,
             preamble=self.preamble(item.space, session, exclude=item.message_id) if fresh else None,
-            channel=item.channel, user_recorded=True, user_message_id=item.message_id,
+            channel=item.channel, user_recorded=True, user_message_id=item.message_id, turn_id=TraceStore.new_turn_id(),
         )
+        self.threads.start_message(item.message_id, request.turn_id)  # before the turn, so a crash can never repeat it
         while True:
             try:
                 run = self.turns.start(request)
@@ -421,16 +502,21 @@ class SpaceStream:
                 await asyncio.sleep(0.5)
         if item.started and not item.started.done():
             item.started.set_result(run)
-        self.threads.set_turn(item.message_id, request.turn_id)
         self.publish("running", item.space, {"session": session.id, "turn_id": request.turn_id}, item.message_id)
         async for _ in run.stream():
             pass
+        status, reason = run.outcome()
+        self.threads.finish_message(item.message_id, status)
         if run.task is not None:  # the run counts as finished at its result event; wait for the engine's cleanup too
             await asyncio.gather(run.task, return_exceptions=True)
         reply = self.threads.reply_of(item.message_id)
         self.publish("reply", item.space, {"role": "assistant", "content": reply.content if reply else "",
                                            "reply_id": reply.id if reply else None}, item.message_id)
-        self._maybe_rollover(item.space, session.id)
+        try:
+            self._maybe_rollover(item.space, session.id)
+        except Exception:  # housekeeping: it cannot turn a finished message into a failed one
+            log.exception("rollover of %s failed", item.space)
+        return Outcome(status, reason, run.tools())
 
     def _maybe_rollover(self, space: str, session_id: str) -> None:
         session = self.threads.get(session_id)
@@ -482,6 +568,23 @@ class SpaceStream:
             found = self.spaces.get(space)
             if found:
                 await self._write_log(found, session)
+
+
+def tool_names(names: list[str]) -> str:
+    """``search_vault, send_imessage (2 times)``: each tool once, in first-use order."""
+    short = [n.removeprefix(ONI_PREFIX) for n in names]
+    return ", ".join(n if (c := short.count(n)) == 1 else f"{n} ({c} times)" for n in dict.fromkeys(short))
+
+
+def cut_off_reply(began: bool, tools: list[str]) -> str:
+    """What the Stream says under a message a restart cut off. Written by code: no model knows what happened."""
+    if not began:
+        return "Oni restarted before I started on this, so nothing was done. Send it again if you still want it."
+    if tools:
+        did = f"Before that I had already called: {tool_names(tools)}. Check whether those went through before you send it again."
+    else:
+        did = "I have no record of any tool call before that. Send it again if you still want it."
+    return f"Oni restarted while I was working on this, so I did not finish it and I have not run it again. {did}"
 
 
 def output_dirs(spaces: SpaceRegistry) -> list[Path]:

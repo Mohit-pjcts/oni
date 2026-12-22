@@ -185,6 +185,8 @@ class SpaceRouter:
             for t in [self.profile_text(s), *self.topics(s)]:
                 owners.append(s.id)
                 texts.append(t)
+        if not texts:  # no Space yet: there is nothing to compare with, and an empty batch has no vector size
+            return None
         key = tuple(texts)
         if self._profiles and self._profiles[0] == key:
             return self._profiles[1]

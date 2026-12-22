@@ -4,14 +4,18 @@ The Claude CLI emits a ``RateLimitEvent`` whenever its window state changes. Its
 ``raw["unifiedWindows"]`` carries the fraction used of the rolling 5-hour and 7-day
 windows (the typed ``utilization`` field is ``None``; verified live in spikes/spike_sdk.py).
 Background jobs (automations, the proactive brief) consult
-:func:`should_defer_background` so they never starve live use (PLAN decision 16).
+:func:`should_defer_background` so they never starve live use (PLAN decision 16) and so they all
+pause while Claude cannot run at all (:mod:`oni.outage`).
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from oni.outage import OutageMonitor
 
 BACKGROUND_DEFER_ABOVE = 0.70
 
@@ -34,6 +38,7 @@ class UsageTracker:
 
     def __init__(self) -> None:
         self.snapshot = UsageSnapshot()
+        self.outage: OutageMonitor | None = None  # set by the server; the Claude engine reports into it
 
     def update(self, info_raw: dict[str, Any]) -> UsageSnapshot:
         """Fold one rate-limit event's raw dict into the snapshot."""
@@ -50,7 +55,9 @@ class UsageTracker:
         return self.snapshot
 
     def should_defer_background(self) -> bool:
-        """True when background work should wait so live use keeps its headroom."""
+        """True when background work should wait: Claude is down, or live use needs the headroom."""
+        if self.outage is not None and self.outage.state() is not None:
+            return True
         s = self.snapshot
         if s.limited:
             return True

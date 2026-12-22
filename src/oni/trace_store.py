@@ -195,6 +195,16 @@ class TraceStore:
             event["stage_run_id"] = m.group(0)
         return event
 
+    def tools_called(self, turn_id: str) -> list[str]:
+        """Every tool a turn called, in order (what a cut-off turn may already have done)."""
+        rows = self._db.execute("SELECT data FROM trace_events WHERE turn_id=? AND type='tool_use' ORDER BY id", (turn_id,)).fetchall()
+        return [_short(str(json.loads(r["data"]).get("name", ""))) for r in rows]
+
+    def delete_threads(self, thread_ids: list[str]) -> int:
+        """Forget these threads' events (retention of old background jobs)."""
+        marks = ",".join("?" * len(thread_ids))
+        return self._db.execute(f"DELETE FROM trace_events WHERE thread_id IN ({marks})", thread_ids).rowcount
+
     def tainted_since(self, thread_id: str, since: float) -> bool:
         """True if untrusted content reached the main agent in this thread at or after ``since``."""
         row = self._db.execute("SELECT 1 FROM trace_events WHERE thread_id=? AND type='taint' AND ts>=? LIMIT 1", (thread_id, since)).fetchone()

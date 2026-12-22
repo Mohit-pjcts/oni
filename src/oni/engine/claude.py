@@ -6,7 +6,9 @@ Responsibilities:
 - wire the taint gate: a PostToolUse hook marks the turn tainted, ``can_use_tool`` asks;
 - translate SDK messages into Oni :class:`~oni.events.Event` objects;
 - keep the Thread's transcript and ``session_id`` current so turns resume cheaply and a
-  lost session or an engine switch can be rebuilt from Oni's own transcript.
+  lost session or an engine switch can be rebuilt from Oni's own transcript;
+- say what kind of failure a failed turn was, and report whether Claude itself works to the
+  outage monitor (:mod:`oni.outage`).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -41,12 +44,13 @@ from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest, record_user, take_carryover
 from oni.events import Event
+from oni.outage import ENGINE, OUTAGE_KINDS, RATE_LIMIT, failure_kind
 from oni.phone import action_for
 from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
 from oni.spaces import load_trusted
 from oni.threads import ThreadStore
 from oni.tools.stage_tools import final_screen_input
-from oni.usage import UsageTracker, is_rate_limit_error
+from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +69,17 @@ def _prompt(name: str) -> str:
 def _preview(content: Any, limit: int = 400) -> str:
     text = content if isinstance(content, str) else str(content)
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+@dataclass
+class _Progress:
+    """What one turn's messages have said so far."""
+
+    texts: list[str] = field(default_factory=list)  # the main agent's words
+    error: str | None = None  # the SDK's error kind of the latest message, None once a later message is fine
+    error_text: str = ""  # that message's text: the CLI's words, not Oni's
+    ended: bool = False  # a result arrived
+    handling: bool = False  # Oni's own code is running, so an exception now is not Claude's
 
 
 class ClaudeEngine:
@@ -90,6 +105,7 @@ class ClaudeEngine:
         self._calls: dict[str, tuple[str, Any, Any]] = {}  # tool_use id -> (name, input, agent), until its result arrives
         self._states: dict[str, TurnState] = {}  # thread id -> the running turn's gate state (for Untaint)
         self._requests: dict[str, TurnRequest] = {}  # thread id -> the running turn's request
+        self._stopping: set[str] = set()  # threads whose running turn Mohit stopped: its errors mean nothing
 
     # ------------------------------------------------------------------ options
 
@@ -250,6 +266,7 @@ class ClaudeEngine:
             state.mark(reason)
         self._states[thread.id] = state
         self._requests[thread.id] = request
+        self._stopping.discard(thread.id)
         model = request.model or (BACKGROUND_MODEL if request.background else
                                   os.environ.get("ONI_MODEL", DEFAULT_MODEL))
         options = self.build_options(state, emit, resume, model, cwd=request.cwd, space=request.space)
@@ -272,6 +289,7 @@ class ClaudeEngine:
                 self._running.pop(thread.id, None)
                 self._states.pop(thread.id, None)
                 self._requests.pop(thread.id, None)
+                self._stopping.discard(thread.id)
 
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""
@@ -284,32 +302,64 @@ class ClaudeEngine:
     async def _drive(
         self, thread_id: str, prompt: str, options: ClaudeAgentOptions, emit: Callable[[Event], Any]
     ) -> None:
-        texts: list[str] = []
-        last_error: str | None = None
+        progress = _Progress()
         try:
             async with self._client_factory(options=options) as client:
                 self._running[thread_id] = client
                 await client.query(prompt)
                 async for msg in client.receive_response():
-                    last_error = await self._translate(msg, thread_id, texts, last_error, emit, client)
+                    progress.handling = True
+                    await self._translate(msg, thread_id, progress, emit, client)
+                    progress.handling = False
+            if not progress.ended:  # the CLI went away without a word: that is a failure, not an empty answer
+                await self._failed(thread_id, ENGINE, "Claude stopped before finishing", emit)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # engine/transport failure: surface it, never crash the server
             log.exception("claude engine failed")
-            await emit(Event("error", {"message": str(exc), "kind": "engine"}))
+            message = str(exc) or type(exc).__name__
+            if progress.handling:
+                await emit(Event("error", {"message": message, "kind": ENGINE}))
+            elif not progress.ended:  # after the result the turn's outcome is already known
+                kind = failure_kind(progress.error, getattr(exc, "api_error_status", None), message)
+                await self._failed(thread_id, kind, message, emit)
         finally:
             await emit(_DONE)  # type: ignore[arg-type]
+
+    async def _failed(self, thread_id: str, kind: str, message: str, emit: Callable[[Event], Any]) -> None:
+        """End a turn with an error event, after telling the outage monitor (so whoever sees the event sees the outage)."""
+        if thread_id in self._stopping:
+            await emit(Event("error", {"kind": "cancelled", "message": "stopped"}))
+            return
+        self._report(kind, message)
+        await emit(Event("error", {
+            "kind": kind if kind in (RATE_LIMIT, *OUTAGE_KINDS) else ENGINE,
+            "message": message,
+            "resets_at": self.usage.snapshot.resets_at if kind == RATE_LIMIT else None,
+        }))
+
+    def _report(self, kind: str | None, message: str = "") -> None:
+        """Tell the outage monitor how Claude itself did (``None`` = it answered). A usage limit counts as an answer: it
+        takes a working login to hit one. Best effort: bookkeeping never changes a turn."""
+        if self.usage.outage is None:
+            return
+        try:
+            if kind in OUTAGE_KINDS:
+                self.usage.outage.failed(kind, message)
+            elif kind in (None, RATE_LIMIT):
+                self.usage.outage.succeeded()
+        except Exception:
+            log.exception("outage bookkeeping failed")
 
     async def _translate(
         self,
         msg: Any,
         thread_id: str,
-        texts: list[str],
-        last_error: str | None,
+        progress: _Progress,
         emit: Callable[[Event], Any],
         client: Any,
-    ) -> str | None:
-        """Turn one SDK message into zero or more events. Returns the latest error kind."""
+    ) -> None:
+        """Turn one SDK message into zero or more events."""
         if isinstance(msg, SystemMessage):
             if msg.subtype == "init":
                 source = (msg.data or {}).get("apiKeySource")
@@ -321,7 +371,7 @@ class ClaudeEngine:
                                    "subscription. Stopping to avoid pay-per-token billing.",
                     }))
                     await client.interrupt()
-            return last_error
+            return
 
         if isinstance(msg, RateLimitEvent):
             snap = self.usage.update(msg.rate_limit_info.raw)
@@ -329,12 +379,15 @@ class ClaudeEngine:
                 "five_hour": snap.five_hour, "seven_day": snap.seven_day,
                 "status": snap.status, "resets_at": snap.resets_at,
             }))
-            return last_error
+            return
 
         if isinstance(msg, AssistantMessage):
             agent = msg.parent_tool_use_id
-            if msg.error:
-                last_error = msg.error
+            if msg.error:  # its text is the CLI reporting a problem, not something Oni said
+                progress.error = msg.error
+                progress.error_text = "\n".join(b.text for b in msg.content if isinstance(b, TextBlock))
+            elif agent is None:
+                progress.error, progress.error_text = None, ""
             if agent is None and msg.usage:
                 # The prompt size of the main agent's latest call is the session's context size (rollover check).
                 u = msg.usage
@@ -343,8 +396,10 @@ class ClaudeEngine:
                     self.threads.set_context_tokens(thread_id, size)
             for block in msg.content:
                 if isinstance(block, TextBlock) and block.text.strip():
+                    if msg.error:
+                        continue
                     if agent is None:
-                        texts.append(block.text)
+                        progress.texts.append(block.text)
                     await emit(Event("text", {"text": block.text, "agent": agent}))
                 elif isinstance(block, ThinkingBlock) and block.thinking.strip():
                     await emit(Event("thinking", {"text": block.thinking, "agent": agent}))
@@ -355,7 +410,7 @@ class ClaudeEngine:
                     await emit(Event("tool_use", {
                         "id": block.id, "name": block.name, "input": block.input, "agent": agent,
                     }))
-            return last_error
+            return
 
         if isinstance(msg, UserMessage) and isinstance(msg.content, list):
             for block in msg.content:
@@ -370,32 +425,35 @@ class ClaudeEngine:
                     name, tool_input, agent = self._calls.pop(block.tool_use_id, ("", None, None))
                     if name and not block.is_error and (touch := vault_touch(name, tool_input, result_text(block.content), self.settings.vault_dir)):
                         await emit(Event("vault_touch", {**touch, "agent": agent}))
-            return last_error
+            return
 
         if isinstance(msg, ResultMessage):
-            final = msg.result or "\n\n".join(texts)
+            progress.ended = True
+            failed = msg.is_error or progress.error is not None
+            final = msg.result or "\n\n".join(progress.texts)
             self.threads.set_session(thread_id, self.name, msg.session_id)
-            if final and not msg.is_error:  # an error's text ("limit reached") is not part of the conversation
+            if final and not failed:  # an error's text ("limit reached") is not part of the conversation
                 req = self._requests.get(thread_id)
                 self.threads.append(thread_id, "assistant", final, engine=self.name,
                                     channel=req.channel if req else None, turn_id=req.turn_id if req else None,
                                     reply_to=req.user_message_id if req else None)
-            if msg.is_error:
-                kind = "rate_limit" if is_rate_limit_error(last_error, msg.api_error_status) else "engine"
-                await emit(Event("error", {
-                    "kind": kind,
-                    "message": final or "; ".join(msg.errors or []) or "the engine reported an error",
-                    "resets_at": self.usage.snapshot.resets_at if kind == "rate_limit" else None,
-                }))
+            if failed:
+                message = msg.result or "; ".join(msg.errors or []) or progress.error_text or "the engine reported an error"
+                if msg.subtype == "error_max_turns":  # Claude worked fine, for too long
+                    self._report(None)
+                await self._failed(thread_id, failure_kind(progress.error, msg.api_error_status, message, msg.subtype), message, emit)
+            elif thread_id not in self._stopping:
+                self._report(None)
             await emit(Event("result", {
-                "text": final, "session_id": msg.session_id, "is_error": msg.is_error,
+                "text": final, "session_id": msg.session_id, "is_error": failed,
                 "cost_usd": msg.total_cost_usd, "turns": msg.num_turns,
             }))
-        return last_error
 
     async def stop(self, thread_id: str) -> bool:
         """Interrupt a running turn and deny any approval it is waiting on."""
         client = self._running.get(thread_id)
+        if client is not None:
+            self._stopping.add(thread_id)  # before denying: the turn can end while the interrupt is on its way
         self.approvals.deny_all(thread_id)
         if client is None:
             return False

@@ -3,7 +3,7 @@
 It goes through the same :class:`~oni.turns.TurnManager` as a chat turn, so the run shows up in the
 dashboard (thread ``kind`` is ``automation``/``brief``, never shown as a chat), streams events, and
 can be stopped. Jobs use Haiku, never fail over to Codex, and yield when the subscription is busy
-(PLAN decision 16).
+(PLAN decision 16) or while Claude is down (:mod:`oni.outage`).
 """
 
 from __future__ import annotations
@@ -43,7 +43,9 @@ async def run_job(
     except Busy:  # a brand-new thread cannot be busy; defensive
         return JobResult("error", error="thread busy", thread_id=thread.id)
     result = JobResult("error", thread_id=thread.id, error="the turn ended without a result")
+    acted = False
     async for ev in run.stream():
+        acted = acted or ev.type == "tool_use"
         if ev.type == "tool_use" and str(ev.data.get("name", "")).startswith(ONI_PREFIX):
             result.tool_calls.append({"tool": ev.data["name"].removeprefix(ONI_PREFIX), "input": ev.data.get("input")})
         elif ev.type == "result":
@@ -53,4 +55,8 @@ async def run_job(
                 result.status, result.text, result.error = "done", ev.data.get("text", ""), None
         elif ev.type == "error":
             result.status, result.error = "error", ev.data.get("message")
+    if result.status == "error" and not acted and usage.outage is not None and usage.outage.state() is not None:
+        # Claude was down and nothing happened: not today's attempt, try again once it is back. A job that had already
+        # called a tool may have acted, so running it again could do things twice.
+        result.status = "deferred"
     return result

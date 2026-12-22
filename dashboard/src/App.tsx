@@ -14,6 +14,7 @@ import { Media } from "./components/Media";
 import { BrandMark } from "./components/nav/BrandMark";
 import { NavRail, type Tab } from "./components/nav/NavRail";
 import { TrailingCursor } from "./components/nav/TrailingCursor";
+import { OutageBanner } from "./components/OutageBanner";
 import { SplitView } from "./components/SplitView";
 import { Tabs, TabsContent } from "./components/ui/tabs";
 import { Usage } from "./components/Usage";
@@ -88,6 +89,7 @@ export default function App() {
 
       <main className="relative z-10 min-w-0 flex-1">
         {!health && <div className="absolute inset-x-0 top-0 z-30 bg-alarm/20 px-3 py-1 text-center text-xs text-foreground">Can't reach the backend. Start it with `oni-server`.</div>}
+        {health?.outage && <OutageBanner outage={health.outage} />}
         {approvalStrip}
         {onChatTab && (
           <div className="dark h-full">

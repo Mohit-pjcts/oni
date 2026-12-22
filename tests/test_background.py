@@ -173,6 +173,18 @@ async def test_failed_run_is_recorded_and_counts_as_attempted_today(tmp_path):
     assert store.runs(a.id)[0]["status"] == "error" and store.due(at(5)) == []
 
 
+async def test_a_run_belongs_to_the_day_it_started_on_also_after_midnight(tmp_path):
+    threads, turns, usage = rig(tmp_path, RecordingEngine())
+    store = AutomationStore(tmp_path / "a.sqlite")
+    a = store.create("Late", "x", hour=23)
+    clock = [at(23)]
+    runner = AutomationRunner(store, threads, turns, usage, Phone(), clock=lambda: clock[0])
+    assert await runner.run_due() == [a.id]
+    assert store.runs(a.id)[0]["day"] == "2026-12-14" and store.runs(a.id)[0]["started_at"] == at(23).timestamp()
+    clock[0] = at(23, day=15)
+    assert await runner.run_due() == [a.id] and await runner.run_due() == []
+
+
 # ---- brief ---------------------------------------------------------------------------------------------------------
 
 
@@ -220,6 +232,45 @@ async def test_brief_failure_is_recorded_so_it_does_not_retry_every_tick(tmp_pat
     svc.update(enabled=True, hour=8)
     await svc.run_if_due(at(9))
     assert svc.history()[0]["note"].startswith("failed") and not svc.due(at(9))
+
+
+async def test_a_failed_brief_tells_mohit_once_that_day_unless_he_pressed_the_button(tmp_path):
+    phone = Phone()
+    svc = brief_for(tmp_path, RecordingEngine(fail=True), phone)
+    svc.update(enabled=True, hour=8)
+    for h in (9, 10, 11):
+        await svc.run_if_due(at(h))
+    assert len(phone.sent) == 1 and "brief failed" in phone.sent[0] and "boom" in phone.sent[0]
+    await svc.run(force=True, now=at(12))
+    assert len(phone.sent) == 1
+
+
+async def test_an_outage_leaves_brief_and_automations_due_and_unrecorded(tmp_path):
+    from oni.outage import OutageMonitor
+
+    usage, phone = UsageTracker(), Phone()
+    usage.outage = OutageMonitor(phone, None, tmp_path / "o.sqlite")
+    engine = RecordingEngine(fail=True)
+    fail = engine.run_turn
+
+    async def expired(request):
+        usage.outage.failed("login", "expired")
+        async for ev in fail(request):
+            yield ev
+
+    engine.run_turn = expired
+    svc = brief_for(tmp_path, engine, phone, usage)
+    svc.update(enabled=True, hour=8)
+    threads, turns, _ = rig(tmp_path, engine)
+    store = AutomationStore(tmp_path / "a.sqlite")
+    a = store.create("Nine", "do it", hour=9)
+    runner = AutomationRunner(store, threads, turns, usage, phone)
+    assert not await svc.run_if_due(at(9)) and await runner.run_due(at(9)) == []
+    assert not await svc.run_if_due(at(10)) and len(engine.requests) == 1  # the outage is known now: nothing even starts
+    assert svc.history() == [] and store.runs(a.id) == [] and phone.sent == []
+    usage.outage.succeeded()
+    engine.run_turn, engine.fail = fail, False
+    assert await svc.run_if_due(at(11)) and await runner.run_due(at(11)) == [a.id]
 
 
 def test_brief_settings_validation_history_delete_and_pause(tmp_path):

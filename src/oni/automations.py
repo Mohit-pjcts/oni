@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -26,7 +27,7 @@ from typing import Any
 from oni.config import get_settings
 from oni.db import connect
 from oni.jobs import JobResult, run_job
-from oni.notify import Notifier
+from oni.notify import Notifier, tell
 from oni.policy import PRE_APPROVABLE, PreApproval
 from oni.scheduler import HKT
 from oni.threads import ThreadStore
@@ -138,19 +139,20 @@ class AutomationStore:
     def record(self, aid: str, result: JobResult, now: datetime) -> None:
         self._db.execute(
             "INSERT INTO automation_runs(automation_id, started_at, day, status, thread_id, summary, tool_calls) VALUES (?,?,?,?,?,?,?)",
-            (aid, time.time(), now.date().isoformat(), result.status, result.thread_id,
+            (aid, now.timestamp(), now.date().isoformat(), result.status, result.thread_id,
              (result.text or result.error or "")[:2000], json.dumps(result.tool_calls, default=str)),
         )
 
     def due(self, now: datetime) -> list[Automation]:
-        """Enabled automations whose hour has arrived (HKT) and that have not finished a run today."""
+        """Enabled automations whose hour has arrived (HKT) and that have no run recorded for that day. A run recorded for a
+        later day counts too: if the clock moves back, a day that was already handled is not run a second time."""
         now = now.astimezone(HKT)
         out = []
         for a in self.list():
             if not a.enabled or a.hour is None or now.hour < a.hour:
                 continue
             done = self._db.execute(
-                "SELECT 1 FROM automation_runs WHERE automation_id=? AND day=? AND status IN ('done','error') LIMIT 1",
+                "SELECT 1 FROM automation_runs WHERE automation_id=? AND day>=? AND status IN ('done','error') LIMIT 1",
                 (a.id, now.date().isoformat()),
             ).fetchone()
             if not done:
@@ -160,11 +162,13 @@ class AutomationStore:
 
 class AutomationRunner:
     def __init__(self, store: AutomationStore, threads: ThreadStore, turns: TurnManager, usage: UsageTracker,
-                 notifier: Notifier | None = None) -> None:
-        self.store, self.threads, self.turns, self.usage = store, threads, turns, usage
+                 notifier: Notifier | None = None, clock: Callable[[], datetime] = lambda: datetime.now(HKT)) -> None:
+        self.store, self.threads, self.turns, self.usage, self.clock = store, threads, turns, usage, clock
         self.notifier = notifier or Notifier()
 
-    async def run(self, automation: Automation, force: bool = False) -> JobResult:
+    async def run(self, automation: Automation, force: bool = False, now: datetime | None = None) -> JobResult:
+        """Run it once. The run belongs to the day it started on (``now``), also when it ends after midnight."""
+        now = (now or self.clock()).astimezone(HKT)
         prompt = (
             f"This is an unattended automation named '{automation.name}'. No one is watching, so do exactly "
             f"this and nothing else, and finish with one or two sentences saying what you did:\n\n{automation.goal}"
@@ -173,18 +177,18 @@ class AutomationRunner:
             self.threads, self.turns, self.usage, kind="automation", title=f"Automation: {automation.name}",
             prompt=prompt, pre_approved=automation.approvals(), force=force,
         )
-        now = datetime.now(HKT)
         if result.deferred:
             return result  # not recorded: it will be retried at the next tick
         self.store.record(automation.id, result, now)
         outcome = result.text if result.status == "done" else f"failed: {result.error}"
-        self.notifier.notify(f"Automation '{automation.name}': {outcome}")
+        await tell(self.notifier, f"Automation '{automation.name}': {outcome}")
         return result
 
     async def run_due(self, now: datetime | None = None) -> list[str]:
         ran = []
-        for a in self.store.due(now or datetime.now(HKT)):
-            result = await self.run(a)
+        now = now or self.clock()
+        for a in self.store.due(now):
+            result = await self.run(a, now=now)
             if not result.deferred:
                 ran.append(a.id)
         return ran

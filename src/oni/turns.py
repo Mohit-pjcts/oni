@@ -29,6 +29,7 @@ class TurnRun:
     thread_id: str
     events: list[Event] = field(default_factory=list)
     finished: bool = False
+    stopped: bool = False  # Mohit stopped it (not a failure)
     _cond: asyncio.Condition = field(default_factory=asyncio.Condition, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
 
@@ -43,6 +44,21 @@ class TurnRun:
         async with self._cond:
             self.finished = True
             self._cond.notify_all()
+
+    def outcome(self) -> tuple[str, str]:
+        """How a finished run ended: (``done`` | ``failed`` | ``stopped``, reason). Done needs a successful result and no
+        error; silence is a failure."""
+        if self.stopped:
+            return "stopped", "stopped"
+        for event in self.events:
+            if event.type == "error" or (event.type == "result" and event.data.get("is_error")):
+                return "failed", str(event.data.get("message") or event.data.get("text") or "the engine reported an error")
+        if any(event.type == "result" for event in self.events):
+            return "done", ""
+        return "failed", "the turn ended without a result"
+
+    def tools(self) -> list[str]:
+        return [str(e.data.get("name", "")) for e in self.events if e.type == "tool_use"]
 
     async def stream(self, start: int = 0) -> AsyncIterator[Event]:
         """Yield buffered events from ``start``, then follow live until the run ends."""
@@ -126,4 +142,20 @@ class TurnManager:
             await run.close()
 
     async def stop(self, thread_id: str) -> bool:
-        return await self.engine.stop(thread_id)
+        """Mohit's Stop. Marked before asking the engine, because the turn can end while the request is on its way."""
+        run = self._runs.get(thread_id) if self.is_running(thread_id) else None
+        if run:
+            run.stopped = True
+        stopped = await self.engine.stop(thread_id)
+        if run and not stopped:  # nothing was interrupted: the turn goes on and ends in its own way
+            run.stopped = False
+        return stopped
+
+    async def shutdown(self, timeout: float = 10.0) -> None:
+        """The server is going down: cut every running turn off. Cancelled rather than stopped, so no half answer is
+        stored as a reply and the next start reports the turn as interrupted, the same as after a crash."""
+        tasks = [run.task for run in self._runs.values() if run.task and not run.task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks, timeout=timeout)

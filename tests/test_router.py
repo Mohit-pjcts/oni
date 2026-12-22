@@ -135,3 +135,12 @@ async def test_naming_an_archived_space_offers_reopen(setup) -> None:
     r = await router.route("what did we book for the Japan trip?", None)
     assert r.space != "Japan Trip" and r.reopen == "Japan Trip"
     assert (await router.route("anything", "Oni")).reopen is None  # pinned messages are not second-guessed
+
+
+async def test_with_no_space_yet_a_message_still_goes_through(tmp_path: Path) -> None:
+    class Real(BagEmbedder):
+        def encode(self, texts):
+            return super().encode(texts) if texts else np.array([], dtype=np.float32)  # what sentence-transformers does
+
+    router = SpaceRouter(SpaceRegistry(tmp_path / "empty"), ThreadStore(tmp_path / "t.sqlite"), tmp_path / "r.sqlite", embedder=Real())
+    assert (await router.route("water the fern", None)).space == NO_SPACE

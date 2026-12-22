@@ -5,11 +5,13 @@ gate, not requested in the prompt) and writes a short brief; the code, not the m
 Mohit's own phone through :class:`~oni.notify.Notifier`, so quiet hours and de-duplication cannot be
 talked around. History is kept (and deletable) in ``brief.sqlite``.
 
+A brief that fails says so once, on Mohit's phone, unless he pressed the button himself (then he sees the error).
 The brief is a once-a-day digest; material-change alerts are the separate, model-free ``alerts.py``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 from datetime import datetime
@@ -18,7 +20,7 @@ from typing import Any
 from oni.config import get_settings
 from oni.db import connect
 from oni.jobs import JobResult, run_job
-from oni.notify import Notifier
+from oni.notify import Notifier, tell
 from oni.scheduler import HKT
 from oni.threads import ThreadStore
 from oni.turns import TurnManager
@@ -136,6 +138,9 @@ class BriefService:
             return result  # nothing recorded, so the next tick retries
         if result.status != "done":  # record the failure so a persistent error is not retried every minute
             self._store(now, "", False, f"failed: {result.error}", result)
+            s = self.settings()
+            if not force and not in_quiet_hours(now.hour, s["quiet_start"], s["quiet_end"]):
+                await tell(self.notifier, f"Today's brief failed: {(result.error or 'unknown error')[:200]}")
             return result
         text = result.text.strip()
         if not text or text.upper() == "NOTHING":
@@ -149,7 +154,7 @@ class BriefService:
         elif in_quiet_hours(now.hour, s["quiet_start"], s["quiet_end"]):
             self._store(now, text, False, "quiet hours: saved, not sent", result)
         else:
-            sent = self.notifier.notify(text)
+            sent = await asyncio.to_thread(self.notifier.notify, text)
             ok = sent.startswith("Notified")
             self._store(now, text, ok, "" if ok else sent, result)
         return result
