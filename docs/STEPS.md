@@ -1226,3 +1226,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   and 292 tests passed. Ruff, mypy and 16 Stage tool tests passed.
 - Restarted Stage and Oni while idle. The live tools verified the account, listed conversations and read
   one outgoing message in the matching thread. Only a simulated browser exercised delivery.
+
+## 69. Ask before address-only email instructions (2026-12-23)
+
+- A Stage goal could name the recipient and say “write” or “press Send” without naming a mail app.
+  Ask for approval on an email address plus an action verb. Ignore verbs inside the address itself and
+  distinguish an explicit chat introduction from a separate instruction to write to an address.
+- Checked clean and tainted turns, including address lookups and dotted chat handles. All 40 focused
+  tests, Ruff and mypy passed. Restarted the idle server and checked health. No browser actions or sends.

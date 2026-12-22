@@ -62,6 +62,14 @@ _APPROVE = re.compile(r"\b(?:click|press|tap|approve|accept|resolve|grant|trust|
 # Recognise clear email sends in shell scripts and Stage goals. This is a guard against mistakes,
 # not a parser for arbitrary programs or an enforcement boundary for apps started outside the sandbox.
 _EMAIL_ACTION = re.compile(r"\b(?:send|forward|reply|deliver)\b", re.IGNORECASE)
+_EMAIL_ADDRESS = re.compile(r"(?<![\w.+%'-])[\w.+%'-]+@[\w-]+(?:\.[\w-]+)+")
+_ADDRESS_ACTION = re.compile(r"\b(?:send|write|reply|forward|deliver)\b", re.IGNORECASE)
+# An address can be part of the text of a DM. Remove just the chat instruction so
+# a second verb (e.g. "then write to ...") is still checked.
+_CHAT_INTRO = re.compile(
+    r"\b(?:send|write)\s+(?:(?:a|an)\s+)?(?:instagram|whatsapp|imessage)\s+"
+    r"(?:dm|message|text)\s+(?:saying|that says)\b", re.IGNORECASE,
+)
 _EMAIL_APP = re.compile(r"\b(?:gmail|mail\.google\.com|outlook|mail\.app|apple mail|smtp|sendmail|e-?mail (?:app|client))\b|application [\"']Mail[\"']", re.IGNORECASE)
 _EMAIL_DIRECT = re.compile(r"\b(?:send|forward|deliver)\s+(?:(?:an?|the|this|that|my|our|new|another)\s+){0,3}(?:e-?mail|mail)\b|\breply\s+to\s+(?:(?:an?|the|this|that|my)\s+){0,2}(?:e-?mail|mail)\b", re.IGNORECASE)
 _SEND_MAIL_PROGRAMS = {"mail", "mailx", "sendmail", "msmtp", "mutt", "s-nail", "swaks"}
@@ -271,7 +279,10 @@ def _stage_goals(bare: str, tool_input: dict[str, Any]) -> list[tuple[str, str]]
 
 
 def _email_goal(app: str, goal: str) -> bool:
-    """Match an explicit send through an email app or a goal naming an email send."""
+    """Recognize email actions even when only the recipient identifies the channel."""
+    actions, addresses = _EMAIL_ADDRESS.subn(" ", goal)
+    if addresses and _ADDRESS_ACTION.search(_CHAT_INTRO.sub(" ", actions)):
+        return True
     return bool(_EMAIL_DIRECT.search(goal) or (
         (app.strip().lower() in {"mail", "email"} or _EMAIL_APP.search(f"{app} {goal}"))
         and _EMAIL_ACTION.search(goal)
