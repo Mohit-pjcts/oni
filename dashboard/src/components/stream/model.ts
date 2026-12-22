@@ -212,7 +212,7 @@ export function reduce(state: StreamState, action: Action): StreamState {
           if (e.message_id === null) return state;
           let s = withTurn(state, e.message_id, (t) => ({ ...t, status: t.status === "error" ? "error" : "done", endedAt: t.endedAt ?? e.ts }));
           if (matches(f, e.space) && e.data.reply_id) {
-            const m: StreamMessage = { id: e.data.reply_id, thread_id: "", role: "assistant", content: e.data.content ?? "", engine: null,
+            const m: StreamMessage = { id: e.data.reply_id, thread_id: "", role: "assistant", content: e.data.content ?? "", engine: e.data.engine ?? null,
                                        created_at: e.ts, channel: null, turn_id: s.live[e.message_id]?.turnId ?? null, reply_to: e.message_id, space: e.space ?? "none" };
             s = { ...s, messages: upsertMessage(s.messages, m) };
           }

@@ -52,7 +52,18 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   const [searching, setSearching] = useState(false);
   const filter: Filter = useMemo(() => ({ space: tab === "all" ? null : tab, q, since }), [tab, q, since]);
   const [said, setSaid] = useState("");  // for a screen reader: that something happened, not every word of it
-  const onEvent = useCallback((e: StreamEvent) => { if (isSpaceEvent(e)) soon(); const news = announce(e); if (news) setSaid(news); }, [soon]);
+  const movesRef = useRef(new Map<number, string>());  // messages to file elsewhere as soon as Oni has answered them
+  const answeredRef = useRef(new Set<number>());
+  const refileRef = useRef<(id: number, space: string) => Promise<void>>(async () => undefined);
+  const onEvent = useCallback((e: StreamEvent) => {
+    if (isSpaceEvent(e)) soon();
+    const news = announce(e);
+    if (news) setSaid(news);
+    if (e.type !== "reply" || e.message_id === null) return;
+    answeredRef.current.add(e.message_id);
+    const to = movesRef.current.get(e.message_id);
+    if (to && movesRef.current.delete(e.message_id)) void refileRef.current(e.message_id, to);
+  }, [soon]);
   const { state, dispatch, loading, error, connected, more, send } = useStream(filter, onEvent, traceSteps);
   const [careful, setCareful] = useState(false);  // in All, the caution is one line until opened; in its own Space it is said in full
   const [notice, setNotice] = useState<string | null>(null);
@@ -118,11 +129,17 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   useEffect(() => { if (first.current) { first.current = false; return; } atBottom.current = since === null; setShowJump(false); if (since !== null && scroller.current) scroller.current.scrollTop = 0; }, [key(filter)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- actions --------------------------------------------------------------------------------------------------
-  const refile = async (m: StreamMessage, space: string) => {
+  const refile = async (id: number, space: string) => {
     try {
-      const r = await streamApi.correct(m.id, space);
+      const r = await streamApi.correct(id, space);
       flash(r.queued ? `Moved to ${spaceLabel(space)}` : `Moved to ${spaceLabel(space)}${r.files.length ? ` with ${r.files.length} ${r.files.length === 1 ? "file" : "files"}` : ""}`);
     } catch (e) { flash((e as Error).message); }
+  };
+  useEffect(() => { refileRef.current = refile; });
+  /** After an offer was accepted. Its message is usually still being answered, and Oni moves no message while it works on it. */
+  const fileUnder = async (id: number, space: string, did: string) => {
+    if (state.live[id]?.status === "running" && !answeredRef.current.has(id)) { movesRef.current.set(id, space); flash(`${did}. Your message moves there once it is answered.`); }
+    else { flash(did); await refile(id, space); }
   };
   const answer = (id: string, approved: boolean) => { void streamApi.answer(id, approved).catch((e) => flash((e as Error).message)); };
 
@@ -187,7 +204,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
                   {day !== prevDay && <h2 className="day">{day}</h2>}
                   {m.role === "user" ? (
                     <>
-                      <UserLine message={m} showChip locked={state.live[m.id]?.status === "running"} onChip={(s) => void refile(m, s)} />
+                      <UserLine message={m} showChip locked={state.live[m.id]?.status === "running"} onChip={(s) => void refile(m.id, s)} />
                       {!q && (
                         <TurnSteps message={m} live={state.live[m.id]} reply={userIndex.get(m.id)}
                                    approvals={state.approvals.filter((a) => a.message_id === m.id)} onAnswer={answer}
@@ -215,8 +232,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
               <Offer key={`reopen-${r.messageId}`} testId="reopen-card" yes="Reopen it" no="Leave it"
                      onYes={async () => {
                        await streamApi.setStatus(r.space, "active");
-                       await streamApi.correct(r.messageId, r.space).catch(() => undefined);
-                       dispatch({ type: "dismissReopen", messageId: r.messageId }); await refresh(); flash(`Reopened ${r.space}`);
+                       dispatch({ type: "dismissReopen", messageId: r.messageId }); await refresh(); await fileUnder(r.messageId, r.space, `Reopened ${r.space}`);
                      }}
                      onNo={() => dispatch({ type: "dismissReopen", messageId: r.messageId })}><b>{r.space}</b> is archived. Reopen it and move this message there?</Offer>
             ))}
@@ -227,8 +243,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
               <Offer key={s.messageId} testId="suggest-card" yes="Create it" no="No"
                      onYes={async () => {
                        const made = await streamApi.createSpace(s.name, s.description);
-                       await streamApi.correct(s.messageId, made.id).catch(() => undefined);
-                       dispatch({ type: "dismissSuggestion", messageId: s.messageId }); await refresh(); flash(`Created ${made.id}`);
+                       dispatch({ type: "dismissSuggestion", messageId: s.messageId }); await refresh(); await fileUnder(s.messageId, made.id, `Created ${made.id}`);
                      }}
                      onNo={async () => { await streamApi.declineSpace(s.name).catch(() => undefined); dispatch({ type: "dismissSuggestion", messageId: s.messageId }); }}>
                 This looks like something new. Make a Space called <b>{s.name}</b>{s.description ? ` (${s.description})` : ""}?</Offer>

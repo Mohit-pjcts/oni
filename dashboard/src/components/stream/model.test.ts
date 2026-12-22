@@ -19,7 +19,8 @@ describe("Stream", () => {
     event("turn.tool_result", { id: "a", ok: true, preview: "ok" });
     expect(state.live[1].steps[0]).toMatchObject({ name: "Read", status: "ok", preview: "ok" });
     event("message", { content: "another question", position: 1 }, 2);
-    event("reply", { content: "answer", reply_id: 3 });
+    event("reply", { content: "answer", reply_id: 3, engine: "codex" });
+    expect(state.messages.find((m) => m.id === 3)?.engine).toBe("codex");  // "Answered by Codex" at once, not after a reload
     expect(needsQuote(state.messages, 2)?.id).toBe(1);
     expect(state.live[1]).toMatchObject({ status: "done", turnId: "t" });
     expect(state.live[2].status).toBe("queued");
