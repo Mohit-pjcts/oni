@@ -91,6 +91,17 @@ class MediaLibrary:
             out += [(sid, path) for sid, path in self._extra_roots() if path.exists()]
         return out
 
+    def find(self, path: str) -> Path | None:
+        """The media file at ``path`` if this library made it: inside one of its folders, with its sidecar beside it.
+
+        Links are followed before the check, so nothing in a library folder can point the dashboard at another file."""
+        try:
+            real = Path(path).resolve(strict=True)
+        except (OSError, ValueError):
+            return None
+        inside = any(real.is_relative_to(root.resolve()) for _, root in self.roots())
+        return real if inside and real.is_file() and real.with_name(real.name + ".json").is_file() else None
+
     def list(self, kind: str | None = None, limit: int = 50, space: str | None = None) -> list[MediaItem]:
         items: list[MediaItem] = []
         sidecars: list[Path] = []

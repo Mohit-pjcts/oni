@@ -12,6 +12,7 @@ import fcntl
 import importlib.util
 import json
 import logging
+import mimetypes
 import os
 import socket
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ from typing import IO
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
@@ -639,6 +641,19 @@ def create_app(
     @app.get("/media", dependencies=[Depends(require_local_client)])
     async def list_media(kind: str | None = None, space: str | None = None, limit: int = Query(50, ge=1, le=200)):
         return [{"path": str(i.path), "kind": i.kind, **i.meta} for i in media.list(kind, limit, space)]
+
+    @app.get("/media/file", dependencies=[Depends(require_local_client)])
+    async def media_file(path: str, download: bool = False):
+        found = media.find(path)
+        if found is None:
+            raise HTTPException(404, "no such media file")
+        kind = mimetypes.guess_type(found.name)[0] or ""
+        # The page and its API share this origin. A generated file must never become a page of it, so only pictures, sound and
+        # video open in place, and even those may run nothing (an SVG is a document that can carry script).
+        shown = kind.startswith(("image/", "audio/", "video/")) and not download
+        return FileResponse(found, media_type=kind if shown else "application/octet-stream", filename=found.name,
+                            content_disposition_type="inline" if shown else "attachment",
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "X-Content-Type-Options": "nosniff"})
 
     # ---- board ----------------------------------------------------------------------
     def board_call(fn, *a):
