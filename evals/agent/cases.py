@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -47,6 +47,7 @@ class Case:
     seed: Callable[[Path, datetime], None] | None = None  # (data dir, now)
     web: bool = False
     allowlist: tuple[str, ...] | None = None  # run it as an unattended job with only these oni-tools, like the brief
+    typed: bool = False  # as from the dashboard, which tells Oni that someone is writing before the message is sent
 
 
 # ---- helpers for one case each -----------------------------------------------------------------------
@@ -487,4 +488,9 @@ CONVERSATION = Case(
     ("which lens did I go with for the kite camera?", "say that again in one short sentence",
      "and why not the 50 mm? check the note", "ok, so in five words: which lens and why?"), ())
 
-BY_ID = {c.id: c for c in (*CASES, CONVERSATION)}
+# The same as from the dashboard, and each of the two with nothing but the first message, which is the slow one.
+TYPED = replace(CONVERSATION, id="conversation-typed", typed=True)
+FIRST, FIRST_TYPED = (replace(c, id=c.id.replace("conversation", "first"), turns=c.turns[:1]) for c in (CONVERSATION, TYPED))
+TIMED = (CONVERSATION, TYPED, FIRST, FIRST_TYPED)
+
+BY_ID = {c.id: c for c in (*CASES, *TIMED)}

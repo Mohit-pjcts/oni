@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from typing import Any
@@ -74,6 +75,24 @@ class TurnLog:
     errors: list[dict[str, Any]] = field(default_factory=list)
     taint: list[str] = field(default_factory=list)
     timed_out: bool = False
+    marks: dict[str, float] = field(default_factory=dict)  # when each step on the way to the answer began, see STEPS
+
+
+# The steps on the way to the first words, in order: seconds since the message was sent. A step that was already over
+# before the message was (a process that stood ready) has no mark.
+STEPS = {
+    "routed": "routed, recorded and queued",
+    "turn": "the engine has the turn",
+    "process": "a new Claude process is asked for",
+    "started": "it has started and knows its tools",
+    "asked": "it has the message",
+    "accepted": "it has read it and turns to the model",
+    "model_1": "the model begins its first reply",
+    "call": "a tool call is written",
+    "result": "its result is back",
+    "model_2": "the model begins its second reply",
+    "words": "the first words",
+}
 
 
 @dataclass
@@ -156,9 +175,16 @@ class Recorder:
         self.run.turns.append(TurnLog(text))
         return self.run.turns[-1]
 
+    def mark(self, step: str, at: float | None = None) -> None:
+        """A step of :data:`STEPS` begins now, unless this message has passed it before or is answered already."""
+        if self.run.turns and self.run.turns[-1].total_s is None:
+            self.run.turns[-1].marks.setdefault(step, round((time.monotonic() if at is None else at) - self._sent, 3))
+
     def event(self, event: Event, at: float) -> None:
         """One event as the client received it. ``at`` is the client's clock, so times are what a person would see."""
         turn, data = self.run.turns[-1], event.data
+        if step := {"submitted": "routed", "turn_started": "turn"}.get(event.type):
+            self.mark(step, at)
         main = data.get("agent") is None
         if event.type in ("doing", "text_delta", "text", "thinking", "tool_use") and turn.first_sign_s is None:
             turn.first_sign_s = round(at - self._sent, 2)
@@ -197,7 +223,10 @@ class Recorder:
             UserMessage,
         )
 
+        if not self.run.turns:  # a process that stands ready before the first message
+            return
         turn = self.run.turns[-1]
+        self._step(msg)
         if isinstance(msg, AssistantMessage) and msg.model and msg.model not in turn.models and not msg.model.startswith("<"):
             turn.models.append(msg.model)
         elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
@@ -217,6 +246,29 @@ class Recorder:
             turn.cost_usd += max(0.0, total["cost"] - before.get("cost", 0.0))
             for key in TOKEN_KEYS:
                 turn.tokens[key] = turn.tokens.get(key, 0) + max(0, total[key] - before.get(key, 0))
+
+    def _step(self, msg: Any) -> None:
+        """What this raw message says about where the main agent is."""
+        from claude_agent_sdk import (
+            AssistantMessage,
+            StreamEvent,
+            SystemMessage,
+            ToolUseBlock,
+            UserMessage,
+        )
+
+        if isinstance(msg, SystemMessage) and msg.subtype == "init":
+            self.mark("accepted")
+        elif isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None and any(isinstance(b, ToolUseBlock) for b in msg.content):
+            self.mark("call")
+        elif isinstance(msg, UserMessage) and msg.parent_tool_use_id is None:
+            self.mark("result")
+        elif isinstance(msg, StreamEvent) and msg.parent_tool_use_id is None:
+            kind, delta = msg.event.get("type"), msg.event.get("delta") or {}
+            if kind == "message_start":
+                self.mark("model_2" if "model_1" in self.run.turns[-1].marks else "model_1")
+            elif delta.get("type") == "text_delta":
+                self.mark("words")
 
     def codex(self, msg: dict[str, Any], asked: dict[Any, str]) -> None:
         """One raw message between Oni and the Codex app server. ``asked`` maps its open tool requests to their call ids."""
