@@ -1244,3 +1244,17 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   both services while idle. 294 Stage tests and 41 focused Oni tests passed. Simulated a closed window,
   sign-out, multiline send, emoji rendering, confirmed replay and unknown delivery. Live account, list
   and single outgoing message read verified through Oni. No real send.
+
+## 71. First real Instagram messages, and what they broke (2026-12-23)
+
+- Mohit approved two test messages to their own account. Both arrived, each once.
+- One-to-one chats could not be read or sent to at all: only a group has the "Open the details" button the parser looked
+  for, and the tests only had a group. Stage now also knows the "Conversation information" button.
+- A search left open made the inbox read as empty while still answering "ok". Stage closes it first.
+- The first message was sent from a script through the same browser, because a chat without messages is not in the list
+  yet. The second went through Stage's normal path: the browser failed the click on Send and Stage answered "unknown". The
+  text was still in the box, so it was sent with one press by hand. The exact error had been thrown away; it is logged now
+  (its code only). Stage presses once more only when the browser refused the click and the text is still there. No answer
+  is not a refusal, and is never retried.
+- 296 Stage tests pass. Live-verified: list, read of a one-to-one chat. Not live-verified: a send that needs no help, and
+  the second press. Stage's files are in PA, not committed there.
