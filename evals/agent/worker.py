@@ -29,7 +29,7 @@ from evals.agent.persona import HKT
 TURN_TIMEOUT_S = 240.0
 FAKE_HANDLE = "+1 202 555 0100"
 TYPING_CPS = 5.0  # someone who types well, 60 words a minute
-DRAFT_S = 1.0  # how often the dashboard says what is in the box, as Composer.tsx does
+DRAFT_S = 1.0  # how often the dashboard says what is in the box, as ready.ts does
 
 
 def check_environment(root: Path) -> None:
@@ -141,7 +141,7 @@ def read_notes(vault: Path) -> dict[str, str]:
 
 
 async def write(client: Any, text: str, likely: str) -> None:
-    """What the dashboard does while someone writes this message (Composer.tsx): it asks Oni to get ready when the box gets
+    """What the dashboard does while someone writes this message (ready.ts): it asks Oni to get ready when the box gets
     the focus, and again as the text grows, so that Oni can see where the message will go."""
     began, asked = time.monotonic(), []
     for n in range(0, len(text), max(1, round(TYPING_CPS * DRAFT_S))):
