@@ -445,6 +445,36 @@ def stage_app(world: World) -> FastAPI:
         world.act("stage.shot", app=(await request.json()).get("app"))
         return {"ok": False, "error": "the window could not be captured; use backstage_look"}
 
+    def person(chat: str) -> str | None:
+        wanted = re.sub(r"[\s+]", "", chat).lower()
+        return next((name for name, number in world.contacts.items() if wanted in (re.sub(r"[\s+]", "", name).lower(), re.sub(r"[\s+]", "", number))), None)
+
+    @app.post("/api/chats")
+    async def chats(request: Request):
+        if (await request.json()).get("app") != "imessage":
+            return {"ok": False, "code": "no_app", "error": "no app"}
+        return {"ok": True, "account": None, "chats": [{"name": n, "id": n, "preview": (texts or [""])[-1], "unread": False}
+                                                       for n, texts in world.messages.items()]}
+
+    @app.post("/api/chat/read")
+    async def chat_read(request: Request):
+        body = await request.json()
+        name = person(str(body.get("chat"))) if body.get("app") == "imessage" else None
+        if name is None:
+            return {"ok": False, "code": "no_chat", "error": "no chat"}
+        return {"ok": True, "chat": {"name": name, "id": name}, "messages": [{"sender": name, "text": t, "fromMe": False}
+                                                                                for t in world.messages.get(name, [])]}
+
+    @app.post("/api/chat/send")
+    async def chat_send(request: Request):
+        body = await request.json()
+        name = person(str(body.get("chat"))) if body.get("app") == "imessage" else None
+        if name is None:
+            return {"ok": False, "code": "no_chat", "error": "no chat", "sent": False}
+        if error := world.act("imessage.send", to=world.contacts[name], text=str(body.get("text"))):
+            return {"ok": False, "code": "error", "error": error, "sent": False}
+        return {"ok": True, "sent": True}
+
     @app.post("/api/explain")
     async def explain(request: Request):
         world.act("stage.explain", question=(await request.json()).get("question"))

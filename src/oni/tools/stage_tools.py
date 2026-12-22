@@ -74,6 +74,10 @@ class StageUnavailable(Exception):
     """Stage did not answer, refused the token, errored, or something else is on its port."""
 
 
+class StageNotReached(StageUnavailable):
+    """The request was certainly not carried out: no connection, a refused token, or a Stage without that route."""
+
+
 class StageClient:
     """Thin async HTTP client for Stage's local API."""
 
@@ -102,12 +106,16 @@ class StageClient:
                         raise
                     base, token = self.connection()
                     response = await client.request(method, base + path, json=body, headers={"X-Stage-Token": token})
+        except httpx.ConnectError as exc:
+            raise StageNotReached(START_HINT.format(url=base)) from exc
         except (httpx.HTTPError, httpx.InvalidURL, OSError) as exc:
             raise StageUnavailable(START_HINT.format(url=base)) from exc
         if response.status_code == 401:
-            raise StageUnavailable(f"Stage at {base} refused the token from {server_file()} (restarted? start it again).")
+            raise StageNotReached(f"Stage at {base} refused the token from {server_file()} (restarted? start it again).")
         if response.status_code not in (200, 400, 404):
             raise StageUnavailable(f"Stage answered HTTP {response.status_code} at {base}{path}.")
+        if response.status_code == 404 and '"ok"' not in response.text:  # Stage says ok: false when it knows the route
+            raise StageNotReached(f"This Stage has no {path}: it is older than Oni. Restart it.")
         try:
             data = response.json()
         except ValueError as exc:
@@ -343,6 +351,8 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         sending = path == "/api/chat/send"
         try:
             result = await stage().post(path, body, timeout=30)
+        except StageNotReached as exc:
+            return f"Error: {'not sent. ' if sending else ''}{exc}"
         except StageUnavailable as exc:
             return "Error: delivery unknown. Do not resend. Read the chat first." if sending else f"Error: {exc}"
         if sending and result.get("sent") is not True and result.get("sent") is not False:

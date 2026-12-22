@@ -241,3 +241,39 @@ async def test_direct_requires_configuration_and_reports_sign_in(tmp_path, monke
     assert not stage.calls
     monkeypatch.setenv("ONI_DIRECT_ACCOUNT", "fixture")
     assert "Sign in to Instagram" in await call(server, "list_chats", app="instagram")
+
+
+async def test_a_send_that_never_reached_stage_is_not_called_unknown(tmp_path, monkeypatch):
+    send = {"app": "imessage", "chat": "Room", "text": "hello", "client_run_id": "one"}
+    for error, expected in ((stage_tools.StageNotReached("no connection"), "not sent"), (stage_tools.StageUnavailable("timed out"), "delivery unknown")):
+        server = await server_with(tmp_path, monkeypatch, FakeStage({("POST", "/api/chat/send"): error}))
+        assert expected in await call(server, "send_message", **send)
+
+
+async def test_only_a_request_that_cannot_have_run_counts_as_not_reached(monkeypatch):
+    import httpx
+    import pytest
+    monkeypatch.setenv("STAGE_URL", "http://127.0.0.1:9")
+    real = httpx.AsyncClient
+
+    def answers(handler):
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler)))
+
+    def refused(request):
+        raise httpx.ConnectError("refused")
+
+    def lost(request):
+        raise httpx.ReadTimeout("no answer")
+
+    client = stage_tools.StageClient()
+    for handler in (refused, lambda r: httpx.Response(401), lambda r: httpx.Response(404, text="not found")):
+        answers(handler)
+        with pytest.raises(stage_tools.StageNotReached):
+            await client.post("/api/chat/send", {})
+    for handler in (lost, lambda r: httpx.Response(500)):
+        answers(handler)
+        with pytest.raises(stage_tools.StageUnavailable) as caught:
+            await client.post("/api/chat/send", {})
+        assert not isinstance(caught.value, stage_tools.StageNotReached)
+    answers(lambda r: httpx.Response(404, json={"ok": False, "error": "run not found"}))
+    assert (await client.get("/api/runs/x"))["error"] == "run not found"
