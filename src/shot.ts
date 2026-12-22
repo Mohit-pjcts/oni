@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Driver, WindowRef } from "./contracts.ts";
+import { isWorkable, type Driver, type WindowRef } from "./contracts.ts";
 
 export interface WindowShot {
   /** "window" for the app's window, "panel" for a Save / Open panel in front of it */
@@ -41,7 +41,7 @@ function shrink(png: string): { path: string; mime: WindowShot["mime"] } {
 export async function windowShots(driver: Driver, app: string, windowId?: number, opts: { max?: number } = {}): Promise<WindowShot[]> {
   if (!driver.windowPicture) return [];
   const { windows } = await driver.listWindows();
-  const mine = windows.filter((w) => w.app_name === app && (w.bounds?.height ?? 0) > 100 && w.is_on_screen !== false);
+  const mine = windows.filter((w) => w.app_name === app && (w.bounds?.height ?? 0) > 100 && isWorkable(w));
   const main = mine.find((w) => w.window_id === windowId)
     ?? [...mine].filter((w) => !PANEL_TITLE.test((w.title ?? "").trim())).sort((a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height)[0];
   const panel = mine.find((w) => w.pid === (main?.pid ?? w.pid) && w.window_id !== main?.window_id && PANEL_TITLE.test((w.title ?? "").trim()) && w.bounds.width > 200);

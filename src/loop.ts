@@ -11,10 +11,11 @@ import { join } from "node:path";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
-import { asksQuestion, FIND_FIELD, goalValues, MESSAGE_FIELD, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
+import { asksQuestion, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
 import { PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
-import { addressBarForbidden, clickBlocked, editAllowed, enterForbidden, typingForbidden } from "./safety.ts";
-import { isSaveNameField, parseChord, runSaveDialog, type SaveDeps } from "./savedialog.ts";
+import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
+import { secretText, addressBarForbidden, clickBlocked, editAllowed, enterForbidden, typingForbidden } from "./safety.ts";
+import { isSaveNameField, macFront, panelWindowOf, parseChord, runSaveDialog, type SaveDeps } from "./savedialog.ts";
 
 export const MAX_STEPS = 25;
 
@@ -94,6 +95,9 @@ function tabsOf(obs?: { elements: any[] }): { label?: string }[] {
   return els.filter((e) => e.role === "AXRadioButton" && byIndex.get(e.parent)?.role === "AXWindow");
 }
 
+/** a goal that opens a dropdown and picks from it: the app has to be in front before the dropdown opens (see runTask) */
+export const wantsMenu = (goal: string): boolean => /\b(?:menu items?|drop-?downs?|pull-?downs?|pop-?up menus?|context menus?)\b/i.test(goal);
+
 export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const { driver, brain, helper, log, signal } = ctx;
   let win = ctx.win;
@@ -110,7 +114,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const retriedTyping = new Set<string>(); // ... and was retried once already
   const sendAsked = sendIntent(task.goal);
   /** "send a message that says: hi" -> "hi": a goal that sends a message is not done until this task has sent one */
-  const sendText = sendAsked && /\b(send|reply)\b[^.]*\b(message|dm|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
+  const sendText = sendAsked && /\b(message|dm|chat|conversation|whatsapp|instagram|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
   let messageSent = false;
   // a text field is known by its POSITION, and what it is for by the FIRST label it had: some apps rename a field to
   // its contents (WhatsApp: "Name, number, @username" becomes "+91 83096 51677" once typed into)
@@ -120,6 +124,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const compact = (x: string) => (x ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   /** the open content is about `name`: its title (top of the window, right of any sidebar) starts with it */
   const headed = (o: { elements: AxElement[] }, name: string) => {
+    if (isOpen(o.elements, name)) return true;
     const winEl = o.elements.find((e) => e.role === "AXWindow" && e.frame);
     const W = winEl?.frame;
     return o.elements.some((e) => e.frame && !TEXT_INPUT.has(e.role) && compact(e.label ?? "").startsWith(compact(name)) &&
@@ -169,7 +174,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.seconds = (performance.now() - t0) / 1000;
     ctx.onUpdate?.(task);
   };
+  // an app that was brought forward for a goal with a dropdown (see wantsMenu), and the app the user had in front
+  let frontedFrom: { app: string | undefined } | undefined;
   const finish = (code: ExceptionCode | null, reason = "", answer?: string): Task => {
+    if (frontedFrom) { void (ctx.saveDeps?.front ?? macFront).restore(frontedFrom.app).catch(() => undefined); frontedFrom = undefined; }
     task.seconds = (performance.now() - t0) / 1000;
     task.status = code ? "failed" : "done";
     if (code) task.exception = { code, reason };
@@ -183,15 +191,22 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const prev: string[] = [];
   const tried: string[] = [];
   let lastSig = "";
+  // a goal that only asks to click named controls (see clickGoal) is finished in code: the clicks made on them, each with
+  // the screen it was made on, and how many times a named control has been missing from the window
+  const clickWanted = clickGoal(task.goal);
+  const clicksMade: { label: string; role: string; ok: boolean; sigBefore: string }[] = [];
+  const controlMisses = new Map<string, number>();
+  let clickFronted = false; // ... and the one foreground press after that
+  let clickSettled = false; // the one extra look after a click that changed nothing yet
   let focusOnly = false; // the last action only put the cursor in a text field (nothing visible is expected to change)
   let idle = 0;
   // separate counts of what went wrong on THIS screen (all reset when it changes): the same choice again, a guard
   // refusing, the driver failing. Two unrelated incidents ten steps apart must not add up to a stall
-  let sameChoice = 0;
+
   let blockedHere = 0;
   let failedHere = 0;
   let uncertainRetried = false; // one retry of an action whose effect was uncertain, on an unchanged screen
-  const resetCounts = () => { sameChoice = 0; blockedHere = 0; failedHere = 0; uncertainRetried = false; };
+  const resetCounts = () => { blockedHere = 0; failedHere = 0; uncertainRetried = false; };
   let notDone = 0;
   let notDoneReason: string | undefined;
   let pictureRead = false; // the picture fallback for reading an answer: once per task
@@ -433,6 +448,18 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return undefined;
   };
 
+  // a dropdown opened while its app is in the background is shut by bringing the app forward afterwards, and its entries
+  // then ignore a press (Outlook's Attach File menu, live 24 Oct 2026); opened while the app is already in front it stays
+  // open and an entry can be picked. So a goal with a dropdown brings its app forward FIRST (counted, put back at the end)
+  if (allowForeground && wantsMenu(task.goal)) {
+    const front = ctx.saveDeps?.front ?? macFront;
+    const was = await front.current();
+    if (was !== task.app) {
+      await front.bring(task.app);
+      frontedFrom = { app: was };
+      task.counts.foreground++;
+    }
+  }
   for (let step = 1; step <= max; step++) {
     if (signal.aborted) return finish("stopped", "stopped by the user");
     task.steps = step;
@@ -472,12 +499,35 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (obs.elements.length === 0) {
       // the screen locked during the task: say that, not a puzzle about one app's window
       if (await screenLocked()) return finish("window_lost", LOCKED_MESSAGE);
-      return finish("window_lost", `could not read the ${task.app} window (${obs.degraded ?? "empty"}). Is it closed, minimised, or in full screen?`);
+      // after an action, the window cannot be read because the app opened a panel of its own (a sandboxed app's file
+      // chooser: Cua answers ax_window_unresolved for the whole app): that is what the action was for, not a lost window
+      if (step > 1 && obs.degraded === "ax_window_unresolved" && (await panelWindowOf(driver, ctx.win)).windowId !== ctx.win.windowId) { // ctx.win: the re-read above may have moved `win` onto the panel
+        return finish(null, "", `a panel (Open/Save window) is now open in ${task.app}; its controls cannot be read: use the file chooser step on it`);
+      }
+      return finish("window_lost", `could not read the ${task.app} window (${obs.degraded ?? "empty"}). Is it closed or minimised?`);
     }
     if (BROWSERS.test(task.app) && opened) obs = await freshPage(obs); // only pages the agent opened (never reload the user's page)
     const nextStep = planActive() ? plan![planPos] : undefined;
     const p = perceive(obs, task.goal, undefined, nextStep?.target ?? "");
     if (!baseline) baseline = p.screen;
+    const targets = goalValues(task.goal).targets;
+    if (targets.length === 1 && isOpen(obs.elements, targets[0])) {
+      reached.add(compact(targets[0]));
+      notReached.delete(compact(targets[0]));
+      if (/^(?:please )?(?:open|show|select|click(?: on)?)\b/i.test(task.goal) && /\b(chat|conversation|thread)\b/i.test(task.goal)
+        && !/\b(and|then|send|type|read|reply|scroll|tell|write|find|check|copy|delete)\b|[,;?]/i.test(task.goal)) {
+        return finish(null, "", "Conversation open");
+      }
+    }
+    if (!sendAsked && /\b(?:read|show|tell me)\b/i.test(task.goal) && /\b(?:last|latest|most recent) message\b/i.test(task.goal)
+      && /instagram/i.test(obs.window.title) && !/\b(?:send|type|write|delete|click|scroll|reply)\b/i.test(task.goal)) {
+      try {
+        const page = parseChats("instagram", obs);
+        const last = page.messages.at(-1);
+        if (last && (targets.length === 1 && isOpen(page.els, targets[0]) || !targets.length && /\b(?:current|open) (?:chat|conversation)\b/i.test(task.goal)))
+          return finish(null, "", last.text);
+      } catch { /* unsupported tree: continue with the normal verifier */ }
+    }
     const sig = signature(p);
     if (sig === lastSig) { if (!focusOnly) idle++; }
     else {
@@ -488,6 +538,40 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     focusOnly = false;
     lastSig = sig;
     if (idle >= 3 && !(await escalate(p, "three actions changed nothing on screen"))) return finish("stalled", "three actions in a row changed nothing on screen");
+    // every control the goal names was clicked (and the last click changed the window): done, no verifier needed. Nothing on
+    // screen "shows" a click, so the verifier read 25% on a button that had been pressed fine (live: 3 tasks in a row)
+    if (clickWanted) {
+      const hits = clicksMade.filter((c) => c.ok && labelInGoal(task.goal, c.label));
+      const last = clicksMade[clicksMade.length - 1];
+      const named = new Set(hits.map((c) => compact(c.label.split(",")[0]!)));
+      if (last && last.ok && labelInGoal(task.goal, last.label) && named.size >= clickWanted && sig !== last.sigBefore) {
+        const what = [...new Set(hits.map((c) => `'${c.label.split(",")[0]!.trim()}'`))].join(", then ");
+        log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "verify", detail: `clicks made → achieved: clicked ${what}, and the window changed (checked in code)`, costUsd: 0, ms: 0 });
+        return finish(null, "", `clicked ${what}; the window changed (a click shows nothing by itself: call backstage_look if you need to see the result)`);
+      }
+      // clicked fine, nothing different yet: a pane can take a second to draw (Outlook's reply editor). Look once more
+      if (last && last.ok && labelInGoal(task.goal, last.label) && named.size >= clickWanted && sig === last.sigBefore && !clickSettled) {
+        clickSettled = true;
+        update("waiting for the window to change");
+        await sleep(1800);
+        continue;
+      }
+      // still nothing: some apps take a background press and ignore it (live: Outlook's Reply reports success, opens nothing
+      // while the app is behind, and opens the editor within a second once it is in front). The click goes once more with
+      // the app in front: a counted foreground action, the same rung as for a refused press
+      if (last && last.ok && labelInGoal(task.goal, last.label) && named.size >= clickWanted && sig === last.sigBefore && clickSettled && !clickFronted && allowForeground && !signal.aborted) {
+        const again = obs.elements.find((e) => e.token && e.label === last.label && e.role === last.role);
+        if (again?.token && !clickBlocked({ role: again.role, label: last.label, token: again.token }, task.goal, obs.elements)) {
+          clickFronted = true;
+          update(`pressing '${last.label.split(",")[0]!.trim()}' with the app in front`);
+          task.counts.foreground++;
+          const front = ctx.saveDeps?.front ?? macFront;
+          if (!frontedFrom) { frontedFrom = { app: await front.current() }; await front.bring(task.app); }
+          const r2 = await driver.click(agent, win, again.token, true);
+          if (r2.ok) { await sleep(1500); continue; }
+        }
+      }
+    }
 
     curObs = obs;
     if (usePlan && !plan) {
@@ -835,7 +919,26 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // ...or exactly one of the agent's own items: an item can be named by the agent itself ("text field (no label)"),
       // a name no window control carries, and searching the app for it TYPED that name into the search box
       const shown = (w: string) => p.items.some((i) => low(i.text) === low(w)) || obs.elements.some((e) => e.token && low(TEXT_INPUT.has(e.role) ? firstLabel.get(fieldKey(e)) ?? e.label ?? "" : `${e.label || e.value || ""}`).startsWith(low(w)));
-      const missing = wanted.find((w) => low(w).length >= 2 && (!shown(w) || notReached.has(low(w))) && !searchedFor.has(low(w)));
+      // a CONTROL the goal names ("the 'Attach File' button") is on the screen or it is not: searching the app for its name
+      // typed it into Outlook's mail search (live: 3 of 21 such tasks finished, after 40-50 s). Missing twice (a page can be
+      // slow to draw) and sharing no word with anything on screen: the app is not in the state the goal assumes, so say so
+      const gone = wanted.find((w) => low(w).length >= 2 && controlNoun(task.goal, w) && !shown(w));
+      if (gone) {
+        const noun = controlNoun(task.goal, gone)!;
+        const sharesWord = (gone.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).some((w) => obs.elements.some((e) => `${e.label ?? ""} ${e.value ?? ""}`.toLowerCase().includes(w)));
+        if (!sharesWord) {
+          const misses = (controlMisses.get(low(gone)) ?? 0) + 1;
+          controlMisses.set(low(gone), misses);
+          if (misses >= 2) {
+            const seen = [...new Set(p.items.filter((i) => /^AX(Button|MenuItem|RadioButton|CheckBox|PopUpButton|MenuButton)$/.test(i.role) && i.text).map((i) => i.text.split(",")[0]!.trim().slice(0, 30)))].slice(0, 12);
+            return finish("control_missing", `the ${noun} '${gone}' is not in the ${task.app} window, so the app is not in the state the goal assumes (is the right draft, page or dialog open?).${seen.length ? ` Controls it can see: ${seen.join(", ")}.` : ""}`);
+          }
+          update(`waiting for the ${gone} ${noun}`);
+          await sleep(1500);
+          continue;
+        }
+      }
+      const missing = wanted.find((w) => low(w).length >= 2 && (!shown(w) || notReached.has(low(w))) && !searchedFor.has(low(w)) && !controlNoun(task.goal, w));
       // (not a browser's address bar, whose label says "search" too: "Address and search bar". Live, a missing name would
       // have been typed into it)
       const isFind = (els: AxElement[]) => (e: AxElement) => !!e.token && !addressBarOf(e.token, els) && (e.role === "AXSearchField" || (TEXT_INPUT.has(e.role) && FIND_FIELD.test(e.label ?? "")));
@@ -989,12 +1092,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
 
     const key = `${dec.kind}:${chosen?.id ?? ""}`;
     if (tried.includes(key) && dec.kind !== "wait" && dec.kind !== "done") {
-      sameChoice++;
-      if (sameChoice >= 2) {
-        logStep(`repeat: ${key}`, [], 0);
-        if (await escalate(p, `kept choosing ${dec.kind} ${chosen?.text ?? ""} on an unchanged screen`)) continue;
-        return finish("stalled", `kept choosing the same action on an unchanged screen (${dec.kind} ${chosen?.text ?? ""})`);
-      }
+      logStep(`repeat: ${key}`, [], 0);
+      return finish("stalled", blockedHere ? prev.at(-1)! : `kept choosing the same action on an unchanged screen (${dec.kind} ${chosen?.text ?? ""})`);
     }
     tried.push(key);
 
@@ -1045,6 +1144,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (blockedBy(r)) { desc = `blocked: ${blockedBy(r)}`; break; }
         results = [await retryStale(r, (t) => guardedClick(t, chosen.text, chosen.role, []))];
         desc = `click '${chosen.text}'`;
+        clicksMade.push({ label: chosen.text, role: chosen.role, ok: results[0]?.ok === true, sigBefore: sig });
         if (/^search\b/i.test(chosen.text.trim())) searchOpenedAt = step; // the field it brings up is a search box
         // a "Search" / "Go" button with the goal's term already in a search box: the term still has to be submitted (live,
         // App Store kept the term from an earlier run, and pressing its Search button only showed the search page)
@@ -1089,7 +1189,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // text is a field still holding exactly what the agent left there; the goal may name the text to edit
         const own = owns(id, before);
         // the name field of a Save panel holds a SUGGESTED name ("MATH2014 ASSIGNMENT2 (1)"); a goal that saves a file may rename it
-        const mayEdit = editAllowed(task.goal, `${purpose}\n${before}`) || (/\b(save|download|export)\b/i.test(task.goal) && isSaveNameField(obs.elements, chosen.token));
+        // the body of a message being written (a reply holds the quoted thread: live, that made the agent click New Email ~21
+        // times, one compose window each, instead of typing) is the agent's to write into: the goal says reply/draft/compose
+        // and a Send button is on screen. Sending stays gated by the Send rule
+        const composing = /\b(reply|draft|compose|composing)\b/i.test(task.goal) && obs.elements.some((e) => e.token && /^send\b/i.test((e.label ?? "").trim()));
+        const mayEdit = composing || editAllowed(task.goal, `${purpose}\n${before}`) || (/\b(save|download|export)\b/i.test(task.goal) && isSaveNameField(obs.elements, chosen.token));
         if (chosen.role === "AXTextArea" && chosen.state === "filled" && !placeholder && !own && !mayEdit) {
           desc = `blocked: '${chosen.text.slice(0, 30)}' already contains someone else's text (create a new item first)`;
           if (usePlan && safetyReplans < 1) {
@@ -1111,7 +1215,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           break;
         }
         const messageField = MESSAGE_FIELD.test(purpose) && !FIND_FIELD.test(purpose);
-        if (messageField && !sendAsked) { desc = `blocked: '${chosen.text}' is a message field and the goal does not ask to send anything`; break; }
+        if (messageField && sendText && (text === undefined || placeholderText(text))) text = sendText;
+        if (messageField && !sendAsked && !/\b(?:type|write|paste|draft)\b/i.test(task.goal)) { desc = `blocked: '${chosen.text}' is a message field and the goal does not ask to send anything`; break; }
         { const whoTo = goalValues(task.goal).targets;
           if (messageField && whoTo.length && !whoTo.some((t) => headed(obs, t))) { desc = `blocked: the conversation on screen is not with ${whoTo.join(" / ")}`; break; } }
         if (text === undefined) {
@@ -1124,6 +1229,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           if (signal.aborted) return finish("stopped", "stopped by the user"); // writing takes seconds
         }
         if (!text) { desc = "blocked: nothing to type"; break; }
+        if (secretText(text) || placeholderText(text) || (placeholder && norm(text) === norm(purpose)))
+          return finish("not_achieved", "blocked: secret or field prompt");
         const typed = text;
         // never type the same text twice: if the field already holds it, that step is done
         // a search box: Enter runs the search (see below, after typing)
@@ -1258,8 +1365,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (r.ok || uncertain(r)) desc += await submitSearch();
         // a message the goal asks to send, now confirmed in its box: the app's own Send button, pressed through accessibility.
         // That works in the background where a Return does not (WhatsApp), and needs no key at all
-        if ((r.ok || uncertain(r)) && messageField && sendAsked && landed !== undefined && norm(landed).includes(norm(typed).slice(0, 16)) && !signal.aborted) {
+        if ((r.ok || uncertain(r)) && messageField && sendAsked && landed !== undefined && landed === typed && !signal.aborted) {
           const nowObs = await driver.observe(agent, win);
+          if (goalValues(task.goal).targets.some(t => !headed(nowObs, t))) return finish("not_achieved", "conversation changed");
           const sendBtn = nowObs.elements.find((e) => e.role === "AXButton" && e.token && compact(e.label ?? "") === "send");
           if (sendBtn?.token) {
             const sr = await guardedClick(sendBtn.token, sendBtn.label ?? "Send", sendBtn.role, nowObs.elements);

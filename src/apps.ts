@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import type { AppInfo, Driver, AgentName, WindowRef } from "./contracts.ts";
+import { isWorkable, type AppInfo, type Driver, type AgentName, type WindowRef } from "./contracts.ts";
 
 const SCRATCH = join(import.meta.dir, "..", "scratch");
 
@@ -88,12 +88,14 @@ export function suggestApps(apps: AppInfo[], asked: string, max = 5): string[] {
 export async function windowsOf(driver: Driver, appName: string): Promise<WindowRef[]> {
   const { windows } = await driver.listWindows();
   return windows
-    // only windows the agent can actually read: not minimised, not on another desktop (Space). A window may have no
+    // only windows the agent can actually read: not minimised or hidden, on this desktop or on another one (Space,
+    // full-screen apps included: Cua works in those by window id, `isWorkable`). A window may have no
     // title (System Settings launched in the background has none until a pane loads: live, "opened no window"), so an
     // untitled one counts when it is a real, sizeable window, not one of the thin untitled "ghost" strips apps keep
-    .filter((w) => w.app_name === appName && w.bounds.height > 100 && w.is_on_screen !== false && w.on_current_space !== false &&
+    .filter((w) => w.app_name === appName && w.bounds.height > 100 && isWorkable(w) &&
       ((w.title ?? "").trim() !== "" || ((w as any).layer === 0 && w.bounds.width > 200 && w.bounds.height > 200)))
-    .sort((a, b) => b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height)
+    // this desktop's windows first (what the user is looking at), then the biggest
+    .sort((a, b) => Number(b.on_current_space !== false) - Number(a.on_current_space !== false) || b.bounds.width * b.bounds.height - a.bounds.width * a.bounds.height)
     .map((w) => ({ pid: w.pid, windowId: w.window_id, app: appName, title: (w.title ?? "").trim() || appName }));
 }
 
@@ -230,7 +232,7 @@ export async function openUrl(driver: Driver, agent: AgentName, app: AppInfo, ur
   let all = await windowsOf(driver, app.name);
   if (!all.length && (await restoreMinimized(app.name))) all = await windowsOf(driver, app.name); // it opened in a minimised window
   const pick = w ?? (folder ? all.find((x) => x.title === folder) : undefined) ?? all[0];
-  if (!pick) throw new Error(`${app.name} did not open ${full} in a window on this desktop (is it in full screen or on another desktop?)`);
+  if (!pick) throw new Error(`${app.name} did not open ${full} in any window it could read (is it minimised?)`);
   let tookFront = false;
   if (wasFront && wasFront !== app.name && (await frontApp()) === app.name) {
     tookFront = true;
@@ -259,9 +261,9 @@ export async function prepareWindow(driver: Driver, agent: AgentName, app: AppIn
   let restored = false;
   if (ws.length === 0 && (await restoreMinimized(app.name))) { ws = await windowsOf(driver, app.name); restored = ws.length > 0; }
   if (ws.length === 0) {
-    // no window on this desktop: launch it; an app that is already running (its windows closed, or all on another
-    // desktop) needs a "reopen" (what clicking its Dock icon sends, here without bringing it to the front); a
-    // Chromium browser with its windows on another desktop needs an explicit new window
+    // no window it can use (any desktop): launch it; an app that is already running (its windows closed) needs a
+    // "reopen" (what clicking its Dock icon sends, here without bringing it to the front); a Chromium browser with
+    // none open needs an explicit new window
     await driver.launchApp(agent, app.bundle_id);
     let w = await waitForWindow(driver, app.name, () => true, 3000);
     if (!w) {
@@ -272,7 +274,7 @@ export async function prepareWindow(driver: Driver, agent: AgentName, app: AppIn
       await driver.launchApp(agent, app.bundle_id, [], { newInstance: true, args: ["--new-window"] });
       w = await waitForWindow(driver, app.name, () => true, 5000);
     }
-    if (!w) throw new Error(`${app.name} opened no window on this desktop (is it in full screen or on another desktop?)`);
+    if (!w) throw new Error(`${app.name} opened no window it could read`);
     ws = [w];
   }
   const note = [restored ? `restored a minimised ${app.name} window` : "", ws.length > 1 ? `${app.name} has ${ws.length} windows; using "${ws[0]!.title}"` : ""].filter(Boolean).join("; ");

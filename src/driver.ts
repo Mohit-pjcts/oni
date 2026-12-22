@@ -234,9 +234,13 @@ export class CliDriver implements Driver {
     // Neither the fast lane (it presses) nor a plain press applies to it
     const acts = this.seen.get(token)?.actions;
     const row = !!acts?.includes("AXOpen") && !acts.includes("AXPress");
-    const fast = foreground || row ? undefined : await this.tryFast(agent, w, token, "press");
+    // an entry of an open dropdown is PICKED: Outlook's Attach File menu ignores AXPress and a pixel click (the menu closes,
+    // nothing happens), and bringing the app forward closes the menu; AXPick works in the background (live, 24 Oct 2026)
+    const entry = this.seen.get(token)?.role === "AXMenuItem" && !!acts?.includes("AXPick");
+    const fast = foreground || row || entry ? undefined : await this.tryFast(agent, w, token, "press");
     const args: any = { pid: w.pid, window_id: w.windowId, element_token: token, session: agent };
     if (row) args.action = "open";
+    else if (entry) args.action = "pick";
     if (foreground) args.delivery_mode = "foreground";
     const result = fast ?? toResult(await this.call(agent, "click", args));
     if (foreground) result.channel = "foreground";

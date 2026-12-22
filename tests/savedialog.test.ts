@@ -32,6 +32,8 @@ interface Opts {
   open?: boolean;
   /** the panel is in List view (one folder at a time, a folder is entered with a double-click), as the live Open panel was */
   list?: boolean;
+  /** Outlook's panel: a sandboxed app's panel service draws it, so the tree lists nothing of it; only keys reach it */
+  unreadable?: boolean;
 }
 
 /** a Save panel as Cua would list it, and the real-click / key behaviour measured live */
@@ -46,6 +48,8 @@ class FakePanel implements Driver {
   selected: string | undefined;
   chosen: string | undefined;
   scrollOffset = 0;
+  /** unreadable panel: Cmd+Shift+G pressed in the panel's window, and the path pasted into "Go to the folder" */
+  gotoOpen = false;
   log: string[] = [];
   /** the live sidebar's cells have no label of their own: the name is only in the text tree */
   cellName = new Map<string, string>();
@@ -69,7 +73,7 @@ class FakePanel implements Driver {
     const els: AxElement[] = [this.el(0, "AXWindow", "Untitled", 0, { actions: [] })];
     let n = 1;
     const add = (role: string, label: string | undefined, depth: number, extra: Partial<AxElement> = {}) => { const e = this.el(n++, role, label, depth, extra); els.push(e); return e; };
-    if (this.closed) return els;
+    if (this.closed || this.o.unreadable) return els;
     add("AXSheet", "save", 1, { actions: ["AXRaise"] });
     this.sidebarLabels().forEach((l, i) => { const e = add("AXCell", undefined, 5, { actions: ["AXOpen"], frame: { x: 375, y: 355 + i * 30, w: 98, h: 19 } }); this.cellName.set(e.token!, l); });
     if (this.o.list) {
@@ -107,7 +111,7 @@ class FakePanel implements Driver {
   async listWindows(): Promise<{ windows: WindowRaw[] }> {
     return { windows: [
       { app_name: "Brave Browser", title: "Untitled", pid: 1, window_id: 160, bounds: { x: 0, y: 0, width: 1600, height: 1000 }, is_on_screen: true },
-      ...(this.closed ? [] : [{ app_name: "Brave Browser", title: "Save", pid: 1, window_id: PANEL_WIN, bounds: { x: 375, y: 345, width: 880, height: 448 }, is_on_screen: true }]),
+      ...(this.closed ? [] : [{ app_name: "Brave Browser", title: this.o.open ? "Open" : "Save", pid: 1, window_id: PANEL_WIN, bounds: { x: 375, y: 345, width: 880, height: 448 }, is_on_screen: true }]),
     ] };
   }
   async listApps() { return []; }
@@ -144,6 +148,7 @@ class FakePanel implements Driver {
   async hotkey(_a: string, _w: WindowRef, keys: string[], _t?: string, foreground = false): Promise<ActionResult> {
     this.log.push(`hotkey ${keys.join("+")}${foreground ? " fg" : ""}`);
     if (foreground) this.foregroundCalls++;
+    if (this.o.unreadable && _w.windowId === PANEL_WIN && keys.join("+") === "cmd+shift+g") this.gotoOpen = true;
     return ok(foreground ? "foreground" : "synthetic", "unverifiable");
   }
   /** a physical click: whatever sits at that screen position, if it is on screen */
@@ -197,6 +202,10 @@ class FakePanel implements Driver {
   /** Cmd+V into the name field: only when the triple-click selected it and the chord went to the panel's window */
   async paste(_a: string, w: WindowRef, _t: string | undefined, text: string, foreground = false): Promise<ActionResult> {
     this.log.push(`paste ${text} win=${w.windowId}${foreground ? " fg" : ""}`);
+    if (this.o.unreadable) {
+      if (w.windowId === PANEL_WIN && this.gotoOpen) { this.selected = text; this.gotoOpen = false; }
+      return ok("foreground", "unverifiable");
+    }
     if (w.windowId !== PANEL_WIN || this.o.pasteLost || !this.nameSelected) return ok("foreground", "unverifiable");
     this.ext = extname(text) || ".pdf";
     this.displayName = text.slice(0, text.length - extname(text).length) || text; // the panel hides the extension
@@ -624,4 +633,76 @@ test("cellNames: a sidebar cell's name is the static text under it in Cua's text
   expect(names.get(63)).toBe("Documents");
   expect(names.get(57)).toBe("Favourites"); // a header row: harmless, it has no cell to click
   expect(cellNames(undefined).size).toBe(0);
+});
+
+// Outlook's Attach File panel: its controls are not in the accessibility tree at all (a sandboxed app's panel service draws it)
+
+test("runSaveDialog: a panel the tree cannot read is driven by keys: Cmd+Shift+G, the pasted path, Return; the proof is the panel closing", async () => {
+  const home = tmpHome();
+  const dir = join(home, "Documents/Courses/sem_3/MATH2014");
+  writeFileSync(join(dir, "A2.pdf"), "the one");
+  const p = new FakePanel(home, { open: true, unreadable: true });
+  const { r, calls } = await run(join(dir, "A2.pdf"), p);
+  expect(r.ok).toBe(true);
+  expect(r.detail).toContain("by keys");
+  expect(p.chosen).toBe(join(dir, "A2.pdf"));
+  expect(p.log.filter((l) => !l.startsWith("scroll"))).toEqual([
+    "hotkey cmd+shift+g fg", `paste ${join(dir, "A2.pdf")} win=2991 fg`, "key return win=2991 fg", `open ${join(dir, "A2.pdf")}`,
+  ]);
+  expect(calls.at(-1)).toContain("restore"); // the user's app is put back
+});
+
+test("runSaveDialog: an unreadable SAVE panel, a folder instead of a file, or a file that does not exist presses nothing", async () => {
+  const home = tmpHome();
+  const dir = join(home, "Documents/Courses/sem_3/MATH2014");
+  writeFileSync(join(dir, "A2.pdf"), "x");
+  const save = new FakePanel(home, { unreadable: true });
+  const a = await run(join(dir, "A2.pdf"), save);
+  expect(a.r.ok).toBe(false);
+  expect(a.r.detail).toContain("only an Open panel");
+  const open = new FakePanel(home, { open: true, unreadable: true });
+  expect((await run(dir, open)).r.detail).toContain("needs the path of the file");
+  expect((await run(join(dir, "missing.pdf"), open)).r.detail).toContain("no file");
+  expect(save.log.concat(open.log)).toEqual([]);
+});
+
+test("runSaveDialog: an unreadable panel that stays open after two Returns is reported, not claimed done", async () => {
+  const home = tmpHome();
+  const dir = join(home, "Documents/Courses/sem_3/MATH2014");
+  writeFileSync(join(dir, "A2.pdf"), "x");
+  const p = new FakePanel(home, { open: true, unreadable: true, returnDoesNothing: true });
+  const { r } = await run(join(dir, "A2.pdf"), p, { waitMs: 1000 });
+  expect(r.ok).toBe(false);
+  expect(r.detail).toContain("still open");
+  expect(p.log.filter((l) => l.startsWith("key return"))).toHaveLength(2);
+});
+
+test("loop: a goal with a dropdown brings its app forward BEFORE the dropdown opens and puts the user's app back at the end; other goals do not", async () => {
+  const p = new FakePanel(tmpHome());
+  const a = fakeFront();
+  const menu = await runTask({ ...ctxFor(p, helperWith([{ action: "hotkey", text: "cmd+shift+g" }])), saveDeps: { front: a.front } }, newTask("click the Attach File button, then click the menu item Browse this Mac in the dropdown"));
+  expect(a.calls[0]).toBe("current");
+  expect(a.calls[1]).toBe(`bring ${menu.app}`);
+  await Bun.sleep(0);
+  expect(a.calls.at(-1)).toBe("restore Claude");
+  expect(menu.counts.foreground).toBe(2); // the fronting, and the chord
+  const b = fakeFront();
+  await runTask({ ...ctxFor(new FakePanel(tmpHome()), helperWith([{ action: "hotkey", text: "cmd+shift+g" }])), saveDeps: { front: b.front } }, newTask("press the chord"));
+  expect(b.calls).toEqual([]);
+});
+
+class Opaque extends FakePanel {
+  reads = 0;
+  async observe(agent: string, w: WindowRef): Promise<Observation> {
+    // the first read is normal; once the app has opened its panel, Cua cannot resolve the window at all
+    if (this.reads++ === 0) return super.observe(agent, w);
+    return { agent, window: w, elements: [], truncated: false, ms: 1, degraded: "ax_window_unresolved" };
+  }
+}
+
+test("loop: a window that cannot be read after an action because the app opened a panel is a finished step, not a lost window", async () => {
+  const p = new Opaque(tmpHome());
+  const task = await runTask(ctxFor(p, helperWith([{ action: "hotkey", text: "cmd+shift+g" }])), newTask("click the Attach File button, then click the menu item Browse this Mac"));
+  expect(task.status).toBe("done");
+  expect(task.answer).toContain("panel");
 });

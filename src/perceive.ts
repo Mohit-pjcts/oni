@@ -3,11 +3,18 @@
 import type { AxElement, Item, Observation } from "./contracts.ts";
 
 export const CAP = 40;
+/** text fields kept whatever their rank, see perceive() */
+const MIN_FIELDS = 8;
 
 export const ACTIONABLE = new Set([
   "AXButton", "AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXCheckBox", "AXRadioButton",
   "AXPopUpButton", "AXMenuButton", "AXLink", "AXCell", "AXRow", "AXTab", "AXDisclosureTriangle", "AXSlider", "AXIncrementor",
   "AXImage", // Finder's file and folder icons (only those that can be opened are kept, see below)
+  // the entries of a dropdown that is open (Outlook's Attach File: "Browse this Mac"): they sit in the window's tree under
+  // the button and press in the background. The app's menu bar is excluded separately (windowElements), and a menu
+  // item reaches clicks through the same safety checks as a button (safety.ts COMMAND). Live: without this the agent
+  // saw an open menu as a screen with nothing to click and clicked the text under it instead
+  "AXMenuItem",
 ]);
 export const TEXT_INPUT = new Set(["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"]);
 
@@ -124,6 +131,9 @@ function stateOf(e: AxElement, holdsNothing: boolean): Item["state"] {
 
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** words that say nothing about WHICH control a goal names */
+const STOP = new Set(["the", "a", "an", "and", "or", "in", "on", "at", "to", "of", "for", "with", "this", "that", "it", "is", "its", "my", "me", "your", "from", "by", "then", "click", "open", "press", "tap", "select", "choose", "tell", "button", "menu", "item", "named", "called"]);
+
 const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** text from Cua's markdown tree (it includes static text that the element list leaves out); menu bar skipped */
@@ -199,13 +209,22 @@ export function perceive(obs: Observation, goal = "", cap = CAP, focus = ""): Pe
     if (seen.has(id)) return;
     seen.add(id);
     const lw = words(label);
-    const overlap = lw.filter((w) => goalWords.has(w)).length;
+    // distinct, meaningful words only, and a bonus for a short label the goal spells out whole. Counting every occurrence
+    // let a long inbox row ("... the ... and ... to ...") outrank the control the goal names (live: 600 candidates, the
+    // cap is 40, and "Browse this Mac" lost to mail rows)
+    const lwMeaning = [...new Set(lw.filter((w) => !STOP.has(w)))];
+    const overlap = lwMeaning.filter((w) => goalWords.has(w)).length;
+    const covered = lwMeaning.length > 0 && lwMeaning.length <= 6 && lwMeaning.every((w) => goalWords.has(w));
     // the plan's next target is what the agent needs right now: make sure it survives the cap
     const focusHit = focusNorm && label.toLowerCase() === focusNorm ? 1000 : lw.filter((w) => focusWords.has(w)).length * 30;
-    const score = focusHit + overlap * 10 + (TEXT_INPUT.has(e.role) ? 3 : 0);
+    const score = focusHit + overlap * 10 + (covered ? 25 : 0) + (TEXT_INPUT.has(e.role) ? 3 : 0);
     cands.push({ e, label, score, order });
   });
-  const kept = [...cands].sort((a, b) => b.score - a.score || a.order - b.order).slice(0, cap);
+  // the window's text fields always make the cut (there are few): an Outlook reply's body is one of ~600 candidates next
+  // to the inbox's mail rows, and was dropped by the cap, so an agent told to type into it could only see "Subject"
+  const byScore = [...cands].sort((a, b) => b.score - a.score || a.order - b.order);
+  const fields = byScore.filter((c) => TEXT_INPUT.has(c.e.role)).slice(0, Math.min(MIN_FIELDS, cap));
+  const kept = [...fields, ...byScore.filter((c) => !fields.includes(c))].slice(0, cap);
   kept.sort((a, b) => a.order - b.order); // present in reading order
   const byIndex = new Map(els.map((x) => [x.index, x] as const));
   const items: Item[] = kept.map((c, i) => {

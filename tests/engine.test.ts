@@ -198,6 +198,31 @@ test("safety: never types into a text area that already holds someone else's tex
   expect(task.status).toBe("failed");
 });
 
+test("the body of a reply being written (it holds the quoted thread, and a Send button is on screen) is typed into, not refused", async () => {
+  const { runTask } = await import("../src/loop.ts");
+  const d = new SimCalc();
+  // turn the sim into a one-field app whose text area already holds the user's note
+  d.observe = async (agent, w) => ({
+    agent, window: w, truncated: false, ms: 1,
+    elements: [
+      { index: 0, depth: 0, role: "AXWindow", label: "Notes", actions: [] },
+      { index: 1, parent: 0, depth: 1, role: "AXTextArea", label: "Get Outlook for Mac\n\nFrom: Angela", value: "Get Outlook for Mac\n\nFrom: Angela", token: "tok-area", actions: [] },
+      { index: 2, parent: 0, depth: 1, role: "AXButton", label: "Send", token: "tok-send", actions: ["AXPress"] },
+    ],
+  });
+  let typed = false;
+  d.typeText = async () => { typed = true; return { ok: true, channel: "ax", ms: 1, cli: "sim" }; };
+  class TypeHere implements Brain {
+    readonly kind = "jev" as const; readonly model = "x";
+    async classify(_f: Facts, items: Item[]): Promise<Decision> {
+      return { kind: "type_text", item: items[0]!.i, text: "Japan itinerary", kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
+    }
+  }
+  const task = await runTask(ctx(d, new TypeHere(), new StubHelper("x", [{ action: "type", text: "Japan itinerary" }])), newTask("in the open reply, type the text: Japan itinerary"));
+  expect(typed).toBe(true);
+  expect(task.exception?.code).not.toBe("unsafe");
+});
+
 test("the agent may keep typing into a note it created itself (own text is not 'someone else's')", async () => {
   const { runTask } = await import("../src/loop.ts");
   const d = new SimCalc();

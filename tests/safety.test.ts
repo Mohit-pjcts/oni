@@ -23,10 +23,13 @@ test("only this computer's panel may call the server", () => {
 test("agents never type secrets and never pay or delete unasked", () => {
   for (const l of ["Password", "Card number", "CVV", "Security code", "One-time code"]) expect(typingForbidden(l)).not.toBeNull();
   for (const l of ["Search", "Message", "To:", "Subject"]) expect(typingForbidden(l)).toBeNull();
+  // a mail editor's label is its whole text (the quoted email), not a field name: "HKID copy" in it is not a secret field
+  expect(typingForbidden("Get Outlook for Mac\n\nFrom: Angela Ngai <a@x.edu>\nPlease attach: No Objection Letter, HKID copy")).toBeNull();
+  expect(typingForbidden("Enter your password")).not.toBeNull();
   expect(clickForbidden("Buy now", "find the price of AirPods")).not.toBeNull();
   expect(clickForbidden("Delete", "open my notes")).not.toBeNull();
   expect(clickForbidden("Delete", "delete the draft called test")).toBeNull();
-  expect(clickForbidden("Place order", "place the order")).toBeNull();
+  expect(clickForbidden("Place order", "place the order")).not.toBeNull();
   expect(clickForbidden("Send", "message Sohan hi")).toBeNull(); // sending has its own rule
   expect(clickForbidden("7", "what is 7 times 8")).toBeNull();
 });

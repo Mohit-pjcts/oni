@@ -32,6 +32,7 @@ still goes through the same compilers, jev and check. See `assistant/stage.py` f
 | `onstage` | `POST /api/explain {question, skipApps}` (a lesson word — next/back/repeat/stop — takes no screenshot) |
 | `stage_status` | `GET /api/state` (also says when the Mac's screen is locked) |
 | `stop_backstage` | `POST /api/stop` (`{runId}` stops just that run) |
+| `iphone`, `stop_iphone` | `POST /api/phone/run {goal, clientRunId}`, the long poll `GET /api/phone/runs/{id}?since=&wait=`, `POST /api/phone/confirm {runId, approve, seq}`, `POST /api/phone/stop` (below) |
 
 **`POST /api/run {tasks}`** takes 1 to 8 tasks (send `tasks` or `command`, not both):
 
@@ -54,7 +55,7 @@ still goes through the same compilers, jev and check. See `assistant/stage.py` f
 * `{command}` works as it always did. The hotkey and the panel use it, and Stage's planner splits the sentence.
 
 **`POST /api/look {app}`** returns `{app, window, lines, truncated}`: the text an agent would read in that app's biggest
-window on this desktop (at most 400 lines and 8,000 characters), without clicking, typing or starting an agent, in a second
+window, this desktop's first, else one on another desktop (at most 400 lines and 8,000 characters), without clicking, typing or starting an agent, in a second
 or two. A running job doesn't block it. Oni uses it to read a whole list or page (an agent answers in one short line),
 to see an app before planning a step on it, and to find out why a task failed. The app must already have a window open,
 and `app` is found as strictly as in the tasks form.
@@ -100,6 +101,34 @@ API above (run records with an owner, an outcome and their own Stop; summaries i
 replay-safe runs; 400s for bad requests; the token; the `{tasks}` form and `/api/look`); Onstage's API path kept apart
 from the hotkey's; the planner now splits "X in Calculator and Y in TextEdit" into two agents (it used to drop the
 second app); and the safety fixes listed under [Safety](#safety-and-robustness-rules-in-code-not-prompts).
+
+## iPhone apps, through iPhone Mirroring (`src/phone.ts`)
+
+Oni's `iphone` tool does a job in any iPhone app (order food, book a ride, read something only an app shows) on the
+real iPhone, through macOS's iPhone Mirroring window. Backstage's method can't work there: the mirrored screen is video,
+with **no accessibility text** (`/api/look` reads nothing). So a phone run is a different loop:
+
+* **Claude Sonnet 5.5 looks at a screenshot** of the window every turn (628×1386 px, the window's own 2x size, about
+  1,150 image tokens) and answers with Anthropic's **computer toolset** (`computer_toolset_20260801`): tap, swipe
+  (drag), scroll, type, keys, wait. Stage carries each action out through Cua, in the screenshot's own pixel space.
+  Apple's shortcuts do the rest: Cmd+1 Home Screen, Cmd+2 App Switcher, Cmd+3 Spotlight (the quickest way into an app).
+* **It works in the foreground.** iPhone Mirroring ignores events posted in the background; real clicks, drags, scrolls
+  and keystrokes reach the phone only while its window is in front on the current desktop (measured, STEPS.md 220). A
+  run brings it forward, holds the Mac's screen while it works, and puts your front app back at the end. One phone run
+  at a time.
+* **It stops on the final screen.** It never makes the tap that places an order, pays, books or subscribes: it checks the
+  items, options, address and total, then stops and reports the button and what the screen shows, with a picture of it.
+  Oni shows that as a click-only card; approve and Stage makes that one tap and reads the confirmation, decline and
+  nothing is tapped. Each final screen is answered by its number (`seq`), so an answer to one can never approve a later
+  one. **This stop is the model's instruction, not a check in code**: there are no labels on the mirrored screen for
+  code to read.
+* **The conversation only grows** (Sonnet 5.5 ties its thinking to the exact conversation, so old screenshots are not
+  edited out) and is prompt-cached. A run gives up after 60 model turns (`PHONE_MAX_TURNS`).
+* **Measured** (12 Dec 2026, through Oni): "open Weather on my iPhone and tell me the temperature": 3 actions (Cmd+3,
+  type, Return), 21 s, **$0.025**, right answer.
+* **Apple's preconditions:** the iPhone locked and near the Mac, the Mac unlocked. iPhone Mirroring disconnects while the
+  phone is in use, so a run started from the phone while you hold it can't work (earbud voice with the phone locked can).
+  Passwords, codes, Face ID and payment sheets are yours: a run stops and says so.
 
 ## How it works
 
@@ -285,7 +314,9 @@ bun run src/cli.ts "In Safari, look up the University of Hong Kong on Wikipedia 
 bun run src/cli.ts "... same command ..." --brain llm      # the LLM brain, for comparison
 ```
 
-**Keep the target apps on your current desktop.** macOS hides windows on another Space, or behind a full-screen app, from accessibility.
+**Other desktops and full-screen apps work.** An app can sit on another Space, or be full screen on its own, while you work somewhere else: Cua reads and acts in a window by its id, in the background, with no Space switch (measured: a Calculator on another desktop computed 128 × 37 while the Mac stayed on a full-screen Terminal). An app's windows on your current desktop are preferred; with none there, one on another desktop is used. Minimised and hidden windows are on no desktop and are still left out (they are restored first).
+
+Limits, measured: a **picture** of a window on another *full-screen* desktop cannot be taken (the text is read fine), so `backstage_screenshot` and a failure picture come back empty for it, and the overlay's live preview has nothing to show there; **scroll** and pixel clicks were refused (`background_unavailable`) in a full-screen Obsidian on another desktop; and a step that needs the app in front (a dropdown goal, a foreground fallback, WhatsApp-style typing) brings that app forward, which makes macOS switch you to its desktop for that moment.
 
 ## Tests
 
@@ -344,7 +375,7 @@ Measured on a 10-file sandbox:
   results' "Get" buttons, which the install guard refuses). A question can still be answered from one picture of the
   agent's window, but nothing is ever clicked from a picture.
 * **Key chords only in the foreground.** macOS/Cua refuse Cmd-key combinations to background apps, so a planned `hotkey` step (text e.g. `cmd+k`) is sent once as a foreground chord (the app comes forward for a moment, counted). Enter is sent through accessibility (`AXConfirm`) where possible.
-* **Save / Open panels** (a browser's "This page wants to save", a document's Save As): a `save_dialog` step (`src/savedialog.ts`), text = a folder or a full file path. Done in code because the panel is its own window that Cua will not attribute to the app's main one, its file rows have no Press action, and its name field holds a suggested name: real clicks down from the sidebar through each folder row (scrolling long lists), a triple-click and a paste for the name, Return sent to the panel's own window (a physical click on Save if Return does nothing), then a check that the file really appeared on disk. Cmd+Shift+G is not used: browsers own that chord (Brave: Find Previous). The folder must be under the home folder and exist; a Replace prompt is reported and never confirmed. A goal that names a Save panel and an absolute path compiles to this step with no model call (`savePanelPlan`).
+* **Save / Open panels** (a browser's "This page wants to save", a document's Save As): a `save_dialog` step (`src/savedialog.ts`), text = a folder or a full file path. Done in code because the panel is its own window that Cua will not attribute to the app's main one, its file rows have no Press action, and its name field holds a suggested name: real clicks down from the sidebar through each folder row (scrolling long lists), a triple-click and a paste for the name, Return sent to the panel's own window (a physical click on Save if Return does nothing), then a check that the file really appeared on disk. Cmd+Shift+G is not used: browsers own that chord (Brave: Find Previous). The folder must be under the home folder and exist; a Replace prompt is reported and never confirmed. A goal that names a Save panel and an absolute path compiles to this step with no model call (`savePanelPlan`). A panel whose controls are NOT in the accessibility tree (a sandboxed app's panel service, e.g. Outlook's Attach File: Cua says `ax_window_unresolved`) is driven by keys instead, Open panels only: Cmd+Shift+G to the panel's window, the pasted absolute path, Return (twice at most); success is the panel's window closing, and the choice itself cannot be read back. A goal with a dropdown ("menu item", "dropdown") brings its app forward before it starts, because a dropdown opened in the background is shut by fronting the app later; its entries are picked with the AX `pick` action (an AXPress or a pixel click on Outlook's does nothing). A window that cannot be read after an action because the app opened a panel counts as a finished step.
 * An app with **two or more windows** may refuse background key presses; clicks and typing still work.
 * **Pop-ups, date pickers and menus** are separate windows that the agent can't see yet (for example, Reminders' due-date picker).
 * jev decides well when the step is clear (a plan step to ground). Without a plan, multi-step sequences such as typing digits one by one confuse it, which is why the LLM plans once.
@@ -352,6 +383,9 @@ Measured on a 10-file sandbox:
 * The click guards **fail closed**: a legitimate "Allow", "Reset", "Post" or "Buy $9.99" is refused unless the command asks for it (a price must be in the command). A dialog macOS shows as its own window (not a sheet) isn't seen by the Enter check.
 * Send intent needs a recipient that looks like one (a Name, a number, an @handle, "my mum", "the team"): "message mohit hi" in lower case is refused (say or type the name capitalised).
 * TextEdit tasks write into a fresh scratch document in `scratch/`, never into your files.
+* **Phone runs** (iPhone Mirroring) take over the Mac's screen while they work, cost a screenshot and a Sonnet call per
+  turn, and their stop before a payment is the model's instruction only (the mirrored screen has no labels to check).
+  There is no press-and-hold.
 
 ## Layout
 

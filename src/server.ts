@@ -1,6 +1,7 @@
 // The Stage server: the live panel, the overlay's socket, and the local API Oni drives Backstage and Onstage through.
 //   Backstage = the background agents (a job → one coloured agent per app, in background windows)
 //   Onstage   = the screen explainer (a question → one screenshot → spoken answer + drawings on the real controls)
+import { chatOperation, failure } from "./chats.ts";
 import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { AppInfo, BrainKind, LogLine, Observation, RunTotals, Task, WindowRef } from "./contracts.ts";
@@ -20,6 +21,8 @@ import { agentLabel, spokenSummary, tidyAnswer } from "./results.ts";
 import { windowShots } from "./shot.ts";
 import { LOCKED_MESSAGE, checkUrl, resolveAppStrict, screenLocked, suggestApps, windowsOf } from "./apps.ts";
 import { AgentBrowser, type FieldAnswer } from "./webform.ts";
+import { MacPhone, PhoneRunner } from "./phone.ts";
+import { createMessage } from "./llm.ts";
 import { fromThisComputer } from "./localonly.ts";
 import type { ServerWebSocket } from "bun";
 
@@ -136,20 +139,25 @@ function capLines(all: string[], maxLines: number, maxChars: number): { lines: s
 /** what tests swap out (the real ones compile and launch the Swift fast lane, and Onstage warms up the voice) */
 export interface PanelDeps {
   driver?: CliDriver;
+  chatDb?: string;
+  direct?: Pick<AgentBrowser, "inbox" | "directInput">;
   run?: typeof runCommand;
   onstage?: (send: (m: ToOverlay) => void) => Explainer;
   /** whether the Mac's screen is locked (the real check reads the login session) */
   locked?: () => Promise<boolean>;
   /** the agent's own browser for web forms (tests pass a fake) */
   forms?: Pick<AgentBrowser, "open" | "view" | "fill" | "press" | "front" | "close">;
+  /** phone runs through iPhone Mirroring (tests pass one built on a fake phone and a fake model) */
+  phone?: PhoneRunner;
 }
 
 export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", deps: PanelDeps = {}) {
   const driver = deps.driver ?? new CliDriver();
   const run = deps.run ?? runCommand;
   const isLocked = deps.locked ?? screenLocked;
-  const helper = makeHelper();
+  let helper: ReturnType<typeof makeHelper> | undefined;
   const forms = deps.forms ?? new AgentBrowser();
+  const phone = deps.phone ?? new PhoneRunner(new MacPhone(), createMessage);
   const viewerDir = join(import.meta.dir, "..", "viewer");
   // Oni's fonts are inlined into the page (not served from a route: every route needs the launch token, which a CSS font
   // fetch can't send). Read per request so editing either file shows up on refresh, as it did when this was a Bun.file.
@@ -220,7 +228,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         const res = await run({
           runId, command, brainKind: brain,
           makeBrain: () => (brain === "llm" ? new LlmBrain() : new JevBrain()),
-          helper, driver, log, signal: abort.signal, plan: opts.plan, merge: opts.merge,
+          helper: helper ??= makeHelper(), driver, log, signal: abort.signal, plan: opts.plan, merge: opts.merge,
           meta: { source, clientRunId: opts.clientRunId }, // written on the log's run_start line, for Oni's History panel
           onUpdate: (tasks) => { rec.tasks = tasks; changed(rec); },
         });
@@ -443,7 +451,10 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } },
         );
       }
-      if (url.pathname === "/api/state") return json({ ...snapshot(), locked: await isLocked() });
+      if (url.pathname === "/api/state") {
+        const p = phone.active();
+        return json({ ...snapshot(), locked: await isLocked(), phone: p ? { runId: p.runId, status: p.status, goal: p.goal } : null });
+      }
 
       // one run, long-polled: answers at once if the run changed after `since` (or is over), else when it next changes
       const one = url.pathname.match(/^\/api\/runs\/([\w-]+)$/);
@@ -522,6 +533,24 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         return json({ ok: true, runId: rec.runId });
       }
 
+      if (req.method === "POST" && ["/api/chats", "/api/chat/read", "/api/chat/send"].includes(url.pathname)) {
+        const op = url.pathname === "/api/chats" ? "list" : url.pathname.endsWith("/send") ? "send" : "read";
+        const b = await body(req);
+        if (!b) return json(failure("error", op === "send"));
+        if (busy) return json(failure("busy", op === "send"));
+        busy = true;
+        const control = new AbortController();
+        const id = "chat-" + crypto.randomUUID();
+        aborts.set(id, control);
+        try {
+          return json(await chatOperation(op, b, driver, isLocked, AbortSignal.any([control.signal, req.signal]), deps.chatDb, deps.direct));
+        } finally {
+          aborts.delete(id);
+          busy = false;
+          changed();
+        }
+      }
+
       // the text an agent would read in an app's window, with nothing touched: Oni's way to see an app before it plans
       // a step, or to find out why one failed. Never blocked by a running job: it only reads, so it can't get in the
       // agents' way.
@@ -535,10 +564,10 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           const apps = await driver.listApps();
           const app = resolveAppStrict(apps, asked); // as strict as the tasks form: a look must not read a different app
           if (!app) return json({ ok: false, ...noSuchApp(apps, [asked]) });
-          const win = (await windowsOf(driver, app.name))[0]; // the biggest window on this desktop
-          if (!win) return json({ ok: false, error: `${app.name} has no open window on this desktop${app.running ? "" : " (it isn't running)"}` });
+          const win = (await windowsOf(driver, app.name))[0]; // this desktop's biggest window, else one on another desktop
+          if (!win) return json({ ok: false, error: `${app.name} has no open window${app.running ? "" : " (it isn't running)"}` });
           const obs = await readWindow(win);
-          if (!obs.elements.length) return json({ ok: false, error: `couldn't read the ${app.name} window (${obs.degraded ?? "empty"}): is it minimised, in full screen or on another desktop?` });
+          if (!obs.elements.length) return json({ ok: false, error: `couldn't read the ${app.name} window (${obs.degraded ?? "empty"}): is it minimised?` });
           // what the agents read; the title line perceive() puts first is left out, the reply names the window itself
           const screen = perceive(obs).screen;
           const { lines, truncated } = capLines(screen[0] === `window title: ${obs.window.title}` ? screen.slice(1) : screen, LOOK_MAX_LINES, LOOK_MAX_CHARS);
@@ -564,7 +593,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           if (!app) return json({ ok: false, ...noSuchApp(apps, [asked]) });
           const windowId = Number.isInteger(b?.windowId) ? Number(b?.windowId) : undefined;
           const shots = await windowShots(driver, app.name, windowId);
-          if (!shots.length) return json({ ok: false, error: `couldn't capture a ${app.name} window (none open on this desktop, minimised, or the capture is refused)` });
+          if (!shots.length) return json({ ok: false, error: `couldn't capture a ${app.name} window (none open, minimised, on another full-screen desktop, or the capture is refused)` });
           return json({ ok: true, app: app.name, shots });
         } catch (e: any) {
           return json({ ok: false, error: `couldn't capture ${asked}: ${String(e?.message ?? e).slice(0, 200)}` });
@@ -650,6 +679,36 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           if (first.status !== "stopped") await execute(command, "llm", "panel", { plan, compareGroup: group }).done;
         })().catch((e) => console.error(e)).finally(() => { busy = false; changed(); });
         return json({ ok: true });
+      }
+
+      // ---- phone runs (Oni's `iphone` tool): a job in an iPhone app through the iPhone Mirroring window (phone.ts) ----
+      if (req.method === "POST" && url.pathname === "/api/phone/run") {
+        const b = await body(req);
+        if (typeof b?.goal !== "string") return json({ ok: false, error: "send {goal: string, clientRunId?: string}" }, 400);
+        const clientRunId = typeof b.clientRunId === "string" && b.clientRunId.length <= 200 ? b.clientRunId : undefined;
+        if (await isLocked()) return json({ ok: false, error: LOCKED_MESSAGE, locked: true });
+        const r = phone.start(b.goal, clientRunId);
+        return json(r, r.ok || r.busy ? 200 : 400);
+      }
+      const phoneOne = url.pathname.match(/^\/api\/phone\/runs\/([\w-]+)$/);
+      if (req.method === "GET" && phoneOne) {
+        const since = Number(url.searchParams.get("since") ?? -1);
+        const waitS = Math.min(MAX_WAIT_S, Math.max(0, Number(url.searchParams.get("wait") ?? 0) || 0));
+        await phone.wait(phoneOne[1]!, Number.isFinite(since) ? since : -1, waitS);
+        const rec = phone.get(phoneOne[1]!);
+        if (!rec) return json({ ok: false, error: `no phone run ${phoneOne[1]}` }, 404);
+        const { version, ...run } = rec;
+        return json({ ok: true, version, run });
+      }
+      if (req.method === "POST" && url.pathname === "/api/phone/confirm") {
+        const b = await body(req);
+        if (typeof b?.runId !== "string" || typeof b.approve !== "boolean") return json({ ok: false, error: "send {runId: string, approve: boolean}" }, 400);
+        if (b.approve && (await isLocked())) return json({ ok: false, error: LOCKED_MESSAGE, locked: true });
+        return json(phone.confirm(b.runId, b.approve, Number.isInteger(b.seq) ? Number(b.seq) : undefined));
+      }
+      if (req.method === "POST" && url.pathname === "/api/phone/stop") {
+        const b = await body(req);
+        return json({ ok: true, stopped: phone.stop(typeof b?.runId === "string" ? b.runId : undefined) });
       }
 
       if (req.method === "POST" && url.pathname === "/api/stop") {

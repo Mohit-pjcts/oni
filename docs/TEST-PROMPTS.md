@@ -43,7 +43,7 @@ Finder tasks only touch the folder named in the prompt (inside your home folder,
 
 ## What can still make a prompt fail
 
-* **The app is in full screen or on another desktop (Space).** Agents only use windows on the current desktop, and minimised windows are restored. Take the app out of full screen.
+* **The app's only window is minimised or on a full-screen desktop whose picture is needed.** Windows on other desktops and in full screen are used in the background (see the README); minimised ones are restored. A picture of a window on another full-screen desktop cannot be taken.
 * **Cua Driver isn't running, or lost its permissions.** Run `bash scripts/daemon.sh`.
 * **You click or type in the same app while an agent is working on it.** Background agents share the screen's input with you.
 * **Web answers depend on the live page.** If Google changes its layout, prompt 5 may need one extra step (and the LLM is called once).

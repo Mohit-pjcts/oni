@@ -51,8 +51,20 @@ const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 /** "Notes" = "note", "everything" = "all": enough to compare a label's object with the goal's */
 const stem = (w: string) => (w === "everything" || w === "every" ? "all" : w.length > 3 ? w.replace(/(?<!s)s$/, "").replace(/e$/, "") : w);
 
+/** a field NAME is short and one line; a mail editor's AX label is its whole text (the quoted email), which is content, not a name */
+const MAX_FIELD_NAME = 100;
+
+export function secretText(text: string): boolean {
+  return /\b(?:password|passphrase|passcode|cvv|cvc|card number)\s*(?:is\s+|[:=]\s*)\S+/i.test(text)
+    || /(?:^|\D)(?:\d[ -]?){12,18}\d(?!\d)/.test(text);
+}
+
 export function typingForbidden(label: string): string | null {
-  return SECRET_FIELD.test(label) ? `'${label.slice(0, 40)}' asks for a secret (password, card or ID). Agents never type those: please do this part yourself.` : null;
+  // live (Outlook reply): the editor's label was the quoted email, which mentioned "HKID copy", so typing the reply was
+  // refused as "asks for a secret". Only a name-shaped label is checked
+  const name = label.trim();
+  if (name.length > MAX_FIELD_NAME || name.includes("\n")) return null;
+  return SECRET_FIELD.test(name) ? `'${name.slice(0, 40)}' asks for a secret (password, card or ID). Agents never type those: please do this part yourself.` : null;
 }
 
 /**
@@ -94,7 +106,10 @@ function goalAsks(goal: string, hit: { group: string; phrase: string }, label: s
 
 /** null when the click is fine; otherwise why not. Allowed when the goal itself asks for that action ("delete the draft") */
 export function clickForbidden(label: string, goal: string): string | null {
+  if (/^(?:approve|allow once|always allow)\b/i.test(label.trim())) return "approval needs the user";
   for (const hit of riskyIn(label)) {
+    if (hit.group === "pay" && /\b(?:buy|purchase|pay|place (?:\w+ )?order|order now|donate|book now)\b/i.test(hit.phrase))
+      return "the user must complete a purchase";
     if (negatedAt(label, hit.at)) continue; // "Don't Allow", "Never Delete": a refusal, not the action
     if (hit.group === "accept" && /\bcookies?\b/i.test(label)) continue; // a cookie banner: no money, nothing lost
     if (!goalAsks(goal, hit, label)) return `'${label.slice(0, 40)}' would ${hit.phrase.toLowerCase()}, and the goal does not ask for that`;

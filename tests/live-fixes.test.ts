@@ -536,3 +536,30 @@ test("web plan: a goal about using the page is not sent to Google as one long qu
   expect(webPlan("search for the population of Hong Kong")![0]!.text).toContain("google.com/search?q=the%20population");
   expect(webPlan("search for flights and click the cheapest")![0]!.text).toContain("google.com/search?q=");
 });
+
+// Oni's Outlook reply task (24 Oct): "Browse this Mac" in the open Attach File dropdown was never offered, and typing the
+// reply was refused as a secret because the editor's label was the quoted email.
+
+test("the entries of an open dropdown are controls the agent can press; the app's menu bar still is not (live: Outlook's Attach File)", () => {
+  const p = perceive(pageObs([
+    el(0, "AXWindow", { label: "Inbox" }),
+    el(1, "AXButton", { parent: 0, token: "b", label: "Attach File" }),
+    el(2, "AXMenu", { parent: 1 }),
+    el(3, "AXMenuItem", { parent: 2, token: "m", label: "Browse this Mac" }),
+    el(4, "AXMenuBar"),
+    el(5, "AXMenuItem", { parent: 4, token: "bar", label: "Quit Outlook" }),
+  ]), "click the menu item 'Browse this Mac'");
+  expect(p.items.map((i) => i.text)).toEqual(["Attach File", "Browse this Mac"]);
+  expect(p.items.find((i) => i.text === "Browse this Mac")!.role).toBe("AXMenuItem");
+});
+
+test("a window's text fields survive the cap even among hundreds of other controls (live: the reply body next to the inbox's mail rows)", () => {
+  const rows = Array.from({ length: 100 }, (_, i) => el(10 + i, "AXCell", { parent: 0, token: `r${i}`, label: `Sender: Angela Ngai, Subject: Re: the documents and the reply to the email number ${i}` }));
+  const p = perceive(pageObs([
+    el(0, "AXWindow", { label: "Inbox" }),
+    ...rows,
+    el(200, "AXTextArea", { parent: 0, token: "body", label: "Get Outlook for Mac", value: "" }),
+  ]), "type the text of the reply to Angela in the body of the email", 40);
+  expect(p.items.length).toBe(40);
+  expect(p.items.some((i) => i.role === "AXTextArea")).toBe(true);
+});

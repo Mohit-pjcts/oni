@@ -17,6 +17,10 @@ function getClient(): Anthropic {
   if (!client) client = new Anthropic({ maxRetries: 1, timeout: 30000 });
   return client;
 }
+/** one plain Messages request (phone runs: the computer toolset, a screenshot per turn), with room for a long turn */
+export const createMessage = (params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> =>
+  getClient().messages.create(params, { timeout: 180_000 });
+
 /** tests only: a stand-in for the Anthropic client (no network) */
 export function setClientForTests(c: unknown) { client = c as Anthropic | null; noForcedTool.clear(); }
 

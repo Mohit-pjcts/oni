@@ -57,6 +57,9 @@ interface Node { role: string; name: string; states: string; value?: string }
  * `: value` (a filled field shows what it holds there), an optional `[states]`. (Live: before the value part was read, a field
  * that had just been typed into dropped out of the page.)
  */
+/** the browser answered that it did not do it, as opposed to not answering */
+export const REFUSED = "Browser refused the input";
+
 export function parseOutline(outline: string): Node[] {
   const nodes: Node[] = [];
   for (const line of outline.split("\n")) {
@@ -251,7 +254,13 @@ export class AgentBrowser {
 
   private async launch(): Promise<void> {
     await this.run("start_session", { session: this.session });
-    let prep = await this.run("browser_prepare", { session: this.session, allow_launch: true, profile: { mode: "isolated_named", name: this.profile } }, 60_000);
+    let running = this.profile === "oni-direct" ? await this.findPid(this.profile) : undefined;
+    // Closing the last window on macOS may leave a profile process behind.
+    if (running) {
+      const list = await this.run("list_windows", {}, 8000);
+      if (list.json?.windows?.every((w: any) => w.pid !== running)) running = undefined;
+    }
+    let prep = running ? await this.run("browser_prepare", {session:this.session,pid:running},30000) : await this.run("browser_prepare", { session: this.session, allow_launch: true, profile: { mode: "isolated_named", name: this.profile } }, 60_000);
     let pid = (prep.json as any)?.prepared_pid as number | undefined;
     if (!pid) {
       // Cua refuses a second browser on a profile that is already open ("endpoint owner mismatch"): the one running is ours
@@ -279,7 +288,10 @@ export class AgentBrowser {
     if (winId === undefined) throw new Error("the agent browser has no window");
     const st = await this.run("get_browser_state", { session: this.session, pid: this.pid, window_id: winId }, 20_000);
     const j = st.json as any;
-    const tab = (j?.tabs ?? []).find((t: any) => t.active) ?? j?.tabs?.[0];
+    const tabs = j?.tabs ?? [];
+    const direct = tabs.filter((t: any) => /^https:\/\/www\.instagram\.com\//.test(t.url));
+    if (this.profile === "oni-direct" && direct.length > 1) throw new Error("Multiple Instagram tabs");
+    const tab = (this.profile === "oni-direct" && direct[0]) || tabs.find((t: any) => t.active) || tabs[0];
     if (!j?.target_id || !tab) throw new Error(`could not attach to the agent browser: ${errOf(st) ?? "no tab"}`);
     this.base = { session: this.session, target_id: j.target_id, tab_id: tab.tab_id };
   }
@@ -307,6 +319,45 @@ export class AgentBrowser {
     const e = errOf(rc);
     if (e) throw new Error(`could not read the page: ${e}`);
     return rc.json as Snapshot;
+  }
+
+  // Bind only the isolated Direct profile. Never replay a mutation after a stale target.
+  async inbox() {
+    if (this.profile !== "oni-direct") throw new Error("Wrong profile");
+    const snap = await this.snapshot();
+    if (snap.refs?.some(r => r.role === "button" && /^log in$/i.test(r.name ?? ""))) return snap;
+    if (["about:blank", "chrome://newtab/", "https://www.instagram.com/"].includes(snap.page?.url ?? "")) {
+      await this.call("browser_navigate", { url: "https://www.instagram.com/direct/inbox/" });
+      await this.pause(1800);
+      return this.snapshot();
+    }
+    // An open search hides the chat list, which would then read as an empty inbox.
+    const named = (name: string) => (snap.refs ?? []).filter(r => r.role === "button" && r.name === name);
+    if (named("Clear search").length && named("Back").length === 1) {
+      await this.directInput(named("Back")[0]!.ref);
+      await this.pause(1200);
+      return this.snapshot();
+    }
+    return snap;
+  }
+
+  /** the page as it is, with an open search left open */
+  async look() {
+    if (this.profile !== "oni-direct") throw new Error("Wrong profile");
+    return this.snapshot();
+  }
+
+  async directInput(ref: string, text?: string) {
+    if (this.profile !== "oni-direct" || !this.base || !ref) throw new Error("No bound tab");
+    const result = text === undefined
+      ? await this.run("browser_click", { ...this.base, ref, input_route: "dom_event" }, 8000)
+      : await this.run("browser_type", { ...this.base, ref, text, replace: true }, 8000);
+    const why = errOf(result);
+    if (why) {
+      console.error(`[direct] ${text === undefined ? "click" : "type"} failed: ${why.split(":")[0]}`); // the code only, never page text
+      // refused: nothing happened. No answer: it may still happen, so nobody may try again.
+      throw new Error((result.json as any)?.error ? REFUSED : "Browser input failed");
+    }
   }
 
   private async click(ref: string): Promise<string | undefined> {

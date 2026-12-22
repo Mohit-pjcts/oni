@@ -25,7 +25,7 @@ export function titledList(goal: string): string | null {
 export const CLAUSE_JOIN = " Then: ";
 
 /** a marker that hands over the exact text, WITH its colon: what comes after it is the text */
-const MARKERS = /\b(?:that says|which says|saying|with the text|the words|exactly)\s*:/gi;
+const MARKERS = /\b(?:that says|which says|saying|with the text|the words|exactly|type|paste|write|reply with|send this|message text)\s*:/gi;
 
 /**
  * An instruction clause that sometimes trails the text a goal hands over: "The year is 1911. and tell me that it was
@@ -54,7 +54,8 @@ function markedTexts(goal: string): { start: number; end: number }[] {
     const join = goal.indexOf(CLAUSE_JOIN, start);
     const clauseEnd = join < 0 ? goal.length : join;
     const ask = goal.slice(start, clauseEnd).match(TRAILING_ASK);
-    resume = ask ? start + ask[1]!.length : clauseEnd;
+    const submit = goal.slice(start, clauseEnd).match(/^([\s\S]+?)(?:,?\s+(?:and(?: then)?|then)\s+(?:press|hit|tap)\s+(?:enter|return|send)(?: to send(?: it)?)?[.!]?)\s*$/i);
+    resume = submit ? start + submit[1]!.length : ask ? start + ask[1]!.length : clauseEnd;
     texts.push({ start, end: resume });
   }
   return texts;
@@ -92,6 +93,8 @@ export function explicitText(goal: string): string | null {
   const first = markedTexts(goal)[0];
   const marked = first ? goal.slice(first.start, first.end).trim() : "";
   if (marked) return unquoteWhole(marked);
+  const handed = goal.match(/\b(?:type|paste|reply with|write|send)\s+(?:exactly\s+)?["“'‘]([\s\S]+?)["”'’](?=\s*(?:$|[.,!]?(?:\s+(?:then|and)\b|$)))/i);
+  if (handed && handed[1].length >= 2) return handed[1];
   const double = goal.match(/["“]([^"”]+)["”]/)?.[1]!.trim();
   if (double) return double;
   const single = goal.match(SINGLE_QUOTED)?.[1]!.trim();
@@ -199,6 +202,49 @@ export function goalValues(goal: string): { quoted: string[]; names: string[]; t
   return { quoted, names, targets };
 }
 
+const CONTROL_NOUN = "(?:button|icon|toggle|checkbox|menu item|dropdown|drop-down|pull-down|tab|switch)";
+const reEscape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The kind of CONTROL a goal calls `name` ("click the 'Attach File' button" -> "button"; "click the menu item Browse this
+ * Mac" -> "menu item"), or undefined when it names something else (a chat, a person, a page). A control is on the
+ * screen or it is not: searching the app for its name typed "Attach File" and "Reply" into Outlook's mail search (live:
+ * 3 of the 21 tasks that searched for a control's name finished, after 40-50 s each).
+ */
+export function controlNoun(goal: string, name: string): string | undefined {
+  const n = reEscape(name.trim()).replace(/\s+/g, "\\s+");
+  if (!n) return undefined;
+  const q = "[\"“'‘]?";
+  const after = new RegExp(`${q}${n}${q}\\s+(?:\\w+\\s+)?(${CONTROL_NOUN})\\b`, "i"); // 'Attach File' button, the Reply toolbar button
+  const before = new RegExp(`\\b(${CONTROL_NOUN})\\s+(?:called\\s+|named\\s+|labell?ed\\s+|titled\\s+)?${q}${n}${q}(?![\\p{L}\\p{N}])`, "iu"); // the menu item Browse this Mac, button called 'Save'
+  return (goal.match(after) ?? goal.match(before))?.[1]?.toLowerCase();
+}
+
+/**
+ * A goal that only asks to CLICK controls and asks nothing to be seen afterwards ("click the 'Attach File' button in the
+ * toolbar of the open reply"): how many clicks it asks for, else undefined. Nothing on screen "shows" a click, so the
+ * verifier's "is the goal achieved" read 25% on a button that had been pressed fine (live: three such tasks in a row);
+ * the loop finishes these in code when the named control was clicked and the window changed.
+ */
+export function clickGoal(goal: string): number | undefined {
+  const text = goal.replace(QUOTED, " ");
+  const verbs = text.match(/\b(click|tap|type|enter|write|send|search|scroll|tell|read|find|compute|navigate|drag|fill|paste)\b/gi) ?? [];
+  const clicks = verbs.filter((v) => /^(click|tap)$/i.test(v)).length;
+  if (!clicks || clicks !== verbs.length) return undefined;
+  if (asksQuestion(goal) || /\b(so that|so (?:a|an|the|it|you)\b|until|confirm|verify|ensure|make sure|and see|and report|and check)\b/i.test(text)) return undefined;
+  return clicks;
+}
+
+/** whether a control's label is a control the goal NAMES: "Attach File" in "click the Attach File button" or the quoted
+ *  'Reply'; not "Reply" in "the open reply" (a noun phrase: live, the agent clicked the Reply button for it). A state suffix
+ *  after a comma ("Attach File, pressed") is not part of the name */
+export function labelInGoal(goal: string, label: string): boolean {
+  const base = label.split(",")[0]!.trim();
+  if (base.length < 2) return false;
+  if (controlNoun(goal, base)) return true;
+  return [...goal.matchAll(QUOTED)].some((q) => q[0].slice(1, -1).trim().toLowerCase() === base.toLowerCase());
+}
+
 /** a field for what to SAY (a message, a reply), and a field for WHO or WHAT to find (search, recipient, name) */
 export const MESSAGE_FIELD = /\b(message|compose|reply|imessage|write a|type a|say something|chat)\b/i;
 export const FIND_FIELD = /\b(search|find|name|number|username|recipient|to:|contact)\b/i;
@@ -228,7 +274,25 @@ const NEGATION = /\b(?:don[’']?t|do not|does not|doesn[’']?t|never|not|witho
 /** a verb at `at` is negated by a "don't / never / without ..." earlier in its own clause ("do not delete anything") */
 export function negatedAt(text: string, at: number): boolean {
   const clause = text.slice(0, at).split(/[,.;:!?]|\b(?:and|but|then|also|so|or)\b/i).pop() ?? "";
-  return NEGATION.test(clause.trim().split(/\s+/).slice(-6).join(" "));
+  if (NEGATION.test(clause.trim().split(/\s+/).slice(-6).join(" "))) return true;
+  return negatedByList(text, at);
+}
+const LIST_ACTION = /^(?:press|click|tap|hit|push|use|send|post|submit|reply|enter|return|type|write)\b/i;
+/**
+ * The verb sits inside a negated LIST: "do NOT press Enter, Return, send or the microphone", "never send, post or submit it".
+ * The comma ends the clause above, so the "not" never reached "send" and Stage read it as an order to send (live: a draft
+ * was SENT to a real chat). Only a comma / "or" directly before the verb continues the list, every item stays short, and
+ * one of them is an action word, so "don't wait, send hi to Sam" is still a send.
+ */
+function negatedByList(text: string, at: number): boolean {
+  const before = text.slice(0, at);
+  if (!/(?:,|\bor)\s*$/i.test(before)) return false;
+  const sentence = before.split(/[.;:!?]|\b(?:but|then|so|also)\b/i).pop() ?? "";
+  let from = -1, len = 0;
+  for (const m of sentence.matchAll(new RegExp(NEGATION.source, "gi"))) { from = m.index!; len = m[0].length; }
+  if (from < 0) return false;
+  const items = sentence.slice(from + len).split(/,|\bor\b/i).map((x) => x.trim()).filter(Boolean);
+  return items.length > 0 && items.every((x) => x.split(/\s+/).length <= 3) && items.some((x) => LIST_ACTION.test(x));
 }
 /** where a negation starts after `from` (-1: none): the scope of a verb ends there ("delete the draft but not the note") */
 export const negationAfter = (text: string, from: number) => {
@@ -251,6 +315,9 @@ const PEOPLE = /^(him|her|them|everyone|everybody|team|group|chat|channel|family
  */
 export function sendIntent(goal: string): boolean {
   const g = unquoted(goal);
+  if (/\b(?:conversation|message box|chat|direct messages?|instagram|whatsapp|imessage)\b/i.test(g)
+    && /\b(?:type|paste|write)\b/i.test(g) && !/\b(?:never|not|without|don['’]t|draft)\b/i.test(g)
+    && /\b(?:press|hit|tap) (?:enter|return)\b/i.test(g)) return true;
   const toks = [...g.matchAll(/[\p{L}\p{N}@+’']+/gu)].map((m) => ({ w: m[0].toLowerCase().replace(/[’']s$/, ""), raw: m[0], at: m.index! }));
   const someone = (k: number): boolean => {
     const t = toks[k];
@@ -267,7 +334,13 @@ export function sendIntent(goal: string): boolean {
     // "wait for Sam to reply": a report about someone else
     if (toks[k - 1]?.w === "to" && toks.slice(Math.max(0, k - 4), k - 1).some((x) => x.w === "for")) return false;
     switch (t.w) {
-      case "send": case "reply": case "respond": case "post": case "dm":
+      case "reply":
+        // a NOUN is not an order to send: "type the reply text that says: ...", "the open reply's body", "click Reply".
+        // Live: every typing step of an email-reply draft failed with "the message was never sent"
+        if (/^(the|a|an|this|that|my|your|his|her|its|their|our|open|new|draft|email|existing|same|click|press|tap|choose|select|pick)$/.test(toks[k - 1]?.w ?? "")) return false;
+        if (/^(text|body|window|draft|compose|editor|pane|button|field|area|box|all|email|mail|message|thread|header|toolbar|compose)$/.test(toks[k + 1]?.w ?? "")) return false;
+        return true;
+      case "send": case "respond": case "post": case "dm":
         return true;
       case "message": case "text": case "email": case "ping":
       case "tell": case "ask": case "remind": case "inform": case "answer":
@@ -713,6 +786,15 @@ export function savePanelPlan(goal: string, items: Item[]): PlanStep[] | null {
 
 export function compilePlan(app: string, rawGoal: string, items: Item[], files: string[] = []): PlanStep[] | null {
   const goal = withoutAppSuffix(app, rawGoal);
+  const body = explicitText(goal);
+  const boxes = items.filter(i => /^AXText(Area|Field)$/.test(i.role) && MESSAGE_FIELD.test(i.text) && !FIND_FIELD.test(i.text));
+  if (body && boxes.length === 1 && sendIntent(goal) && /\b(?:type|paste|write)\b/i.test(goal) && /\b(?:press|hit|tap) (?:enter|return|send)\b/i.test(unquoted(goal))) {
+    const targets = goalValues(goal).targets;
+    if (targets.length <= 1) return [
+      ...(targets.length ? [{ action: "click" as const, target: targets[0] }] : []),
+      { action: "type", target: boxes[0].text, text: body }, { action: "press_enter" },
+    ];
+  }
   const panel = savePanelPlan(goal, items);
   if (panel) return panel;
   if (app === "Calculator") return calculatorPlan(goal, items);

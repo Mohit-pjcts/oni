@@ -505,11 +505,11 @@ test("look returns at most 400 lines and 8000 characters, and says when it cut s
 
 test("look on an unknown app suggests installed ones; on an app with no window it says so", async () => {
   expect((await look("Spotfy")).json).toEqual({ ok: false, error: 'no installed app called "Spotfy"', suggestions: { Spotfy: ["Spotify"] } });
-  expect((await look("Notes")).json).toEqual({ ok: false, error: "Notes has no open window on this desktop" });
-  expect((await look("Spotify")).json).toEqual({ ok: false, error: "Spotify has no open window on this desktop (it isn't running)" });
-  // a window on another desktop is not one an agent could read either
-  windows = [{ ...openWindow("Notes", "Plans"), on_current_space: false }];
-  expect((await look("Notes")).json.error).toBe("Notes has no open window on this desktop");
+  expect((await look("Notes")).json).toEqual({ ok: false, error: "Notes has no open window" });
+  expect((await look("Spotify")).json).toEqual({ ok: false, error: "Spotify has no open window (it isn't running)" });
+  // a minimised window is on no desktop, so there is nothing to read in it
+  windows = [{ ...openWindow("Notes", "Plans"), is_on_screen: false, on_current_space: null, space_ids: null }];
+  expect((await look("Notes")).json.error).toBe("Notes has no open window");
   expect(sessions).toEqual([]); // nothing was started for any of these
 });
 

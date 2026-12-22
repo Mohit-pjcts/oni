@@ -219,6 +219,58 @@ export interface SaveDeps {
   waitMs?: number;
 }
 
+interface UnreadableCtx {
+  front: Front;
+  sleep: (ms: number) => Promise<void>;
+  note: (r: ActionResult, what: string) => ActionResult;
+  fail: (detail: string) => SaveResult;
+  results: ActionResult[];
+  steps: string[];
+}
+
+/**
+ * Choose a file in an Open panel whose controls the accessibility tree does not list (Outlook: the panel belongs to a
+ * sandboxed app's panel service; Cua answers ax_window_unresolved with an empty tree). Nothing on it can be clicked or
+ * read, but its window takes keys: Cmd+Shift+G opens "Go to the folder", the pasted absolute path takes the panel to
+ * the file and selects it, Return chooses it. Measured live on Outlook's Attach File panel (24 Oct 2026). Success is the
+ * panel's window going away; what it chose cannot be read back, so the caller should still look (backstage_screenshot).
+ * Save panels are not handled: they need a name field that cannot be reached.
+ */
+async function runUnreadablePanel(target: { folder: string; name?: string }, panelWin: WindowRef, deps: SaveDeps, c: UnreadableCtx): Promise<SaveResult> {
+  const { driver, agent, win } = deps;
+  const { front, sleep, note, fail } = c;
+  if (!/^(open|choose|select)\b/i.test((panelWin.title ?? "").trim())) return fail(`the panel "${panelWin.title ?? ""}" cannot be read, and only an Open panel can be driven by keys alone`);
+  if (!target.name) return fail("an Open panel needs the path of the file to choose, not just a folder");
+  const file = join(target.folder, target.name);
+  if (!existsSync(file)) return fail(`there is no file ${file} to choose`);
+  if (!driver.hotkey || !driver.paste) return fail("this driver cannot press keys or paste");
+  const closed = async () => (await panelWindowOf(driver, win)).windowId === win.windowId;
+  const wasFront = await front.current();
+  await front.bring(win.app);
+  let foreground = 1;
+  c.steps.push(`${win.app} brought forward`, "the panel's controls are not readable: choosing by keys");
+  try {
+    if (!note(await driver.hotkey(agent, panelWin, ["cmd", "shift", "g"], undefined, true), "press cmd+shift+g (Go to the folder)").ok) return fail("could not press Cmd+Shift+G in the panel");
+    foreground++;
+    await sleep(900);
+    if (!note(await driver.paste(agent, panelWin, undefined, file, true), `paste ${file}`).ok) return fail("could not paste the path into the panel");
+    foreground++;
+    await sleep(900);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (deps.signal?.aborted) return fail("stopped");
+      note(await driver.pressKey(agent, panelWin, "return", undefined, true), `press Return${attempt > 1 ? " again" : ""}`);
+      foreground++;
+      for (let waited = 0; waited < (attempt === 1 ? 2500 : (deps.waitMs ?? 8000)); waited += 500) {
+        await sleep(500);
+        if (await closed()) return { ok: true, detail: `Chose ${file} in the Open panel (by keys: the panel's controls could not be read, so the choice itself is unchecked; the panel closed)`, results: c.results, foreground, steps: c.steps, file };
+      }
+    }
+    return fail("pressed Return twice but the panel is still open");
+  } finally {
+    await front.restore(wasFront);
+  }
+}
+
 /**
  * Fill a Save panel that is open in `win` and save: navigate by real clicks, set the name by triple-click and paste, Return
  * to the panel's window, then look on disk for the file. `dest` is a folder or a full file path. Never replaces an existing
@@ -245,7 +297,13 @@ export async function runSaveDialog(dest: string, deps: SaveDeps): Promise<SaveR
 
   let obs: Observation = await driver.observe(agent, win);
   let panel = findSavePanel(obs.elements);
-  if (!panel) return fail("there is no Save or Open panel open in this window");
+  if (!panel) {
+    // a panel window exists but its controls are not in the tree: a sandboxed app (Outlook) draws its panel out of process
+    // and Cua reports ax_window_unresolved with no elements at all. The keyboard is the only way in.
+    const unreadable = await panelWindowOf(driver, win);
+    if (unreadable.windowId === win.windowId) return fail("there is no Save or Open panel open in this window");
+    return runUnreadablePanel(target, unreadable, deps, { front, sleep, note, fail, results, steps });
+  }
   const word = panel.kind === "save" ? "Save" : "Open";
   const keys = await panelWindowOf(driver, win); // where key events must go
   const look = async () => { obs = await driver.observe(agent, win); panel = findSavePanel(obs.elements); return panel; };

@@ -15,7 +15,16 @@ export interface WindowRaw {
   app_name: string; title: string; pid: number; window_id: number;
   bounds: { x: number; y: number; width: number; height: number };
   is_on_screen?: boolean; on_current_space?: boolean | null;
+  /** the Spaces (desktops) the window belongs to: empty or missing for a minimised or hidden window, which is on none */
+  space_ids?: number[] | null;
 }
+/**
+ * whether an agent can work in this window: on screen, or on another Space (desktop, including a full-screen app's own).
+ * Cua reads and acts in a window on another Space by its window id, in the background (measured: Calculator on another
+ * Space computed 7 x 6 = 42 with no Space switch). A minimised or hidden window is on no Space, so it stays out.
+ */
+export const isWorkable = (w: Pick<WindowRaw, "is_on_screen" | "on_current_space" | "space_ids">): boolean =>
+  w.is_on_screen !== false || (w.on_current_space === false && (w.space_ids?.length ?? 0) > 0);
 export interface AppInfo { name: string; bundle_id: string; running: boolean; pid?: number }
 
 export interface AxElement {
@@ -149,7 +158,7 @@ export interface Helper {
 
 export type ExceptionCode =
   | "no_app" | "window_lost" | "low_confidence" | "stalled" | "step_limit"
-  | "driver_refused" | "not_achieved" | "stopped" | "error";
+  | "driver_refused" | "not_achieved" | "stopped" | "error" | "control_missing";
 
 export interface Task {
   id: string;
