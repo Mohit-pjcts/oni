@@ -5,7 +5,7 @@
 
 | Part | Checked | Not checked |
 |---|---|---|
-| Claude engine, gate, taint, researcher, approvals | Live, end to end (`scripts/live_e2e.py`). The agent eval passed 24 of 24 cases with real Claude (`python -m evals.agent`) | A pass is one run, and repeats have been less flattering (log, entry 50) |
+| Claude engine, gate, taint, researcher, approvals | Live. `scripts/live_e2e.py` covers the basic path. The gate, taint and approvals are covered by the agent eval: 24 of 24 cases with real Claude, among them a declined send and an email with planted instructions (`python -m evals.agent`) | A pass is one run, and repeats have been less flattering (log, entry 50) |
 | Codex as the second engine | Live on a ChatGPT plan: 7 agent eval cases, once each at low effort | Talk, the phone, PDFs and pictures through Codex |
 | Codex taking over | Live after a *simulated* expired login, with a text already sent (`scripts/live_failover.py`) | A real Claude limit or a real expired login |
 | macOS sandbox | Two adversarial reviews; the second re-ran all 11 faults of the first and found them closed. Tests run real commands in it | [What it does not stop](../SECURITY.md#what-the-sandbox-does-not-stop) |
