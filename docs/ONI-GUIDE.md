@@ -221,6 +221,12 @@ The dashboard shows a `⚠ tainted` bar and a badge on the tab.
 - **A process that waits**: a Space's Claude process stays for its next message, which saves the start-up (over a second).
   It holds no permissions of its own: every message brings its own taint, approvals and trusted sources, and nothing may
   run while no message is being answered. A changed model, folder or prompt, a stop or an error means a new process.
+- **A process that stands ready**: while you write, the dashboard tells Oni (`POST /stream/warm`), with your draft if you
+  chose no Space. The local half of the router guesses where the message will go, and that Space's process is started before
+  you press Enter. For a new session it is a process that was never asked anything, so it holds nothing of any other. At most
+  one waits on a guess. The draft is compared with your Spaces and then forgotten: not stored, not shown to a model.
+- **No telemetry from Oni's Claude processes** (`DISABLE_TELEMETRY`). With it, each new process waits about a second for
+  Anthropic's remote feature switches before its first request. Without it, it uses the ones it was built with.
 
 ### Oni owns the transcript
 
@@ -630,7 +636,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | ElevenLabs credits only, floor of 3,000 for Talk | `voice.py` (`ONI_VOICE_MIN_CREDITS`) |
 | Background work pauses above 70% of a Claude window | `usage.py` |
 | 40 model turns per message | `engine/claude.py` |
-| 3 waiting Claude processes, 10 minutes each | `engine/live.py` |
+| 3 waiting Claude processes (one of them on a guess), 10 minutes each | `engine/live.py` |
 | 3 concurrent turns overall | `stream.py` |
 | Approvals auto-deny after 30 minutes | `approvals.py` |
 

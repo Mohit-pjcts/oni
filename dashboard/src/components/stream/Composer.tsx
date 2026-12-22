@@ -9,24 +9,16 @@ import { recall, remember } from "@/lib/remember";
 import { streamApi } from "@/lib/stream";
 import type { VoiceControls } from "@/useVoice";
 import type { Outgoing } from "./model";
+import { getReady, sent } from "./ready";
 import { AUTO, SpaceChip, spaceLabel } from "./SpaceChip";
 
 interface Draft { text: string; files: Attachment[]; chip: string }
 const DRAFTS = "oni-drafts", MAX_FILES = 5;
 const empty = (tab: string): Draft => ({ text: "", files: [], chip: tab === "all" ? AUTO : tab });
 
-/** Oni keeps a session ready for ten minutes, so asking again within a few is wasted. */
-const WARM_MS = 4 * 60_000, warmed = new Map<string, number>();
-function warm(space: string) {
-  if (Date.now() - (warmed.get(space) ?? -WARM_MS) < WARM_MS) return;
-  warmed.set(space, Date.now());
-  // It only makes the first words come sooner, so a failure is nobody's concern; the next focus tries again.
-  void streamApi.warm(space).catch(() => warmed.delete(space));
-}
-
 export function Composer({ tab, likely, isRunning, voice, onSend, onError }: {
   tab: string;
-  /** Where Oni will most likely file a message that names no Space. */
+  /** Where Oni will most likely file a message whose words do not say. */
   likely: string;
   isRunning: (space: string) => boolean; voice?: VoiceControls; onSend: (item: Outgoing) => void; onError: (text: string) => void;
 }) {
@@ -45,11 +37,12 @@ export function Composer({ tab, likely, isRunning, voice, onSend, onError }: {
   useEffect(() => chatBus.on((c) => { if (c.do === "compose") { if (c.text) edit({ text: c.text }); input.current?.focus(); } }), [edit]);
 
   const target = chip === AUTO ? null : chip;
-  const ready = () => warm(target ?? likely);
+  const ready = (words: string) => getReady(target ?? likely, target ? null : words);
   const send = () => {
     const body = text.trim();
     if (!body || uploading) return;
     onSend({ key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, text: body, space: target, files: files.map((f) => f.path), at: Date.now() / 1000, error: null });
+    sent();
     edit(empty(tab));
     // On a phone the keyboard goes away and the map comes back, to show where Oni is going.
     if (isPhone()) input.current?.blur(); else input.current?.focus();
@@ -72,7 +65,7 @@ export function Composer({ tab, likely, isRunning, voice, onSend, onError }: {
           {files.map((f) => <li key={f.path}><span>{f.filename}</span><button type="button" aria-label={`Remove ${f.filename}`} onClick={() => edit({ files: files.filter((y) => y.path !== f.path) })}><X aria-hidden /></button></li>)}
         </ul>
       )}
-      <textarea ref={input} rows={1} value={text} onFocus={ready} onChange={(e) => { ready(); edit({ text: e.target.value }); }} aria-label="Message Oni"
+      <textarea ref={input} rows={1} value={text} onFocus={() => ready(text)} onChange={(e) => { ready(e.target.value); edit({ text: e.target.value }); }} aria-label="Message Oni"
                 placeholder={live ? "Talking. You can type too" : tab === "all" ? "Message Oni" : `Message Oni in ${spaceLabel(tab)}`}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
