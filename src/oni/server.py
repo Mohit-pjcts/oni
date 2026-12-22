@@ -339,8 +339,9 @@ def create_app(
             "usage": {"five_hour": snap.five_hour, "seven_day": snap.seven_day,
                       "status": snap.status, "resets_at": snap.resets_at},
             "answering": "codex" if usage.codex_answers() else "claude",
-            "codex": {"available": usage.stand_in, "ready": usage.codex.ready, "five_hour": usage.codex.five_hour,
-                      "weekly": usage.codex.weekly, "seen_at": usage.codex.seen_at or None},
+            "claude_blocked": usage.claude_blocked(),  # login | rate_limit | None: why Claude would refuse a message now
+            "codex": {"available": usage.stand_in, "ready": usage.codex.ready, "back_at": usage.codex.back_at,
+                      "five_hour": usage.codex.five_hour, "weekly": usage.codex.weekly, "seen_at": usage.codex.seen_at or None},
             "defer_background": usage.should_defer_job(),  # automations and the brief wait
             "defer_housekeeping": usage.should_defer_background(),  # the memory pass and the Working Logs wait
         }

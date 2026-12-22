@@ -4,7 +4,7 @@ board and calendar tools, and the write-back memory pass."""
 from __future__ import annotations
 
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 
 import httpx
@@ -54,6 +54,34 @@ async def test_history_trace_endpoint_is_loopback_only(tmp_path):
     async with remote(app) as c:
         assert (await c.get("/history/trace", params={"thread_id": "x"})).status_code == 403
         assert (await c.get("/stage/runs")).status_code == 403
+
+
+# ---- Scheduled tasks --------------------------------------------------------------------------
+async def test_scheduled_tasks_are_listed_and_cancelled_on_this_mac_only():
+    app = create_app(engine=FakeEngine(), schedule_jobs=False)
+    store, now = app.state.task_runner.store, datetime.now().astimezone()
+    later = store.add("water the basil", now + timedelta(hours=5), "daily")
+    soon = store.add("remind me about the kiln", now + timedelta(hours=1), space="Pottery")
+    busy = store.add("check the glaze order", now + timedelta(minutes=1), "weekly")
+    once = store.add("read out the timer", now + timedelta(minutes=2))
+    assert store.claim(busy.id) and store.claim(once.id)
+    async with remote(app) as far:
+        assert (await far.get("/tasks")).status_code == 403
+        assert (await far.delete(f"/tasks/{soon.id}")).status_code == 403
+    async with client_for(app) as c:
+        found = (await c.get("/tasks")).json()
+        assert [t["id"] for t in found["pending"]] == [soon.id, later.id] and {t["id"] for t in found["running"]} == {busy.id, once.id}
+        assert found["past"] == [] and found["pending"][0]["space"] == "Pottery"
+
+        assert (await c.delete(f"/tasks/{soon.id}")).json()["status"] == "cancelled"
+        stopped = (await c.delete(f"/tasks/{busy.id}")).json()  # this run goes on; it just does not come back
+        assert stopped["status"] == "running" and stopped["repeat"] == ""
+        assert (await c.delete(f"/tasks/{soon.id}")).status_code == 409
+        assert (await c.delete(f"/tasks/{once.id}")).json()["detail"] == "this task is running now: stop it in Chat"
+        assert (await c.delete("/tasks/none-such")).status_code == 404
+        after = (await c.get("/tasks")).json()
+        assert [t["id"] for t in after["pending"]] == [later.id] and [t["id"] for t in after["past"]] == [soon.id]
+        assert (await c.get("/tasks", params={"past": 101})).status_code == 422
 
 
 # ---- Journal (Vault notes) --------------------------------------------------------------------

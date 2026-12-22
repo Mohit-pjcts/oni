@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -65,6 +66,28 @@ async def test_health_and_thread_crud():
         assert (await c.delete(f"/threads/{t['id']}")).status_code == 204
         assert (await c.get(f"/threads/{t['id']}/messages")).status_code == 404
         assert (await c.patch("/threads/nope", json={"title": "x"})).status_code == 404
+
+
+async def test_health_says_who_answers_why_and_until_when():
+    usage, soon = UsageTracker(), int(time.time()) + 3600
+    app = create_app(engine=FakeEngine(), usage=usage)
+    async with client_for(app) as c:
+        async def health():
+            return (await c.get("/health")).json()
+
+        h = await health()
+        assert (h["answering"], h["claude_blocked"], h["codex"]["available"]) == ("claude", None, False)
+        usage.stand_in = True
+        usage.update({"status": "rejected", "resetsAt": soon})
+        h = await health()
+        assert (h["answering"], h["claude_blocked"], h["usage"]["resets_at"], h["outage"]) == ("codex", "rate_limit", soon, None)
+        assert h["codex"]["ready"] and h["codex"]["back_at"] is None and h["defer_housekeeping"] and not h["defer_background"]
+        usage.codex.update({"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": soon + 60}})
+        h = await health()
+        assert (h["answering"], h["codex"]["ready"], h["codex"]["back_at"]) == ("claude", False, soon + 60) and h["defer_background"]
+        usage.codex.update({"primary": {"usedPercent": 5, "windowDurationMins": 300, "resetsAt": soon + 60}})
+        usage.codex.failed()  # for a reason of its own: the next try is the time to name
+        assert (await health())["codex"]["back_at"] == pytest.approx(time.time() + usage.codex.RETRY_S, abs=5)
 
 
 async def test_turn_streams_sse_events():
