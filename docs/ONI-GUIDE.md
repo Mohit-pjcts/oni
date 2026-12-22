@@ -212,7 +212,8 @@ The dashboard shows a `⚠ tainted` bar and a badge on the tab.
   CLAUDE.md) or other MCP servers leaks in. The only tool server is `oni`.
 - **System prompt**: `oni/prompts/main.md`: voice, how to use the Vault, how Spaces work, a catalogue of every tool.
   The tool catalogue is deliberate: a capability not named in the prompt gets refused as "I can't do that".
-- **Built-ins**: Bash, Read, Write, Edit, Glob, Grep. The main agent has **no web access**.
+- **Built-ins**: Bash, Read, Write, Edit, Glob, Grep. The main agent has **no web access**. Shell commands run in a macOS
+  sandbox (section 7).
 - **Subagent**: `researcher`, with only `WebSearch` and `WebFetch`, for all internet reading (section 7).
 - **Hooks**: a `PreToolUse` hook denies web tools to anyone but the researcher; a `PostToolUse` hook marks taint. A
   `can_use_tool` callback asks the gate and, when needed, the approval broker.
@@ -233,7 +234,9 @@ If a Claude turn ends because the plan is at its limit or the login has expired,
 back, emits an `engine_switch` event, and gives the *same* message to Codex with the full transcript. If Claude had
 already called tools, Codex is told which calls ran and how they ended, and an exact repeat is refused in code. While
 Claude is known to be out, turns go straight to Codex; Claude takes the next turn back once it works. A crash of Claude
-is not handed over. With both engines out you get one message that says so and until when. Disable with `ONI_FAILOVER=off`.
+is not handed over. A call that ended in an error is reported as one that *may* have happened, and an exact repeat of a send
+that may have happened is refused. A turn that fails or is stopped before it answered leaves the same note for the next turn,
+on either engine. With both engines out you get one message that says so and until when. Disable with `ONI_FAILOVER=off`.
 
 Codex is a **full** engine: the same prompt, the same tools and the same gate as Claude.
 
@@ -242,9 +245,10 @@ Codex is a **full** engine: the same prompt, the same tools and the same gate as
 - `engine/toolbox.py` gives Codex the everyday oni-tools directly and the rest through `find_tools` and `call_tool`. The gate,
   the events and the transcript see the real tool. Arguments are checked before you are asked to approve anything.
 - `engine/builtins.py` has Bash, Read, Write, Edit, Glob and Grep, because Codex's own shell would bypass the gate and is off.
+  Its Bash runs in the same macOS sandbox as Claude's. An edit that cannot work is an error at once, not a question to you.
 - `engine/research.py` is the web researcher: a second Codex session whose only tool is the web search.
 - `engine/app_server.py` refuses to start a turn unless a ChatGPT plan with room left on it pays, keeps your own Codex
-  hooks, plugins and MCP servers out, and ends the turn if Codex uses a tool Oni did not give it.
+  hooks, plugins and MCP servers out, refuses a Codex config that sends the conversation to another address, and ends the turn if Codex uses a tool Oni did not give it.
 
 Scheduled tasks, automations and the brief go on with Codex too. Automations and the brief stop using it at 80% of its five
 hours or 90% of its week, because you code on the same plan. The memory pass and the Working Logs wait for Claude.
@@ -329,7 +333,12 @@ If raw untrusted content still reaches the *main* agent, a `PostToolUse` hook ma
 | Shell commands using the network (`curl`, `ssh`, ...) | Yes |
 
 **Trusted Sources** is a note you own, `Oni — Trusted Sources.md`, listing sites (`*.hku.hk`) and email patterns
-(`*@hku.hk`). Any edit Oni makes to it *always asks*.
+(`*@hku.hk`). Any edit Oni makes to it *always asks*, and a shell command cannot change it at all.
+
+You can edit the note by hand in Obsidian. Oni notices a new line within about 20 seconds and asks once, on a card: did you add
+this? Until you say yes, the source counts as a stranger's; a no leaves the note alone and is remembered while the line is there.
+Removing a line needs no question. What you approved is kept in `data/trusted.json`. The first time Oni runs with this rule it
+takes the note as it is.
 
 ### Layer 3: the gate
 
@@ -341,14 +350,56 @@ If raw untrusted content still reaches the *main* agent, a `PostToolUse` hook ma
 | **Ask when tainted** | `runpod_*`, ElevenLabs speech/sound/music, `codex_image`, `codex_run`, `delete_vault_note`, writes outside `Oni/`, any shell command | Only after the session read something untrusted |
 | **Ungated by choice** | Board, Vault writes (authorship-checked), Stage tools, `open_url_in_brave`, Apple Calendar delete, `compose_whatsapp` (opens a draft, cannot send), `*_on_phone`, `notify_me` | Never. These were explicit decisions, each recorded in STEPS |
 
+Three things hold in a clean session too. A shell command that names a program for controlling other apps (`osascript`, `open`,
+`shortcuts`) asks. A file tool may not write Oni's own records or read its keys. It asks before it changes Oni's code, the Mac's
+login items or your shell's startup files.
+
 A Space's `Oni/` folder counts like scratch: writing there is allowed even when tainted. A clean session is
-unguarded apart from the always-ask list.
+unguarded apart from that and the always-ask list.
+
+### The walls: a sandbox around every shell command
+
+The gate reads a command before it runs, but a shell has endless ways to spell one. So macOS itself holds the line. On both
+engines, and in `oni launch`, every shell command runs under `sandbox-exec` with one profile (`engine/sandbox.py`), and so does
+everything the command starts, also after it has detached itself. Everything is allowed except:
+
+| Blocked | Because |
+|---|---|
+| Oni's own ports (8765, 8770), and taking them or 5173 over; `ssh` to this Mac | A command could click Approve on its own card, or call a tool without the gate |
+| Writing in Oni's data folder, except scratch and Space output folders | The databases hold taint and approvals |
+| Writing Trusted Sources, Oni's code, login items, shell startup files | They change what is trusted, or run later without the sandbox |
+| Reading or writing `.env`, the Gmail and Google Calendar logins, Stage's key | With them a command could send mail or spend money itself |
+| Controlling other apps, `launchctl submit` | Those act as you, outside the sandbox |
+
+If you approve a command that names `osascript`, `open` or `shortcuts`, that one command may control apps; the other rules
+stay. Oni's own Mac tools run in the tool server and are not affected. If `sandbox-exec` is missing, no shell command runs.
+
+`codex_run` uses Codex's own sandbox instead. It may not write in a folder that holds a protected place (your home folder, the
+top of the Vault, Oni's repository, its data folder), and it gets neither Oni's keys nor your Codex MCP servers.
+
+**What no longer works in Oni's shell.** macOS allows no sandbox inside a sandbox. Chrome needs `--no-sandbox` and
+`swift build` needs `--disable-sandbox`; `qlmanage`, printing to PDF with Brave and `codex exec` fail. Programs that run with
+owner rights do not start: `sudo`, `su`, `crontab`, `at`, `traceroute` (`ps` and `top` are let through).
+
+**What it does not stop.** Know these before you rely on it:
+
+- The network is open. A command can still send what it can read to any other address: the gate asks first only in a tainted
+  session, and only when it recognises the command. That includes `git push`, `gh` and `ssh` to another machine.
+- Most of your files are readable, also browser profiles and, if Oni has Full Disk Access, the Messages and Mail databases.
+  A shell command that reads those does not taint the session.
+- Programs that already run outside the sandbox and take orders: a Docker socket, a `tmux` server, a local dev server.
+- Files that something else runs later, such as a script in a project that you start yourself.
+- Made-up mouse clicks and key presses, where macOS gave Oni the Accessibility right. Blocking them breaks headless Chrome.
+- A command you approved with `osascript` or `open` in it acts with your rights: read the whole card.
+- `codex_run` without write access can still read files, Oni's keys included.
 
 ### Approvals
 
 When the gate says ask, the turn pauses. `approvals.py` publishes an `approval_request`, the dashboard shows a card
 inline under the message that caused it with the *exact* arguments, and `POST /approvals/{id}` resolves it. An
-unanswered request auto-denies after **30 minutes**. Approvals that exist only because the session is tainted are
+unanswered request auto-denies after **30 minutes**. A card disappears when its turn ends, because its answer could no longer
+do anything. A page that is not Oni's dashboard cannot press these buttons, and neither can a program on this Mac that comes in
+through its network address. Approvals that exist only because the session is tainted are
 marked, and **Untaint** releases them with one click. Sends to people always ask regardless. You can also click
 **Always trust this site/sender**, which adds it to Trusted Sources and untaints. Untaint is a dashboard click only; it
 is never a tool, so Oni cannot untaint itself.
@@ -665,7 +716,7 @@ oni/
 ├── evals/                   vault recall, router, usage mining (private sets gitignored)
 ├── scripts/                 live checks, dev stack, voice-agent setup, macOS app bundling
 ├── spikes/                  throwaway scripts that verify installed SDK behaviour
-├── docs/                    adr/ (0006–0011), plans/, this guide
+├── docs/                    adr/ (0006–0012), plans/, this guide
 ├── PLAN.md  STEPS.md        the approved plan and the build log (44 entries)
 ├── CONTEXT.md  CLAUDE.md    glossary and working rules
 ```
@@ -707,6 +758,7 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0009** | RunPod never asks per job; a $20 cap, ledger and watchdog fail closed | Mechanical limits beat repeated clicks |
 | **0010** | The phone prefers the Mac, falls back to the on-device API-billed Oni | A phone that cannot reach a sleeping Mac should still answer |
 | **0011** | Spaces replace threads | Choosing a conversation before asking is overhead, and unrelated requests should not share one context window |
+| **0012** | macOS holds every shell command; the gate only decides what to ask | No reading of a command's text can tell what it will do |
 
 `PLAN.md` carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
 trusted; messages and email always ask; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage

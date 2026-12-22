@@ -78,7 +78,9 @@ cd dashboard && npm run build:served          # the backend then serves it at :8
 Max capability by default, with prompt-injection defense instead of blanket prompts:
 untrusted content is read by tool-less quarantine subagents, and any turn that still
 sees raw untrusted content is *tainted*, so outbound or irreversible actions wait for
-one click. Paid work is capped (RunPod $20/month, ElevenLabs plan credits only).
+one click. Every shell command runs in a macOS sandbox that keeps it off Oni's approvals,
+records and keys (`docs/adr/0012`; what that does not stop is listed in the guide, section 7).
+Paid work is capped (RunPod $20/month, ElevenLabs plan credits only).
 
 ## Layout
 
