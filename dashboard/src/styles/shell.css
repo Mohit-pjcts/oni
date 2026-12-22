@@ -65,6 +65,7 @@
 
 /* ---- narrower: first the second usage figure goes, then the last four places fold behind More ---- */
 @container shell (max-width: 88rem) { .usage [data-minor] { display: none; } }
+@container shell (max-width: 108rem) { .topbar:has(.waiting) .usage { display: none; } }  /* a question matters more than a number */
 @container shell (max-width: 76rem) { .place[data-rest] { display: none; } .topbar-more { display: inline-flex; } }
 
 /* ---- phone: the map is the sky above the conversation, and folds away while you type. The places are under the thumb. ---- */

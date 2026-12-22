@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Failed, Loading } from "@/components/ui/State";
 import { fetchStageRun, type StageRunDetail } from "@/lib/api";
-import { RenderBoundary } from "./RenderBoundary";
+import { RenderBoundary } from "@/components/ui/RenderBoundary";
 import { StageRunView } from "./StageRunView";
 
 /** One Stage run's full log, fetched only once its step is opened: it can be megabytes of screen contents. */

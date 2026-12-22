@@ -9,13 +9,17 @@ const OUTBOX = "oni-outbox";
 const SPACE_EVENTS = new Set(["message", "running", "reply", "refiled", "cancelled", "untainted", "rollover", "turn.taint", "turn.error"]);
 export const isSpaceEvent = (e: StreamEvent) => SPACE_EVENTS.has(e.type);
 
+/** The last list anyone read, so the command palette knows the Spaces from its first letter. */
+let known: SpaceInfo[] = [];
+export const knownSpaces = () => known;
+
 export function useSpaces() {
-  const [spaces, setSpaces] = useState<SpaceInfo[]>([]);
+  const [spaces, setSpaces] = useState<SpaceInfo[]>(knownSpaces);
   const [none, setNone] = useState<SpaceState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refresh = useCallback(async () => {
-    try { const r = await streamApi.spaces(); setSpaces(r.spaces); setNone(r.none); setError(null); }
+    try { const r = await streamApi.spaces(); setSpaces(r.spaces); known = r.spaces; setNone(r.none); setError(null); }
     catch (e) { setError((e as Error).message); }
   }, []);
   /** Many events arrive together (a reply, then a rollover): refresh once they settle. */

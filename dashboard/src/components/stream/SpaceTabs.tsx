@@ -1,4 +1,4 @@
-// The filters above the conversation: All, plus a tab for each Space that is busy or was used in the last hour (they open themselves)
+// The filters above the conversation: All, plus a tab for each Space that is busy, or was used or opened in the last hour (they open themselves)
 // and pinned ones. A tab is a filtered view of the one Stream. Tabs that do not fit fold into the menu at the end of the row.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ChevronDown, FolderOpen, Pin, PinOff, Plus, TriangleAlert, X } from "lucide-react";
@@ -13,24 +13,24 @@ import { SpacesDialog } from "./SpacesDialog";
 const KEY = "oni-space-tabs";
 const HOUR = 3600;
 
-interface Saved { pinned: string[]; closed: Record<string, number> }
+interface Saved { pinned: string[]; closed: Record<string, number>; opened: Record<string, number> }
 function load(): Saved {
   const v = recall<Partial<Saved>>(KEY, {});
-  return { pinned: Array.isArray(v?.pinned) ? v.pinned : [], closed: v?.closed ?? {} };
+  return { pinned: Array.isArray(v?.pinned) ? v.pinned : [], closed: v?.closed ?? {}, opened: v?.opened ?? {} };
 }
 
 export interface TabSpace { id: string; running: boolean; queued: number; tainted: string[]; last_at: number | null; status: string }
 
-/** Which Space tabs are open: pinned, or active (running, queued, used in the last hour) unless closed since. */
+/** Which Space tabs are open: pinned, or active (running, queued, used or looked at in the last hour) unless closed since. */
 export function openTabs(all: TabSpace[], saved: Saved, now: number): string[] {
   const out: string[] = [];
   for (const s of all) {
     if (s.status === "archived") continue;
     const pinned = saved.pinned.includes(s.id);
-    const recent = s.last_at !== null && now - s.last_at < HOUR;
+    const used = Math.max(s.last_at ?? 0, saved.opened[s.id] ?? 0), recent = now - used < HOUR;
     const busy = s.running || s.queued > 0;
     const closedAt = saved.closed[s.id];
-    const reopened = closedAt === undefined || (s.last_at ?? 0) > closedAt;  // new activity since it was closed
+    const reopened = closedAt === undefined || used > closedAt;  // used or opened again since it was closed
     if (pinned || ((busy || recent) && reopened)) out.push(s.id);
   }
   return out;
@@ -63,6 +63,12 @@ export function SpaceTabs({ spaces, none, active, onSelect, onCreate, onArchive,
   const open = openTabs(all, saved, Date.now() / 1000);
   if (active !== "all" && byId.has(active) && !open.includes(active)) open.push(active);
 
+  // Looking at a Space counts as using it, however you got there: its tab must not vanish when you go back to All.
+  useEffect(() => {
+    if (active === "all") return;
+    setSaved((was) => { const next = { ...was, opened: { ...was.opened, [active]: Date.now() / 1000 } }; remember(KEY, next); return next; });
+  }, [active]);
+
   // The row is measured, not guessed: a Space's name can be any length.
   const [fit, setFit] = useState(99);
   const measure = useCallback(() => {
@@ -77,9 +83,8 @@ export function SpaceTabs({ spaces, none, active, onSelect, onCreate, onArchive,
   const room = Math.max(0, fit - 1), at = open.indexOf(active);
   const shown = at >= room && room > 0 ? [...open.slice(0, room - 1), active] : at >= 0 && room === 0 ? [active] : open.slice(0, room), folded = open.filter((id) => !shown.includes(id));
 
-  const close = (id: string) => { save({ pinned: saved.pinned.filter((p) => p !== id), closed: { ...saved.closed, [id]: Date.now() / 1000 } }); if (active === id) onSelect("all"); };
+  const close = (id: string) => { save({ ...saved, pinned: saved.pinned.filter((p) => p !== id), closed: { ...saved.closed, [id]: Date.now() / 1000 } }); if (active === id) onSelect("all"); };
   const togglePin = (id: string) => save({ ...saved, pinned: saved.pinned.includes(id) ? saved.pinned.filter((p) => p !== id) : [...saved.pinned, id] });
-  const openSpace = (id: string) => { const closed = { ...saved.closed }; delete closed[id]; save({ ...saved, closed }); onSelect(id); };
   const arrows = (e: React.KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
@@ -112,7 +117,7 @@ export function SpaceTabs({ spaces, none, active, onSelect, onCreate, onArchive,
         <div className="tab-ghosts" aria-hidden>{[everything, ...open.map(tab)].map((t) => <span key={t.id} data-ghost className="tab"><TabFace {...t} /></span>)}</div>
       </div>
       <IconButton label="Spaces: open, create or archive" keys="S" onClick={() => setDialog(true)} data-testid="open-spaces"><Plus aria-hidden /></IconButton>
-      {dialog && <SpacesDialog all={all} onOpen={openSpace} onCreate={onCreate} onArchive={onArchive} onRefresh={onRefresh} onClose={() => setDialog(false)} />}
+      {dialog && <SpacesDialog all={all} onOpen={onSelect} onCreate={onCreate} onArchive={onArchive} onRefresh={onRefresh} onClose={() => setDialog(false)} />}
     </div>
   );
 }

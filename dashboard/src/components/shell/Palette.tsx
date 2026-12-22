@@ -5,6 +5,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { chatBus } from "@/lib/chatBus";
 import { PLACES, type Tab } from "@/lib/places";
 import { streamApi, type SpaceInfo } from "@/lib/stream";
+import { knownSpaces } from "@/components/stream/useStream";
 import { useTheme, type Theme } from "@/lib/theme";
 import { THEMES } from "./ThemeButton";
 
@@ -27,7 +28,7 @@ export function rank(commands: Command[], text: string): Command[] {
 }
 
 export function Palette({ onClose, go, onReading, onMap, onHelp, reading }: { onClose: () => void; go: (t: Tab) => void; onReading: () => void; onMap: () => void; onHelp: () => void; reading: boolean }) {
-  const [text, setText] = useState(""), [at, setAt] = useState(0), [spaces, setSpaces] = useState<SpaceInfo[]>([]);
+  const [text, setText] = useState(""), [at, setAt] = useState(0), [spaces, setSpaces] = useState<SpaceInfo[]>(knownSpaces);
   const { setTheme } = useTheme();
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { void streamApi.spaces().then((r) => setSpaces(r.spaces)).catch(() => undefined); }, []);

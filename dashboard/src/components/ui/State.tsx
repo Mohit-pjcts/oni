@@ -42,7 +42,7 @@ export function Refresh({ panel, onRefresh }: { panel: Pick<PanelData<unknown>, 
 
 /** Browser and HTTP errors in words that say what to do. Anything the backend wrote itself is kept. */
 export function plainError(error: string): string {
-  if (/failed to fetch|load failed|networkerror|network error/i.test(error)) return "Oni isn't answering. Once it is running on the Mac, this page fills in by itself.";
+  if (/failed to fetch|dynamically imported module|importing a module|load failed|networkerror|network error/i.test(error)) return "Oni isn't answering. Once it is running on the Mac, this page fills in by itself.";
   if (/-> 5\d\d|\b503\b|backend is offline/i.test(error)) return "Oni answered with an error. If it lasts, restart it on the Mac.";
   if (/loopback-only/i.test(error)) return "This is only shown on the Mac itself, because it can contain private text.";
   return error;

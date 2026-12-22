@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
 import { OutageBanner } from "./components/OutageBanner";
@@ -10,9 +10,10 @@ import { StreamPanel } from "./components/stream/StreamPanel";
 import { question } from "./components/stream/say";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
-import { Loading } from "./components/ui/State";
+import { RenderBoundary } from "./components/ui/RenderBoundary";
 import { gatePayload, oni } from "./lib/api";
 import { chatBus } from "./lib/chatBus";
+import { later, type Later } from "./lib/later";
 import { PanelContext } from "./lib/panel";
 import { PLACES, usePlace, type Tab } from "./lib/places";
 import { recall, remember, useRemembered } from "./lib/remember";
@@ -20,16 +21,16 @@ import { useShortcuts } from "./lib/shortcuts";
 import { LiveBus } from "./live";
 import { useVoice, type VoiceControls } from "./useVoice";
 
-// Only the conversation is in the first download. The map and every other tab arrive when they are first wanted.
-const MapStage = lazy(() => import("./components/map/MapStage"));
-const PAGES: Record<Exclude<Tab, "chat">, ComponentType> = {
-  calendar: lazy(() => import("./components/calendar/CalendarPanel")),
-  board: lazy(() => import("./components/board/KanbanBoard")),
-  journal: lazy(() => import("./components/journal/JournalPanel")),
-  background: lazy(() => import("./components/Background")),
-  automations: lazy(() => import("./components/automations/AutomationsPanel")),
-  media: lazy(() => import("./components/media/Media")),
-  cost: lazy(() => import("./components/cost/CostPanel")),
+// Only the conversation is in the first download. The map follows it, and the other pages once the browser has nothing better to do.
+const MapStage = later(() => import("./components/map/MapStage"));
+const PAGES: Record<Exclude<Tab, "chat">, Later<object>> = {
+  calendar: later(() => import("./components/calendar/CalendarPanel"), "Calendar"),
+  board: later(() => import("./components/board/KanbanBoard"), "The board"),
+  journal: later(() => import("./components/journal/JournalPanel"), "The journal"),
+  background: later(() => import("./components/Background"), "Brief & alerts"),
+  automations: later(() => import("./components/automations/AutomationsPanel"), "Automations"),
+  media: later(() => import("./components/media/Media"), "Media"),
+  cost: later(() => import("./components/cost/CostPanel"), "Cost"),
 };
 
 /** Health, and whether Oni is really unreachable: one slow or missed answer is not an outage, and before the first there is nothing to say. */
@@ -89,6 +90,8 @@ export default function App() {
   useEffect(() => { setOpened((o) => (o.includes(tab) ? o : [...o, tab])); document.title = tab === "chat" ? "Oni" : `${PLACES.find((p) => p.value === tab)!.label} · Oni`; }, [tab]);
   // The conversation paints first; the map's code follows once the page is quiet.
   useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setMapWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
+  // Ready before they are asked for: opening a page is then instant, and still works if Oni has stopped answering by then.
+  useEffect(() => { const id = setTimeout(() => { for (const page of Object.values(PAGES)) void page.preload(); }, 2500); return () => clearTimeout(id); }, []);
   useEffect(() => { if (dialog === "approvals" && !approvals.length) setDialog(null); }, [dialog, approvals.length]);
 
   const inChat = (fn: () => void) => () => { go("chat"); setTimeout(fn, 0); };
@@ -116,14 +119,14 @@ export default function App() {
         )}
       </div>
 
-      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><Suspense fallback={null}><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></Suspense></div>}
+      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
       <main ref={column} className="column" hidden={!chat}><StreamPanel voice={voiceControls} offline={lost} /></main>
       {opened.filter((t): t is keyof typeof PAGES => t !== "chat").map((t) => {
         const Panel = PAGES[t], visible = t === tab;
         return (
           <main key={t} className="page" hidden={!visible} data-testid={`page-${t}`}>
             <PanelContext.Provider value={{ visible, tick: turnTick }}>
-              <Suspense fallback={<div className="page-frame"><Loading what="this page" /></div>}><Panel /></Suspense>
+              <RenderBoundary what="This page"><Panel /></RenderBoundary>
             </PanelContext.Provider>
           </main>
         );

@@ -40,7 +40,7 @@ describe("Stream", () => {
     const tabs = [row("old", { last_at: 100 }), row("recent", { last_at: 5000 }),
       row("busy", { running: true }), row("queued", { queued: 1 }), row("pinned"),
       row("closed", { last_at: 4990 }), row("archived", { status: "archived" })];
-    expect(openTabs(tabs, { pinned: ["pinned", "archived"], closed: { closed: 4999, recent: 4999 } }, 5001))
+    expect(openTabs(tabs, { opened: {}, pinned: ["pinned", "archived"], closed: { closed: 4999, recent: 4999 } }, 5001))
       .toEqual(["recent", "busy", "queued", "pinned"]);
   });
 
