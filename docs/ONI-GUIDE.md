@@ -265,6 +265,25 @@ repository of its own.
 It is Oni's only long-term memory. There is no facts database and no memory review queue (an old `facts.sqlite` in
 `~/.oni` is a leftover; nothing reads it).
 
+### How it is organized
+
+| Folder | Holds |
+|---|---|
+| `System/` | The guide for any agent (`Guide.md`), what is open now (`Now.md`), your profile, the Inbox, the Write-back Log, the health report |
+| `People/`, `Projects/`, `Courses/`, `Life/` | One home for each kind of note |
+| `Subjects/` | Knowledge that belongs to none of those |
+| `Journal/` | Your diary and the daily logs |
+| `Archive/` | What is finished. Still searched |
+
+Names in the front matter (`aliases`) and a one-line `summary` say what a note is about. `README.md` and `System/Guide.md` give the
+same rules to any other agent that works in the Vault. Oni recognises this layout by `System/Guide.md` and `Subjects/`; a Vault
+without them works as before, and nothing in it is moved.
+
+**The keeper** (`oni.vault.keeper`, every hour, no model) moves notes that were put in an old folder to their home, reports dead links
+and other problems in `System/Vault Health.md`, and says when `Now.md` is older than a week. It never edits the text of a note, merges
+or deletes one, and waits while Git is in the middle of a merge. A second job (every six hours, Haiku) writes missing summaries and
+renews ones whose note has changed.
+
 ### Reading: hybrid local search
 
 `search_vault` combines three signals, all local and free:
@@ -274,17 +293,23 @@ It is Oni's only long-term memory. There is no facts database and no memory revi
 3. Fusion by **Reciprocal Rank Fusion**, then a **cross-encoder rerank** (`ms-marco-MiniLM-L-6-v2`) for
    question-like queries.
 
+A note's names and summary are searched with its text, and dated logs rank a little lower unless you ask for a log. A note can still be
+opened by the path it had before it moved, or by an alias.
+
 Every hit carries the note's path and heading so answers can cite. When nothing clearly answers, it says
 `LOW CONFIDENCE` and Oni is told to retry once, then admit it is not in your notes. About 40 ms per search. The
 right note is in the top 10 results 98% of the time on 47 questions mined from real use; it is *first* only 38%
-of the time for keyword-style queries, 79% for self-written questions (`python -m evals.vault_recall`).
+of the time for keyword-style queries, 79% for self-written questions (`python -m evals.vault_recall`). Those figures are from the older
+layout. On other question sets the new one raised "right note first" from 18 to 22 of 26 and from 35 to 39 of 47
+([STEPS](STEPS.md), 73 to 75).
 Needs `uv sync --extra semantic`; without it, search falls back to BM25 only.
 
 ### Writing: autonomous, but accountable
 
 - `vault_writeback(fact, source, note)` adds a dated, sourced line to the right canonical note (or `Inbox`), skips
   duplicates, and appends one line to the **Write-back Log**. Every write can therefore be found and reverted.
-- `write_vault_note` creates a genuinely new note and links related notes automatically.
+- `write_vault_note` creates a genuinely new note, files it by what it is about (person, project, course, life) and links related notes
+  automatically.
 - `update_vault_note` and `delete_vault_note` only touch notes carrying `oni: true` in their frontmatter. **A note you
   wrote yourself is never silently changed.** Deletes move to `_trash/`.
 - `_trash/` and `_conflicts/` are never searched, linked or edited.
@@ -347,6 +372,7 @@ mistakes and simple tricks. An indirect email send can evade them. See [ADR 0013
 
 Stage starts on demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup.
 Use `list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
+On Instagram a person's exact `@handle` works too, also for someone who is not in the list; Stage checks whose chat it opened.
 For Instagram, set `ONI_DIRECT_ACCOUNT` to the expected username and sign in once in Stage’s dedicated
 Direct profile. Stage opens it on request, including after its window closes. If the account setting is missing,
 you are signed out, or the conversation cannot be identified, Stage stops. Personal browser tabs stay untouched.
@@ -482,7 +508,7 @@ The map is on the left and the Stream on the right.
 |---|---|
 | **Calendar** | Timetable, tutorials, exams, deadlines and study blocks. You and Oni edit the same calendar. |
 | **Board** | Kanban with drag and drop. You and Oni edit the same board; cards show the Space they were made in. |
-| **Journal** | One note per day under `Diary/` in the Vault, written by you in a box (not a chat). Oni can read every entry. |
+| **Journal** | One note per day under `Journal/Diary/` in the Vault (`Diary/` in the older layout), written by you in a box (not a chat). Oni can read every entry. |
 | **Brief & alerts** | Settings for the daily brief and calendar change alerts, plus their history. |
 | **Automations** | Scheduled tasks, and recurring goals run unattended, with optional pre-approved emails to exact recipients. Run history shows every tool call. |
 | **Media** | Everything generated, by kind and Space. |
@@ -587,6 +613,8 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | `scheduled_tasks.sqlite` | Tasks for a set time and how each run ended |
 | `outage.sqlite` | Outages, and which messages about them were sent |
 | `vault_usage.sqlite` | How well note searches went. Never leaves the Mac |
+| `vault_cards.sqlite` | Which notes have a summary, and of which version |
+| `usage.json` | The last known use of the Claude windows, so a restart does not forget it |
 | `phone.sqlite` | Phone-channel snapshots (the latest health data pushed from the phone) |
 | `vault_embeddings-*.npz` | Cached chunk embeddings |
 | `trusted.json` | Which trusted sources you confirmed |
@@ -594,8 +622,8 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 Nothing is deleted by itself. `ONI_JOB_RETENTION_DAYS` can clear out old background jobs; it is off unless you set it.
 
 **What the Vault holds.** Your notes, Space home notes, one Working Log per Space, `Oni — Trusted Sources.md`, the
-`Write-back Log.md`, `Inbox`, the read-first profile note `Mohit — Agent Profile (read first).md`, and `Diary/`. The
-Vault is the source of truth for Spaces, trust and memory.
+`Write-back Log.md`, `Inbox`, the profile note an agent reads first (`System/Profile.md`), and the diary
+(`Journal/Diary/`). The Vault is the source of truth for Spaces, trust and memory.
 
 ---
 
@@ -633,7 +661,7 @@ Leave `ANTHROPIC_API_KEY` empty.
 | `src/oni/` | The package. `server.py` puts it together, `stream.py` runs the messages, `router.py` and `spaces.py` choose the Space, `policy.py` holds the rules of the gate |
 | `src/oni/engine/` | Claude, Codex, failover, the shared gate and the sandbox |
 | `src/oni/tools/` | The oni-tools server, one module or package for each toolbox |
-| `src/oni/vault/` | Notes: search, writing, ranking |
+| `src/oni/vault/` | Notes: layout, search, writing, ranking, the hourly keeper |
 | `src/oni/prompts/` | What Oni is told: `main.md`, `researcher.md`, `codex.md` |
 | `dashboard/` | The React dashboard; `src-tauri` wraps it as a Mac app |
 | `tests/` | Tests with fakes and mocked HTTP |

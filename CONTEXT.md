@@ -22,6 +22,17 @@ accepted by design, not treated as a defect — the Vault trades curation
 for volume and connectivity.
 _Avoid_: fact, memory
 
+**Keeper**:
+The hourly check that keeps the Vault organized without a model: it moves
+misplaced Notes to their home folder and lists problems in
+`System/Vault Health.md`. It never changes what a Note says.
+_Avoid_: cleaner, janitor
+
+**Summary**:
+One line in a Note's front matter saying what the Note is about. Searched
+together with its aliases; written by Oni for main Notes, not for logs.
+_Avoid_: abstract, description
+
 **Conflict copy**:
 A version of a Note that lost a sync race — the phone edited it while the
 Mac's copy had also changed. Kept in the Vault's `_conflicts/` folder until

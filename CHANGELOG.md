@@ -11,6 +11,9 @@ The first version of the rewrite. [Version 1](https://github.com/Mohit-pjcts/ass
 - Chat and desktop work can proceed after outside reads. Email, guest notifications and final payment still ask.
 - Added model-free Stage chat tools.
 - Added support for an organized vault layout. Existing vaults stay in place.
+- Search also reads the names and the one-line summary of a note. An hourly keeper files misplaced notes and reports problems.
+- Instagram chats can be opened by exact `@handle`.
+- The last known Claude usage survives a restart.
 
 ### What it has
 
