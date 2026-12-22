@@ -1352,3 +1352,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Seen on the real Oni: it looked at the board, found it empty and said nothing was open, while `System/Now.md` listed several things.
   The prompt now names both places for such questions, and the empty board says that it is only the board.
 - Live-verified on the real Oni with three wordings: each read `Now.md` and the board, in 7 to 9 s.
+
+## 80. The Vault's logs merge by themselves (2026-12-23)
+
+- With Mohit's yes, the real Vault has the `.gitattributes` from entry 76: the Write-back Log, Inbox, Working Logs and Journal keep the
+  lines of both sides. Checked with `git check-attr`: every other note still stops on a conflict. The first real sync is at 12:00.
