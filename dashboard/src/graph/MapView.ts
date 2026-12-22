@@ -9,7 +9,7 @@ export interface MapNode { id: string; label: string; kind: "note" | "home" | "p
 export interface Territory { id: string; label: string; space: string | null; nodes: number[] }
 export interface World { nodes: MapNode[]; xy: Float32Array; links: [number, number][]; piers: [number, number][]; territories: Territory[]; relief: Relief; box: Box }
 export interface MapTheme { land: string[]; contour: number; contourAlpha: number; coast: number; link: number; linkAlpha: number; node: number; port: number }
-export interface Insets { top: number; right: number; bottom: number; left: number }
+interface Insets { top: number; right: number; bottom: number; left: number }
 interface View { x: number; y: number; s: number }
 interface Name {
   /** Made when the name is first shown: a Vault of thousands would otherwise put thousands of hidden words in the page. */

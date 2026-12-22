@@ -8,9 +8,9 @@ export interface Attachment {
   filename: string;
 }
 
-export type TraceToolStatus = "ok" | "error" | "interrupted" | "pending";
+type TraceToolStatus = "ok" | "error" | "interrupted" | "pending";
 
-export interface TraceToolEvent {
+interface TraceToolEvent {
   kind: "tool";
   id: string;
   agent: string;
@@ -29,14 +29,14 @@ export interface TraceToolEvent {
   children?: TraceChild[] | null;
 }
 
-export interface TraceUsage {
+interface TraceUsage {
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens?: number | null;
   cache_creation_tokens?: number | null;
 }
 
-export interface TraceAssistantEvent {
+interface TraceAssistantEvent {
   kind: "assistant";
   text: string;
   thinking?: string | null;
@@ -51,9 +51,9 @@ export interface TraceAssistantEvent {
   usage?: TraceUsage | null;
 }
 
-export type TraceChild = TraceToolEvent | TraceAssistantEvent;
+type TraceChild = TraceToolEvent | TraceAssistantEvent;
 
-export interface TraceContextEvent {
+interface TraceContextEvent {
   kind: "context";
   label: string;
   content: string;
@@ -61,14 +61,7 @@ export interface TraceContextEvent {
 
 export type TraceEvent = TraceAssistantEvent | TraceContextEvent | TraceToolEvent;
 
-export interface TraceTurn {
-  index: number;
-  user: { content: string; synthetic?: boolean } | null;
-  events: TraceEvent[];
-  reply: string | null;
-}
-
-export interface StageTaskCost {
+interface StageTaskCost {
   decisionsUsd?: number;
   helperUsd?: number;
 }
@@ -87,7 +80,7 @@ export interface StageTaskSummary {
   llmCalls?: string[] | number | null;
 }
 
-export interface StageRunTotals {
+interface StageRunTotals {
   tasks: number;
   done: number;
   failed: number;
@@ -131,7 +124,7 @@ export interface StageActionResult {
   cli?: string;
 }
 
-export interface StageDecision {
+interface StageDecision {
   kind: string;
   item?: number;
   text?: string;
@@ -146,7 +139,7 @@ export interface StageDecision {
   ms?: number;
 }
 
-export interface StageRunStartLine {
+interface StageRunStartLine {
   type: "run_start";
   runId?: string;
   t?: string;
@@ -191,7 +184,7 @@ export interface StageTaskEndLine {
   task: StageTaskSummary;
 }
 
-export interface StageRunEndLine {
+interface StageRunEndLine {
   type: "run_end";
   runId?: string;
   t?: string;
@@ -208,7 +201,7 @@ export interface StageRunDetail {
   lines: StageLogLine[];
 }
 
-export interface OnstageStep {
+interface OnstageStep {
   say: string;
   shapes?: number;
 }
@@ -240,10 +233,10 @@ export interface Limits {
 }
 
 /** GET /cost/use: what took from the limits, by kind of work, Space and model (src/oni/token_log.py). Shares are estimates. */
-export interface UseCount { share: number; turns: number; fresh: number; cache_read: number; cache_write: number; output: number }
+interface UseCount { share: number; turns: number; fresh: number; cache_read: number; cache_write: number; output: number }
 export interface UseGroup extends UseCount { name: string | null }  // null: work that belongs to no conversation
 export interface EngineUse extends UseCount { cache_share: number | null; kinds: UseGroup[]; spaces: UseGroup[]; models: UseGroup[] }
-export type PeriodUse = Partial<Record<"claude" | "codex", EngineUse>>;
+type PeriodUse = Partial<Record<"claude" | "codex", EngineUse>>;
 export interface Use { since: number | null; today: PeriodUse; week: PeriodUse }
 
 export type BoardColumnId = "todo" | "in-progress" | "in-review" | "done";

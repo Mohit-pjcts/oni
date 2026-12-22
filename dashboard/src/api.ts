@@ -1,6 +1,6 @@
-// Typed client for the Oni backend (docs: src/oni/server.py). No framework imports so it is unit-testable.
+// Typed client for the Oni backend (its routes: src/oni/*_routes.py). No framework imports so it is unit-testable.
 
-export type EventType =
+type EventType =
   | "turn_started" | "text" | "text_delta" | "thinking" | "tool_use" | "tool_result" | "approval_request"
   | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action" | "vault_touch";
 
@@ -27,7 +27,7 @@ export interface Health {
 }
 /** Claude cannot run: `login` needs Mohit, `engine` clears by itself. Times are unix seconds. */
 export interface Outage { kind: "login" | "engine"; since: number; message: string; next_probe_at: number }
-export interface PreApproval { tool: string; recipients: string[] }
+interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
 export type NewAutomation = Pick<Automation, "name" | "goal" | "hour" | "pre_approved">;
@@ -50,7 +50,7 @@ export interface VaultGraphData {
   nodes: { id: string; title: string; folder: string; degree: number }[];
   links: [number, number][];
 }
-export interface AgentNodeData { id: string; kind: "supervisor" | "subagent" | "toolbox" | "tool"; label: string; group: string; doc?: string; tool_name?: string }
+interface AgentNodeData { id: string; kind: "supervisor" | "subagent" | "toolbox" | "tool"; label: string; group: string; doc?: string; tool_name?: string }
 export interface AgentGraphData { nodes: AgentNodeData[]; links: [string, string][] }
 export interface MediaItem { path: string; kind: string; prompt?: string; engine?: string; cost_usd?: number; created_at: number; space?: string }
 

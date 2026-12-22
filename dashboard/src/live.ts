@@ -1,7 +1,7 @@
 // One shared connection to the backend's /live feed, fanned out to whoever is listening (the Vault and agent panes).
 import type { OniApi, OniEvent } from "./api";
 
-export type LiveListener = (e: OniEvent) => void;
+type LiveListener = (e: OniEvent) => void;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

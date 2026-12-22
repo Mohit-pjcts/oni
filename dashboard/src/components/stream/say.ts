@@ -2,8 +2,8 @@
 // result does not support: a count is given only when the whole result is here to be counted.
 import { shortTool } from "@/lib/stream";
 
-export interface Call { name: string; input: unknown; preview: string | null; status: "pending" | "ok" | "error" }
-export interface Said { text: string; gist: string | null }
+interface Call { name: string; input: unknown; preview: string | null; status: "pending" | "ok" | "error" }
+interface Said { text: string; gist: string | null }
 
 /** What each tool does, as "verb rest". `$x` is an input field, shown in quotes; `$x!` without them. */
 const DOES: Record<string, string> = {

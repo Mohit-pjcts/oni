@@ -18,12 +18,6 @@ export function toIso(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function addDays(iso: string, days: number): string {
-  const date = parseIso(iso);
-  date.setDate(date.getDate() + days);
-  return toIso(date);
-}
-
 export function monthKey(iso: string): string {
   return iso.slice(0, 7);
 }
@@ -35,7 +29,7 @@ export function addMonths(key: string, delta: number): string {
   return monthKey(toIso(date));
 }
 
-export interface GridDay {
+interface GridDay {
   iso: string;
   inMonth: boolean;
 }

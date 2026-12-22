@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
 export interface MenuItem { key: string; label: ReactNode; icon?: ReactNode; selected?: boolean; danger?: boolean; disabled?: boolean; onSelect: () => void; ruleAbove?: boolean }
-export interface MenuTrigger { ref: Ref<HTMLButtonElement>; "aria-haspopup": "menu"; "aria-expanded": boolean; onClick: () => void; onKeyDown: (e: React.KeyboardEvent) => void }
+interface MenuTrigger { ref: Ref<HTMLButtonElement>; "aria-haspopup": "menu"; "aria-expanded": boolean; onClick: () => void; onKeyDown: (e: React.KeyboardEvent) => void }
 
 export function Menu({ label, items, trigger, testId }: { label: string; items: MenuItem[]; trigger: (props: MenuTrigger) => ReactNode; testId?: string }) {
   const [open, setOpen] = useState(false);

@@ -8,7 +8,7 @@ import { formatCount } from "./format";
 // for every expanded row would make the panel crawl, while ~4,000 is enough
 // to recognize what you're looking at. The rest is one click — or the copy
 // button, which copies everything — away.
-export const TEXT_PREVIEW_LIMIT = 4000;
+const TEXT_PREVIEW_LIMIT = 4000;
 
 interface TextBlockProps {
   text: string;

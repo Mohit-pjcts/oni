@@ -17,11 +17,11 @@ export interface LiveTurn { status: "queued" | "running" | "done" | "error"; tur
   doing?: { what: "thinking" | "tool"; tool: string | null } | null }
 /** Something you sent that Oni has not confirmed yet, or that never arrived. */
 export interface Outgoing { key: string; text: string; space: string | null; files: string[]; at: number; error: string | null }
-export interface Suggestion { messageId: number; name: string; description: string }
+interface Suggestion { messageId: number; name: string; description: string }
 /** A message named an archived Space: offer to reopen it and move the message there. */
 export interface Reopen { messageId: number; space: string }
-export interface JobApproval { id: string; job: string; tool: string; reason: string; input: unknown }
-export interface SystemLine { id: string; space: string | null; ts: number; text: string }
+interface JobApproval { id: string; job: string; tool: string; reason: string; input: unknown }
+interface SystemLine { id: string; space: string | null; ts: number; text: string }
 
 export interface Filter { space: string | null; q: string | null; since: number | null }
 

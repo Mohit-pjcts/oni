@@ -1,5 +1,5 @@
 /** Decides what the Voice tab does about a falling ElevenLabs balance during a call (pure, so it is unit-tested). */
-export type CreditCheck = { credits_left: number; floor: number; low: boolean };
+type CreditCheck = { credits_left: number; floor: number; low: boolean };
 
 /** Warn once, when the balance first drops below the floor; never again for the same call. */
 export const shouldWarn = (c: CreditCheck, alreadyWarned: boolean): boolean => c.low && !alreadyWarned;
