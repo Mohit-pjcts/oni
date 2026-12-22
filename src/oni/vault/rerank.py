@@ -10,7 +10,7 @@ candidates the hybrid ranker already found.
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -41,7 +41,7 @@ class CrossEncoderReranker:
 
     def __init__(self, model_name: str = RERANK_MODEL, max_length: int = 384, passage_chars: int = 700) -> None:
         self._model_name, self._max_length, self._passage_chars = model_name, max_length, passage_chars
-        self._model = None
+        self._model: Any = None
 
     @property
     def loaded(self) -> bool:

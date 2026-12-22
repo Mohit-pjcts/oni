@@ -8,7 +8,7 @@ failing, exactly like v1.
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -50,7 +50,7 @@ class SentenceEmbedder:
         self.slug = model_name.rsplit("/", 1)[-1].lower()  # names the cache file: one per model
         self.query_prefix, self.doc_prefix = query_prefix, doc_prefix
         self.max_seq_length = max_seq_length
-        self._model = None
+        self._model: Any = None
 
     @property
     def loaded(self) -> bool:

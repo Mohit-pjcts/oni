@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from oni.tools import runpod_volume_tools as rv
@@ -18,7 +20,7 @@ class FakeS3:
         return {"ContentLength": len(self.files[Key])}
 
     def download_file(self, bucket, key, dest):
-        open(dest, "wb").write(self.files[key])
+        Path(dest).write_bytes(self.files[key])
 
     def upload_file(self, src, bucket, key):
         self.uploaded.append((src, bucket, key))

@@ -106,7 +106,7 @@ async def test_failed_task_comes_back_with_a_picture(tmp_path, monkeypatch):
     result = await server.call_tool("backstage", {"tasks": [{"app": "Safari", "goal": "open it"}]})
     kinds = [c.type for c in result.content]
     assert kinds.count("image") == 1 and "text" in kinds
-    assert [c for c in stage.calls if c[1] == "/api/shot"][0][2] == {"app": "Safari", "windowId": 7}
+    assert next(c for c in stage.calls if c[1] == "/api/shot")[2] == {"app": "Safari", "windowId": 7}
 
 
 async def test_look_status_onstage(tmp_path, monkeypatch):
@@ -134,7 +134,7 @@ async def test_iphone_stops_at_the_final_screen_and_confirm_pins_the_sequence(tm
     shown = await final_screen_input({"run_id": "p1"}, stage)
     assert shown["button"] == "Place order" and shown["seq"] == 2 and shown["details"] == "HK$88 to Home"
     out = await call(server, "iphone_confirm", run_id="p1", seq=shown["seq"])
-    assert [c for c in stage.calls if c[1] == "/api/phone/confirm"][0][2] == {"runId": "p1", "approve": True, "seq": 2}
+    assert next(c for c in stage.calls if c[1] == "/api/phone/confirm")[2] == {"runId": "p1", "approve": True, "seq": 2}
     assert "Ordered." in out
 
 

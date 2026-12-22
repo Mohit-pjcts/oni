@@ -338,10 +338,13 @@ def test_read_imessages_resolves_a_contact_name_via_contacts_search(monkeypatch)
     assert "hi from Rishabh" in result
 
 
-def test_read_imessages_reports_unresolvable_contact_name(monkeypatch) -> None:
+def test_read_imessages_reports_unresolvable_contact_name(monkeypatch, tmp_path) -> None:
     def fake_run(argv, **kwargs):
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
+    db_path = tmp_path / "chat.db"  # the real one exists only on a Mac that uses Messages
+    _make_fake_chat_db(db_path, chat_identifier="+15551234567", messages=[])
+    monkeypatch.setattr(mac_tools, "_CHAT_DB_PATH", db_path)
     monkeypatch.setattr(mac_tools.subprocess, "run", fake_run)
     result = mac_tools.read_imessages(contact="Nobody Real Xyzzy", limit=20)
     assert "could not find a phone number or email" in result.lower()
@@ -430,4 +433,3 @@ def test_photos_search_passes_query_as_argv() -> None:
         mac_tools.photos_search(query="beach 2023")
 
     assert calls == [["osascript", "-e", mac_tools._PHOTOS_SEARCH, "beach 2023"]]
-

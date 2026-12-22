@@ -5,14 +5,14 @@ from oni.tools.server import build_server
 
 from .test_tools import call, make_ctx
 
-STREAM = "\n".join([
-    '{"type":"thread.started","thread_id":"T1"}',
-    "2026-12-13T16:27:49Z ERROR rmcp::transport::worker: worker quit",  # plain-text noise on the stream
-    '{"type":"item.completed","item":{"id":"i0","type":"agent_message","text":"first"}}',
-    '{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"ls"}}',
-    '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Done."}}',
-    "{not json",
-])
+# Line 2 is plain-text noise that Codex mixes into the stream.
+STREAM = """\
+{"type":"thread.started","thread_id":"T1"}
+2026-12-13T16:27:49Z ERROR rmcp::transport::worker: worker quit
+{"type":"item.completed","item":{"id":"i0","type":"agent_message","text":"first"}}
+{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"ls"}}
+{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Done."}}
+{not json"""
 
 
 def test_parse_jsonl_skips_noise_and_exposes_thread_and_final_message():

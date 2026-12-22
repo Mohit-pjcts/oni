@@ -48,6 +48,7 @@ export function ResizeHandle({ onResize, ariaLabel, className }: ResizeHandlePro
   }
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is ARIA's window splitter: interactive
     <div
       role="separator"
       aria-orientation="vertical"

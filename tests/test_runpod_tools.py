@@ -114,7 +114,7 @@ async def test_create_failure_releases_the_reservation_and_is_not_retried(setup)
 
 
 async def test_pod_limits_and_validation(setup):
-    server, ctx, fake, _ = setup()
+    server, _, fake, _ = setup()
     assert "between 0.1 and 6" in await call(server, "runpod_create_pod", image="i", max_hours=24)
     await call(server, "runpod_create_pod", image="i", max_hours=1)
     await call(server, "runpod_create_pod", image="i", max_hours=1)
@@ -169,7 +169,7 @@ async def test_missing_key_is_a_clear_error(tmp_path, monkeypatch):
 
 async def test_hf_token_goes_to_the_pod_only_when_asked(setup, monkeypatch):
     monkeypatch.setenv("HF_TOKEN", "hf_" + "a" * 30)
-    server, ctx, fake, clock = setup()
+    server, _, fake, _ = setup()
     await call(server, "runpod_create_pod", image="img", max_hours=1)
     assert "HF_TOKEN" not in json.loads(fake.requests[0].content)["env"]  # off by default
     await call(server, "runpod_terminate_pod", pod_id="pod1")
@@ -179,6 +179,6 @@ async def test_hf_token_goes_to_the_pod_only_when_asked(setup, monkeypatch):
 
 async def test_hf_token_requested_but_missing_is_refused_without_reserving_spend(setup, monkeypatch):
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    server, ctx, fake, clock = setup()
+    server, ctx, fake, _ = setup()
     out = await call(server, "runpod_create_pod", image="img", with_hf_token=True)
     assert "HF_TOKEN is not set" in out and ctx.ledger.month_total("runpod") == 0 and fake.requests == []

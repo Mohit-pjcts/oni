@@ -17,7 +17,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 import httpx
@@ -57,12 +56,13 @@ async def main() -> int:
     ctx.vault.index.embedder = NullEmbedder()
     serve(build_server(ctx).streamable_http_app(), s.tools_port)
     serve(create_app(settings=s), s.server_port)
-    for _ in range(50):
-        try:
-            httpx.get(f"http://127.0.0.1:{s.server_port}/health", timeout=1)
-            break
-        except httpx.HTTPError:
-            time.sleep(0.2)
+    async with httpx.AsyncClient(timeout=1) as probe:
+        for _ in range(50):
+            try:
+                await probe.get(f"http://127.0.0.1:{s.server_port}/health")
+                break
+            except httpx.HTTPError:
+                await asyncio.sleep(0.2)
 
     client = OniClient(f"http://127.0.0.1:{s.server_port}")
     results: dict[str, bool] = {}

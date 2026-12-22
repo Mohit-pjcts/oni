@@ -21,6 +21,7 @@ import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -110,7 +111,7 @@ def chunk_note(title: str, relpath: str, content: str) -> list[Chunk]:
     edges = [*cuts, len(body)]
     chunks: list[Chunk] = []
     step = CHUNK_CHARS - CHUNK_OVERLAP
-    for s, e in zip(edges, edges[1:], strict=False):
+    for s, e in pairwise(edges):
         part = body[s:e]
         first = part.lstrip().split("\n", 1)[0]
         heading = first.lstrip("#").strip() if first.startswith("#") else ""

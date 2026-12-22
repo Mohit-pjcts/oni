@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -37,6 +38,8 @@ from mcp.server.mcpserver import Image, MCPServer
 from pydantic import BaseModel, Field
 
 from oni.tools.context import ToolContext
+
+log = logging.getLogger(__name__)
 
 SERVER_FILE = Path(os.environ.get("STAGE_SERVER_FILE", Path.home() / "Library" / "Application Support" / "Stage" / "server.json"))
 SKIP_APPS = [a.strip() for a in os.environ.get("STAGE_SKIP_APPS", "Oni").split(",") if a.strip()]
@@ -395,7 +398,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         try:
             await stage().post(path, body)
         except Exception:
-            pass
+            log.warning("could not stop Stage's run (%s)", path, exc_info=True)
 
     @server.tool()
     async def backstage(tasks: list[BackstageTask], purpose: str = "") -> Any:

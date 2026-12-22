@@ -108,7 +108,9 @@ def test_elevenlabs_spending_tools_are_gated_on_tainted_turns_only():
 
 def test_imessage_to_own_handle_never_asks(monkeypatch):
     from types import SimpleNamespace
+
     from oni import policy
+
     monkeypatch.setattr(policy, "get_settings", lambda: SimpleNamespace(notify_handle="+85212345678", data_dir=None))
     for tainted in (False, True):
         st = policy.TurnState(thread_id="t", tainted=tainted)

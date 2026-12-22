@@ -53,6 +53,7 @@ def _run_osascript(script: str, args: list[str] | None = None, *, empty_ok: bool
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: command timed out after {_TIMEOUT_SECONDS}s"
@@ -83,6 +84,7 @@ def open_app(name: str) -> str:
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: command timed out after {_TIMEOUT_SECONDS}s"
@@ -783,12 +785,13 @@ def calendar_update_event(
     if not changes:
         return "Nothing to update — no fields were provided."
 
+    zone = timezone or ""  # checked above: it is set whenever start or end is
     final_title = title if title is not None else current["title"]
     final_location = location if location is not None else current["location"]
     final_notes = notes if notes is not None else current["description"]
     try:
-        start_components = _iso_datetime_argv(start, timezone) if start is not None else current["start_components"]
-        end_components = _iso_datetime_argv(end, timezone) if end is not None else current["end_components"]
+        start_components = _iso_datetime_argv(start, zone) if start is not None else current["start_components"]
+        end_components = _iso_datetime_argv(end, zone) if end is not None else current["end_components"]
     except (ValueError, ZoneInfoNotFoundError) as exc:
         return f"Error: could not parse start/end/timezone: {exc}"
 
@@ -850,6 +853,7 @@ def open_url_in_brave(url: str) -> str:
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: command timed out after {_TIMEOUT_SECONDS}s"
@@ -884,6 +888,7 @@ def create_shortcut() -> str:
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: command timed out after {_TIMEOUT_SECONDS}s"
@@ -910,6 +915,7 @@ def run_shortcut(name: str) -> str:
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: shortcut timed out after {_TIMEOUT_SECONDS}s"
@@ -1167,6 +1173,7 @@ def compose_whatsapp(phone: str, message: str) -> str:
             capture_output=True,
             text=True,
             timeout=_TIMEOUT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         return f"Error: command timed out after {_TIMEOUT_SECONDS}s"

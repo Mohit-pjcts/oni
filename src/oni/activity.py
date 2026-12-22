@@ -94,9 +94,9 @@ def live_view(type_: str, data: dict[str, Any]) -> dict[str, Any] | None:
     if type_ not in LIVE_TYPES:
         return None
     if type_ == "tool_use":
-        tool_input = data.get("input") if isinstance(data.get("input"), dict) else {}
+        tool_input = data.get("input")
         out = {"id": data.get("id"), "name": data.get("name"), "agent": data.get("agent")}
-        if isinstance(tool_input.get("subagent_type"), str):
+        if isinstance(tool_input, dict) and isinstance(tool_input.get("subagent_type"), str):
             out["subagent"] = tool_input["subagent_type"]
         return out
     if type_ == "tool_result":

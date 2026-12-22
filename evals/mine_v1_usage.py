@@ -16,10 +16,12 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 serde = JsonPlusSerializer()
 con = sqlite3.connect("file:conversation_memory.sqlite?mode=ro", uri=True)
-calls = collections.OrderedDict(); names = collections.Counter(); seen=set()
+calls = collections.OrderedDict(); names = collections.Counter(); seen=set(); unreadable = 0
 for thread_id, idx, typ, blob in con.execute("select thread_id, idx, type, value from writes where channel='messages' order by thread_id, checkpoint_id, task_id, idx"):
     try: msgs = serde.loads_typed((typ, blob))
-    except Exception: continue
+    except Exception:  # noqa: BLE001 - one undecodable v1 row (any error) must not lose the rest; the count is printed
+        unreadable += 1
+        continue
     for m in (msgs if isinstance(msgs, list) else [msgs]):
         for tc in (getattr(m, "tool_calls", None) or []):
             names[tc["name"]] += 1
@@ -29,5 +31,6 @@ for thread_id, idx, typ, blob in con.execute("select thread_id, idx, type, value
             if any(w in tc["name"] for w in ("vault", "note")):
                 calls.setdefault(thread_id, []).append({"name": tc["name"], "args": tc["args"]})
 print({k: v for k, v in names.most_common(40) if any(w in k for w in ("vault", "note", "search", "memory"))})
-json.dump(calls, open(sys.argv[1], "w"), ensure_ascii=False)
-print(sum(len(v) for v in calls.values()), "vault tool calls in", len(calls), "threads")
+with open(sys.argv[1], "w", encoding="utf-8") as out:
+    json.dump(calls, out, ensure_ascii=False)
+print(sum(len(v) for v in calls.values()), "vault tool calls in", len(calls), "threads;", unreadable, "unreadable rows skipped")

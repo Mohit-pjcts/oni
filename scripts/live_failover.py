@@ -70,7 +70,7 @@ async def main() -> int:
         "engine_switch emitted": any(e.type == "engine_switch" for e in events),
         "failed attempt hidden (no error event)": not any(e.type == "error" for e in events),
         "prior context carried (locker code)": "7312" in final,
-        "Vault reached from Codex over MCP": any(n.endswith("search_vault") or n.endswith("read_vault_note") for n in tools),
+        "Vault reached from Codex over MCP": any(n.endswith(("search_vault", "read_vault_note")) for n in tools),
         "answer has the part number": "ZX-4417" in final,
         "transcript has the user message once": sum(1 for m in msgs if m.role == "user" and "locker code, and" in m.content) == 1,
         "thread now belongs to codex": store.get(t.id).engine == "codex",

@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 PREFIX = "mcp__oni__"
 BUILTINS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"]
-SUBAGENTS = [{"id": "researcher", "label": "researcher", "tools": ["WebSearch", "WebFetch"]}]
+SUBAGENTS: list[dict[str, Any]] = [{"id": "researcher", "label": "researcher", "tools": ["WebSearch", "WebFetch"]}]
 
 
 class _Recorder:

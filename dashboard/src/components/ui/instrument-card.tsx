@@ -111,8 +111,17 @@ export function InstrumentCard({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       onClick={onClick}
+      onKeyDown={
+        onClick &&
+        ((event) => {
+          // Only for the card itself: a button inside it handles its own keys.
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          onClick();
+        })
+      }
       role={role}
-      tabIndex={tabIndex}
+      tabIndex={tabIndex ?? (onClick ? 0 : undefined)}
       {...aria}
     >
       {eyebrow && <div className="instrument-card-eyebrow mb-1.5">{eyebrow}</div>}

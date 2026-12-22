@@ -65,7 +65,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         try:
             client, bucket = s3()
             resp = await asyncio.to_thread(client.list_objects_v2, Bucket=bucket, Prefix=prefix.lstrip("/"), MaxKeys=MAX_LIST)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - tool errors are data; boto3 is optional, so its types can't be named here
             return f"Error: {exc}"
         items = resp.get("Contents") or []
         if not items:
@@ -89,7 +89,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
             await asyncio.to_thread(client.download_file, bucket, key, str(tmp))
             item = ctx.media.adopt(_kind(key), label or Path(key).stem, tmp, engine="runpod", source=f"s3://{bucket}/{key}")
             tmp.unlink(missing_ok=True)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - tool errors are data; boto3 is optional, so its types can't be named here
             return f"Error: {exc}"
         return f"Saved to the Media Library: {item.path}"
 
@@ -107,6 +107,6 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
                 return f"Error: file is over the {MAX_BYTES / 1e6:.0f} MB limit."
             client, bucket = s3()
             await asyncio.to_thread(client.upload_file, str(src), bucket, key)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - tool errors are data; boto3 is optional, so its types can't be named here
             return f"Error: {exc}"
         return f"Uploaded {src.name} to the volume as {key}."

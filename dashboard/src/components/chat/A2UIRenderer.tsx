@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { InstrumentCard } from "@/components/ui/instrument-card";
@@ -325,6 +325,7 @@ function AudioPlayerNode({ node, data }: NodeProps) {
   return (
     <div className="flex flex-col gap-1">
       {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- generated audio has no caption track */}
       <audio src={url} controls className="max-w-full" />
     </div>
   );
@@ -453,6 +454,14 @@ function TabsNode({ node, data, ...rest }: NodeProps) {
 // exact bug Phase 28's own radial-selector settings panel hit).
 function ModalNode({ node, nodes, data, ...rest }: NodeProps) {
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isOpen]);
   const triggerId = str(node.trigger);
   const contentId = str(node.content);
   const triggerNode = nodes.get(triggerId);
@@ -475,6 +484,11 @@ function ModalNode({ node, nodes, data, ...rest }: NodeProps) {
           role="button"
           tabIndex={0}
           onClick={() => setIsOpen(true)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            setIsOpen(true);
+          }}
           className="inline-block cursor-pointer"
         >
           <RenderNode id={triggerId} nodes={nodes} data={data} {...rest} />
@@ -483,12 +497,17 @@ function ModalNode({ node, nodes, data, ...rest }: NodeProps) {
       {isOpen &&
         createPortal(
           <div
+            role="presentation"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-            onClick={() => setIsOpen(false)}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setIsOpen(false);
+            }}
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={triggerLabel}
               className="instrument-card max-h-[80vh] w-full max-w-[420px] overflow-y-auto p-4"
-              onClick={(event) => event.stopPropagation()}
             >
               <RenderNode id={contentId} nodes={nodes} data={data} {...rest} />
             </div>
@@ -957,11 +976,14 @@ interface A2UIRendererProps {
   disabled?: boolean;
 }
 
-export function A2UIRenderer({ surface, onAction, disabled }: A2UIRendererProps) {
-  if (surface.surfaceId.startsWith("board-")) {
-    return <BoardSurfaceView surface={surface} />;
+export function A2UIRenderer(props: A2UIRendererProps) {
+  if (props.surface.surfaceId.startsWith("board-")) {
+    return <BoardSurfaceView surface={props.surface} />;
   }
+  return <ComponentSurfaceView {...props} />;
+}
 
+function ComponentSurfaceView({ surface, onAction, disabled }: A2UIRendererProps) {
   // Seeded once from the surface's own dataModel (server-supplied, not
   // agent-typed — assistant/a2ui.py's validate_surface/board_tools.py's
   // render_board_ui) — the SAME store TextField/CheckBox/ChoicePicker/

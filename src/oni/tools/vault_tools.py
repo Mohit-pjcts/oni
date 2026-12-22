@@ -28,7 +28,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         queries = [query, *([also] if isinstance(also, str) else (also or []))]  # a lone string is one phrasing (models send it)
         hits = vault.search_many(queries)
         if ctx.usage:
-            ctx.usage.record_search(query, also, [h.path for h in hits], any(h.confident for h in hits))
+            ctx.usage.record_search(query, queries[1:], [h.path for h in hits], any(h.confident for h in hits))
         return vault.format_hits(query, hits)
 
     @server.tool()
