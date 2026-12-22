@@ -2,8 +2,8 @@
 //  - places never drift: a map whose towns move is not a map. Only the camera moves, so a camera frame is one transform;
 //  - frames are drawn only while the camera travels or a hand is on it. At rest: zero frames;
 //  - a flight runs at the display rate, because 30 fps over a full window is visible as judder.
-import { Application, Container, Graphics, Sprite, Texture, Ticker } from "pixi.js";
 import type { Box, Relief } from "./atlas";
+import { MapGL, type Lines, type Marks, type Rgb } from "./gl";
 
 export interface MapNode { id: string; label: string; kind: "note" | "home" | "port" | "tool"; r: number; /** For a port on the north or south coast: how far out its name goes, past its piers. */ out?: number }
 export interface Territory { id: string; label: string; space: string | null; nodes: number[] }
@@ -23,11 +23,8 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
 const MAX_NAMES = 60;
 
 export class MapView {
-  private app!: Application;
-  private root = new Container();
-  private land = new Container();
-  private lines = new Graphics();
-  private dots = new Graphics();
+  private gl!: MapGL;
+  private screen = { width: 1, height: 1 };
   private world: World | null = null;
   private view: View = { x: 0, y: 0, s: 1 };
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -61,22 +58,23 @@ export class MapView {
     nameLayer.appendChild(this.hoverName);
   }
 
-  static async create(host: HTMLElement, nameLayer: HTMLElement, theme: MapTheme): Promise<MapView> {
-    const m = new MapView(nameLayer, theme);
-    const app = new Application();
-    await app.init({ width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight), backgroundAlpha: 0, antialias: true, autoDensity: true,
-                     autoStart: false, resolution: Math.min(window.devicePixelRatio || 1, 2), powerPreference: "low-power" });
-    // Pixi keeps three 60 fps loops running by default. All stop here; the system one is stepped by hand from our own frame.
-    app.ticker.stop(); Ticker.shared.autoStart = false; Ticker.shared.stop(); Ticker.system.autoStart = false; Ticker.system.stop();
-    if (m.gone) { app.destroy(true); return m; }
-    m.app = app;
-    host.appendChild(app.canvas);
-    app.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab";
-    app.canvas.setAttribute("aria-hidden", "true");
-    m.root.addChild(m.land, m.lines, m.dots);
-    app.stage.addChild(m.root);
-    m.ro = new ResizeObserver(() => { app.renderer.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight)); if (m.resting) m.overview(0); else m.request(); });
+  /** Throws when the browser cannot draw it: the conversation then stands without a map. */
+  static create(host: HTMLElement, nameLayer: HTMLElement, theme: MapTheme): MapView {
+    const m = new MapView(nameLayer, theme), canvas = document.createElement("canvas");
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab";
+    canvas.setAttribute("aria-hidden", "true");
+    m.gl = new MapGL(canvas);
+    host.appendChild(canvas);
+    const fit = () => {
+      m.screen = { width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) };
+      m.gl.resize(m.screen.width, m.screen.height, Math.min(window.devicePixelRatio || 1, 2));
+      if (m.resting) m.overview(0);
+      m.draw();  // at once: a resized canvas is blank until it is drawn again
+    };
+    m.gl.onRestore = () => m.request();
+    m.ro = new ResizeObserver(fit);
     m.ro.observe(host);
+    fit();
     m.bind();
     (globalThis as { __oniMap?: MapView }).__oniMap = m;
     return m;
@@ -107,42 +105,39 @@ export class MapView {
   private rebuild(): void {
     const w = this.world!, t = this.theme;
     this.stale = false;
-    for (const c of this.land.removeChildren()) c.destroy({ texture: true, textureSource: true });
     const { box, levels } = w.relief, width = box.x1 - box.x0, height = box.y1 - box.y0;
+    const rgb = (c: number): Rgb => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
     const k = Math.min(3, 2400 / Math.max(width, height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(width * k); canvas.height = Math.ceil(height * k);
-    const g = canvas.getContext("2d");
-    if (g) {
-      levels.forEach((rings, l) => {
-        g.beginPath();
-        for (const r of rings) { for (let i = 0; i < r.length; i += 2) g[i ? "lineTo" : "moveTo"]((r[i] - box.x0) * k, (r[i + 1] - box.y0) * k); g.closePath(); }
-        g.fillStyle = t.land[l]; g.fill("evenodd");
-      });
-      const s = new Sprite(Texture.from(canvas));
-      s.position.set(box.x0, box.y0); s.width = width; s.height = height;
-      this.land.addChild(s);
-    }
-    const trace = (rings: Float32Array[]) => { for (const r of rings) { this.lines.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) this.lines.lineTo(r[i], r[i + 1]); this.lines.lineTo(r[0], r[1]); } };
-    this.lines.clear();
-    levels.forEach((rings, l) => { if (l && l % 4) trace(rings); });
-    this.lines.stroke({ width: 0.5, color: t.contour, alpha: t.contourAlpha });
-    levels.forEach((rings, l) => { if (l && l % 4 === 0) trace(rings); });  // every fourth line is drawn heavier, as on any survey map
-    this.lines.stroke({ width: 1, color: t.contour, alpha: t.contourAlpha * 1.25 });
-    if (levels[0]) { trace(levels[0]); this.lines.stroke({ width: 1.1, color: t.coast, alpha: 1 }); }
-    const xy = w.xy, line = (a: number, b: number) => this.lines.moveTo(xy[2 * a], xy[2 * a + 1]).lineTo(xy[2 * b], xy[2 * b + 1]);
-    const home = new Map(w.territories.flatMap((x, g) => x.nodes.map((i) => [i, g] as const)));
-    for (const near of [true, false]) {  // links inside a territory, then the fainter long ones between them
-      const some = w.links.filter(([a, b]) => (home.get(a) === home.get(b)) === near);
-      if (some.length) { for (const [a, b] of some) line(a, b); this.lines.stroke({ width: 0.55, color: t.link, alpha: t.linkAlpha * (near ? 1 : 0.45) }); }
-    }
-    if (w.piers.length) { for (const [a, b] of w.piers) line(a, b); this.lines.stroke({ width: 0.6, color: t.port, alpha: 0.45 }); }
-    this.dots.clear();
-    const each = (kind: MapNode["kind"], draw: (x: number, y: number, r: number) => void) => w.nodes.forEach((n, i) => { if (n.kind === kind) draw(xy[2 * i], xy[2 * i + 1], n.r); });
-    each("note", (x, y, r) => this.dots.circle(x, y, r)); this.dots.fill({ color: t.node });
-    each("tool", (x, y, r) => this.dots.circle(x, y, r)); this.dots.fill({ color: t.port, alpha: 0.75 });
-    each("home", (x, y, r) => { this.dots.circle(x, y, r).stroke({ width: 1.3, color: t.node }); this.dots.circle(x, y, r * 0.38).fill({ color: t.node }); });
-    each("port", (x, y, r) => this.dots.rect(x - r, y - r, 2 * r, 2 * r).fill({ color: t.port }));
+    const image = document.createElement("canvas");
+    image.width = Math.ceil(width * k); image.height = Math.ceil(height * k);
+    const g = image.getContext("2d");
+    if (g) levels.forEach((rings, l) => {
+      g.beginPath();
+      for (const r of rings) { for (let i = 0; i < r.length; i += 2) g[i ? "lineTo" : "moveTo"]((r[i] - box.x0) * k, (r[i + 1] - box.y0) * k); g.closePath(); }
+      g.fillStyle = t.land[l]; g.fill("evenodd");
+    });
+    const xy = w.xy, home = new Map(w.territories.flatMap((x, g) => x.nodes.map((i) => [i, g] as const)));
+    const outline = (rings: Float32Array[]) => rings.flatMap((r) => { const out: number[] = []; for (let i = 0; i < r.length; i += 2) out.push(r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length]); return out; });
+    const ties = (some: [number, number][]) => some.flatMap(([a, b]) => [xy[2 * a], xy[2 * a + 1], xy[2 * b], xy[2 * b + 1]]);
+    const inside = ([a, b]: [number, number]) => home.get(a) === home.get(b), far = w.links.filter((l) => !inside(l));
+    // The long links between territories are only a hint of traffic: the more there are, the fainter each one is.
+    const hint = 0.45 * Math.min(1, Math.sqrt(120 / Math.max(1, far.length)));
+    const lines: Lines[] = [
+      { at: outline(levels.filter((_, l) => l && l % 4).flat()), width: 0.5, color: rgb(t.contour), alpha: t.contourAlpha },
+      { at: outline(levels.filter((_, l) => l && l % 4 === 0).flat()), width: 1, color: rgb(t.contour), alpha: Math.min(1, t.contourAlpha * 1.25) },  // every fourth line is heavier, as on any survey map
+      { at: outline(levels[0] ?? []), width: 1.1, color: rgb(t.coast), alpha: 1 },
+      { at: ties(w.links.filter(inside)), width: 0.55, color: rgb(t.link), alpha: t.linkAlpha },
+      { at: ties(far), width: 0.55, color: rgb(t.link), alpha: t.linkAlpha * hint },
+      { at: ties(w.piers), width: 0.6, color: rgb(t.port), alpha: 0.45 },
+    ];
+    const each = (kind: MapNode["kind"], scale = 1) => w.nodes.flatMap((n, i) => (n.kind === kind ? [xy[2 * i], xy[2 * i + 1], n.r * scale] : []));
+    const marks: Marks[] = [
+      { at: each("note"), shape: "disc", color: rgb(t.node), alpha: 1 }, { at: each("tool"), shape: "disc", color: rgb(t.port), alpha: 0.75 },
+      { at: each("home"), shape: "ring", color: rgb(t.node), alpha: 1 }, { at: each("home", 0.38), shape: "disc", color: rgb(t.node), alpha: 1 },
+      { at: each("port"), shape: "square", color: rgb(t.port), alpha: 1 },
+    ];
+    this.gl.setScene({ picture: g && levels.some((r) => r.length) ? { image, x: box.x0, y: box.y0, width, height } : null,
+                       lines: lines.filter((l) => l.at.length), marks: marks.filter((m) => m.at.length) });
   }
 
   // ---- names --------------------------------------------------------------------------------------------------------
@@ -184,7 +179,7 @@ export class MapView {
   }
 
   private placeNames(): void {
-    const { x: vx, y: vy, s } = this.view, W = this.app.screen.width, H = this.app.screen.height, zoom = s / this.whole;
+    const { x: vx, y: vy, s } = this.view, W = this.screen.width, H = this.screen.height, zoom = s / this.whole;
     const taken: [number, number, number, number][] = [];
     const order = new Map([...this.lit].map((i, k) => [i, k] as const)), nodeOf = this.nodeOf, turn = (n: Name) => { const i = nodeOf.get(n); return i === undefined ? Infinity : order.get(i) ?? Infinity; };
     // Off-screen names are dropped before the sort: on a big Vault that is nearly all of them.
@@ -240,7 +235,7 @@ export class MapView {
   // ---- camera -------------------------------------------------------------------------------------------------------
 
   private free() {
-    const i = this.insets, w = Math.max(80, this.app.screen.width - i.left - i.right), h = Math.max(80, this.app.screen.height - i.top - i.bottom);
+    const i = this.insets, w = Math.max(80, this.screen.width - i.left - i.right), h = Math.max(80, this.screen.height - i.top - i.bottom);
     return { x: i.left, y: i.top, w, h, cx: i.left + w / 2, cy: i.top + h / 2 };
   }
 
@@ -297,7 +292,7 @@ export class MapView {
 
   // ---- frames -------------------------------------------------------------------------------------------------------
 
-  private request(): void { if (!this.raf && !this.gone && this.app) this.raf = requestAnimationFrame(this.frame); }
+  private request(): void { if (!this.raf && !this.gone && this.gl) this.raf = requestAnimationFrame(this.frame); }
 
   private frame = (now: number): void => {
     this.raf = 0;
@@ -312,15 +307,18 @@ export class MapView {
       this.view = p >= 1 ? to : { s, x: f.cx - cx * s, y: f.cy - cy * s };
       if (p >= 1) this.flight = null;
     }
-    if (this.stale) this.rebuild();
-    this.root.position.set(this.view.x, this.view.y); this.root.scale.set(this.view.s);
-    this.placeNames();
-    Ticker.system.update(now);
-    this.app.renderer.render(this.app.stage);
-    this.frames++;
-    this.onView?.();
+    this.draw();
     if (this.flight || this.hand) this.request(); else this.last = 0;
   };
+
+  private draw(): void {
+    if (!this.world) return;
+    if (this.stale) this.rebuild();
+    this.placeNames();
+    this.gl.draw(this.view);
+    this.frames++;
+    this.onView?.();
+  }
 
   // ---- the hand on the map ---------------------------------------------------------------------------------------------
 
@@ -332,7 +330,7 @@ export class MapView {
   }
 
   private bind(): void {
-    const c = this.app.canvas, on = (ev: string, fn: (e: any) => void, o?: AddEventListenerOptions) => { c.addEventListener(ev, fn, o); this.cleanup.push(() => c.removeEventListener(ev, fn, o)); };
+    const c = this.gl.canvas, on = (ev: string, fn: (e: any) => void, o?: AddEventListenerOptions) => { c.addEventListener(ev, fn, o); this.cleanup.push(() => c.removeEventListener(ev, fn, o)); };
     const local = (e: PointerEvent | WheelEvent) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
     const down = new Map<number, readonly [number, number]>();
     let moved = 0;
@@ -370,6 +368,6 @@ export class MapView {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.ro?.disconnect(); this.cleanup.forEach((f) => f());
     this.names.forEach((n) => n.el?.remove()); this.hoverName.remove();
-    if (this.app) this.app.destroy(true, { children: true, texture: true });
+    this.gl.destroy();
   }
 }

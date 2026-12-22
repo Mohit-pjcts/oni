@@ -139,8 +139,9 @@ export function MapStage({ api, bus, column, open, onOpen }: {
     };
 
     void (async () => {
-      const v = await MapView.create(host.current!, names.current!, readTheme());
-      if (dead) { v.destroy(); return; }
+      let v: MapView;
+      try { v = MapView.create(host.current!, names.current!, readTheme()); }
+      catch (e) { console.warn("The map cannot be drawn here:", e); setMissing(true); return; }
       view = map.current = v;
       v.onView = layout;
       v.onHand = () => { if (follow.current) setFollow(false); };
