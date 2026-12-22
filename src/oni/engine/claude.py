@@ -3,7 +3,7 @@
 Responsibilities:
 - build isolated :class:`ClaudeAgentOptions` (no inherited plugins/MCP servers/settings,
   billing keys stripped, oni-tools mounted over HTTP, a ``researcher`` quarantine subagent);
-- wire the taint gate: a PostToolUse hook marks the turn tainted, ``can_use_tool`` asks;
+- put the shared gate (:mod:`oni.engine.gate`) behind the SDK's hooks and ``can_use_tool``;
 - translate SDK messages into Oni :class:`~oni.events.Event` objects;
 - keep the Thread's transcript and ``session_id`` current so turns resume cheaply and a
   lost session or an engine switch can be rebuilt from Oni's own transcript;
@@ -44,13 +44,13 @@ from oni.activity import result_text, vault_touch
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, engine_env, get_settings
 from oni.engine.base import TurnRequest, record_user, take_carryover
+from oni.engine.gate import NO_WEB, Gate
 from oni.events import Event
 from oni.outage import ENGINE, OUTAGE_KINDS, RATE_LIMIT, failure_kind
 from oni.phone import action_for
-from oni.policy import UNTRUSTED_BUILTINS, TurnState, decide, taint_reason
+from oni.policy import TurnState
 from oni.spaces import load_trusted
 from oni.threads import ThreadStore
-from oni.tools.stage_tools import final_screen_input
 from oni.usage import UsageTracker
 
 log = logging.getLogger(__name__)
@@ -122,19 +122,16 @@ class ClaudeEngine:
         """Isolated options for one turn. Pure apart from reading prompt files."""
         scratch = Path(cwd) if cwd else self.settings.data_dir / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
-        trusted = load_trusted(self.settings.vault_dir)
+        gate = Gate(state, self.approvals, self.threads, emit, load_trusted(self.settings.vault_dir))
 
         async def pre_tool_use(input_data, tool_use_id, context):
-            # Quarantine: only the researcher subagent may touch the web.
-            if input_data.get("tool_name") in UNTRUSTED_BUILTINS and not input_data.get("agent_id"):
+            # Checked here too: the CLI can allow a web tool by itself, without asking can_use_tool.
+            if gate.quarantined(input_data.get("tool_name", ""), input_data.get("agent_id")):
                 return {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": (
-                            "The main agent has no web access. Delegate this to the "
-                            "`researcher` subagent and use its summary."
-                        ),
+                        "permissionDecisionReason": NO_WEB,
                     }
                 }
             # A turn ends when the main agent stops talking, and a background subagent's result would arrive after
@@ -152,45 +149,15 @@ class ClaudeEngine:
             return {}
 
         async def post_tool_use(input_data, tool_use_id, context):
-            if input_data.get("agent_id"):  # a quarantine reader: its raw reads stay isolated
-                return {}
-            reason = taint_reason(input_data.get("tool_name", ""), input_data.get("tool_input"),
-                                  response=input_data.get("tool_response"), trusted=trusted)
-            if reason:
-                first = state.mark(reason)
-                self.threads.add_taint(state.thread_id, reason)  # taint lasts for the session, not the turn
-                if first:
-                    await emit(Event("taint", {"tool": input_data.get("tool_name"), "reason": reason}))
+            await gate.after(input_data.get("tool_name", ""), input_data.get("tool_input"), input_data.get("tool_response"),
+                             input_data.get("agent_id"))
             return {}
 
         async def can_use_tool(tool_name, tool_input, ctx):
-            if tool_name in UNTRUSTED_BUILTINS and not ctx.agent_id:
-                return PermissionResultDeny(
-                    message="The main agent has no web access; use the `researcher` subagent."
-                )
-            decision = decide(tool_name, tool_input, state)
-            if decision.kind == "allow":
-                return PermissionResultAllow()
-            if decision.kind == "deny":
-                return PermissionResultDeny(message=decision.reason)
-            if tool_name.endswith("iphone_confirm"):
-                # Show what Stage itself says the final screen is, and pin the approval to that exact screen.
-                try:
-                    tool_input = await final_screen_input(tool_input)
-                except Exception as exc:  # noqa: BLE001 - fail closed: if the screen cannot be shown, the tap must not happen
-                    return PermissionResultDeny(message=f"Cannot confirm: {exc}")
-            approved = await self.approvals.request(
-                state.thread_id,
-                tool_name,
-                tool_input,
-                decision.reason,
-                emit,
-                voice_approvable=decision.voice_approvable,
-                taint_only=decision.taint_only,
-            )
-            if approved:
-                return PermissionResultAllow(updated_input=tool_input)
-            return PermissionResultDeny(message="Mohit declined this action.")
+            ruling = await gate.before(tool_name, tool_input, ctx.agent_id)
+            if ruling.allowed:
+                return PermissionResultAllow(updated_input=ruling.input)
+            return PermissionResultDeny(message=ruling.message)
 
         oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url}
         if space:

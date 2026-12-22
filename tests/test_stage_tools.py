@@ -173,7 +173,7 @@ async def test_engine_shows_stage_state_on_the_card_and_runs_the_approved_input(
 
     from claude_agent_sdk import AssistantMessage, TextBlock, ToolPermissionContext
 
-    import oni.engine.claude as eng
+    from oni.engine import gate
     from oni.engine.base import TurnRequest
 
     from .fakes import result
@@ -182,7 +182,7 @@ async def test_engine_shows_stage_state_on_the_card_and_runs_the_approved_input(
     async def fake_final(tool_input):
         return {"run_id": "p1", "seq": 2, "button": "Place order", "details": "HK$88"}
 
-    monkeypatch.setattr(eng, "final_screen_input", fake_final)
+    monkeypatch.setattr(gate, "final_screen_input", fake_final)
     seen = {}
 
     async def script(options, client):
