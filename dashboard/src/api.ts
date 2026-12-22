@@ -15,8 +15,15 @@ export interface Health {
   engine: string;
   active_turns: string[];
   usage: { five_hour: number | null; seven_day: number | null; status: string | null; resets_at: number | null };
+  /** Automations and the brief wait. */
   defer_background: boolean;
-  outage?: Outage | null;  // absent on a backend from before outages were tracked
+  /** Work only Claude does waits: the memory pass and the Working Logs. */
+  defer_housekeeping: boolean;
+  outage: Outage | null;
+  /** Who answers a message sent now, and why Claude would not. */
+  answering: "claude" | "codex";
+  claude_blocked: "login" | "rate_limit" | null;
+  codex: { available: boolean; ready: boolean; back_at: number | null };
 }
 /** Claude cannot run: `login` needs Mohit, `engine` clears by itself. Times are unix seconds. */
 export interface Outage { kind: "login" | "engine"; since: number; message: string; next_probe_at: number }
@@ -24,6 +31,14 @@ export interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
 export type NewAutomation = Pick<Automation, "name" | "goal" | "hour" | "pre_approved">;
+/** Something you asked Oni to do at a set time. Times are unix seconds. */
+export interface ScheduledTask {
+  id: string; prompt: string; run_at: number; repeat: "" | "daily" | "weekdays" | "weekly"; space: string | null;
+  status: "pending" | "running" | "done" | "failed" | "missed" | "cancelled";
+  last_run: number | null; last_status: string | null;
+  note: string;  // why the latest run did not end well
+  held: string | null;  // why a task that is due has not started
+}
 export interface BriefSettings { enabled: boolean; hour: number; quiet_start: number; quiet_end: number }
 export interface AlertSettings { enabled: boolean; quiet_start: number; quiet_end: number; lead_minutes: number }
 export interface AlertEntry { id: number; created_at: number; text: string; delivered: number; note: string }
@@ -104,6 +119,9 @@ export class OniApi {
   runAutomation = (id: string) => this.json<{ status: string; text: string; error: string | null }>(`/automations/${id}/run`, "POST");
   automationRuns = (id: string) => this.json<AutomationRun[]>(`/automations/${id}/runs`);
   deleteAutomation = (id: string) => this.json<void>(`/automations/${id}`, "DELETE");
+
+  tasks = () => this.json<{ pending: ScheduledTask[]; running: ScheduledTask[]; past: ScheduledTask[] }>("/tasks");
+  cancelTask = (id: string) => this.json<ScheduledTask>(`/tasks/${id}`, "DELETE");
 
   voiceSession = () => this.json<{ signed_url: string; credits_left: number }>("/voice/session");
   voiceCredits = () => this.json<{ credits_left: number; floor: number; low: boolean }>("/voice/credits");

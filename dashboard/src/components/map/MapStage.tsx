@@ -124,7 +124,9 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       if (!view || !col?.width || !host.current?.clientWidth) return;  // another page or reading mode is up: the map keeps its place
       stage.current?.style.setProperty("--free", `${col.left}px`);
       const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: 5 * rem, left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : 3 * rem });
+      // A notice lies on the map's top corner: the land moves down from under it.
+      const said = phone || open_.current ? 0 : document.querySelector(".notices")?.getBoundingClientRect().bottom ?? 0;
+      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : said > 5 * rem ? 4.75 * rem : 3 * rem });
       drawLeader();
     };
     const load = async () => {
@@ -132,8 +134,10 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       if (dead) return;
       if (!vault && !agents) { setMissing(true); return; }
       const col = column.current?.getBoundingClientRect(), phone = isPhone();
-      const w = phone ? window.innerWidth : (col?.left ?? window.innerWidth / 2) - 74, h = phone ? (col?.top ?? 200) : window.innerHeight - 100;
-      const next = await buildAtlas(vault, agents, spaces, h / Math.max(1, w));
+      // On a phone the land takes the shape of the opened map: the strip above the conversation only ever shows a part of it.
+      const w = phone ? window.innerWidth - 16 : (col?.left ?? window.innerWidth / 2) - 74, h = window.innerHeight - (phone ? 160 : 100);
+      // The harbours on both sides take their width from it, so the land itself must be slimmer than the window.
+      const next = await buildAtlas(vault, agents, spaces, (h / Math.max(1, w)) * (phone ? 1.6 : 1));
       if (dead || !view) return;
       atlas = next; pins.forEach((el) => el.remove()); pins.clear();
       view.setWorld(next.world); measure(); sync(); view.settle();
@@ -156,7 +160,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
     const off = mapLink.subscribe(sync);
     const offBus = bus.subscribe((e) => { if (e.type === "vault_touch" && e.data.kind === "write") { clearTimeout(reload); reload = setTimeout(() => void load(), 1500); } });
     const ro = new ResizeObserver(measure);
-    if (column.current) ro.observe(column.current);
+    for (const el of [column.current, document.querySelector(".notices")]) if (el) ro.observe(el);
     window.addEventListener("scroll", drawLeader, true); window.addEventListener("resize", measure);
     // The transcript grows and folds without scrolling: keep the leader on its line.
     const grow = new MutationObserver(() => requestAnimationFrame(drawLeader));

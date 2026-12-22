@@ -7,12 +7,13 @@ npm ci
 npm run dev            # on :5173, talking to a backend on :8765
 npm run build:served   # what the backend serves
 npm test               # logic and components, in Node
-npm run test:browser   # the main flows in real Chrome, against scripts/demo_stack.py
+npm run test:browser   # the main flows in real Chrome, against scripts/demo_stack.py (about 50 s)
 npm run lint
 ```
 
 `npm run test:browser` starts the demo stack itself: the real backend with invented data and a scripted engine, so it needs no
-Claude and sends nothing. It uses `../.venv/bin/python`; set `ONI_PYTHON` for another one.
+Claude and sends nothing. It uses `../.venv/bin/python`; set `ONI_PYTHON` for another one. Each file in `e2e/` has a stack and a
+Chrome of its own and four files run at a time, so a new test goes into the file it belongs to, or a new file if that one is slow.
 
 ## The design system
 
@@ -55,10 +56,13 @@ and on a phone the places move to the bottom. Space tabs are measured, and those
 - `src/components/stream`: the conversation. `model.ts` is its state as a pure reducer; `useStream.ts` is the one event connection.
 - `src/components/map` and `src/graph`: the map. A worker lays the notes out (`atlas.ts`) and a small WebGL renderer draws them (`gl.ts`).
 - `src/components/<page>`: one folder for each page. `lib/panel.ts` loads a page's data and refreshes it while the page is open.
+- `src/components/chat/gate`: what a question from Oni shows of the action it asks about, one body for each kind of tool.
+- `src/components/EngineNotice.tsx`: who answers when Claude cannot, why, what waits and until when. Calm while Codex answers.
 - `src/lib`: the API clients, shortcuts, remembered settings, theme and scale.
 
 An answer arrives as `turn.delta` events, which are never stored. The whole text that follows replaces them, so a reload shows only
-what Oni really recorded. Drafts, unsent messages, the open Space, reading mode and your place in the conversation stay in this browser.
+what Oni really recorded. Before the first word, `turn.doing` says what Oni is at. Going to the message box calls `/stream/warm`, so the
+first word comes sooner. Drafts, unsent messages, the open Space, reading mode and your place in the conversation stay in this browser.
 
 ## Keys
 

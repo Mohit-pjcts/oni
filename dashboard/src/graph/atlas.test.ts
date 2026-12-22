@@ -21,6 +21,15 @@ describe("layoutNotes", () => {
   });
 });
 
+it("fills a phone's tall screen, and does not grow taller at every visit", () => {
+  const ratio = (xy: Float32Array) => { const b = boundsOf(xy); return (b.y1 - b.y0) / (b.x1 - b.x0); };
+  const tall = { ...input, aspect: 3 }, first = layoutNotes(tall);
+  expect(ratio(first)).toBeGreaterThan(ratio(layoutNotes({ ...input, aspect: 2 })));
+  let again = first;
+  for (let i = 0; i < 4; i++) again = layoutNotes({ ...tall, seed: again });
+  expect(ratio(again)).toBeLessThan(ratio(first) * 1.15);
+});
+
 it("draws closed contours that shrink with height", () => {
   const { levels } = relief([0, 0, 10, 0, 0, 10], [1, 1, 1], [0.2, 1.5]);
   expect(levels.map((l) => l.length)).toEqual([1, 1]);

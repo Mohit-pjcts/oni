@@ -57,9 +57,9 @@ function value(input: Record<string, unknown>, key: string): string {
 
 /** "verb rest" for a call, with its inputs filled in. A tool with no entry is described from its own name. */
 function plain(name: string, input: unknown): [string, string] {
-  const short = shortTool(name).split(":").pop()!, f = fields(input);
-  const template = DOES[short] ?? short.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
-  const filled = DOES[short]
+  const short = shortTool(name).split(":").pop()!, f = fields(input), known = Object.hasOwn(DOES, short);
+  const template = known ? DOES[short] : short.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+  const filled = known
     ? template.replace(/\$(\w+)(!?)/g, (_, k: string, bare: string) => { const v = clip(value(f, k), 60); return !v ? "\0" : bare ? v : `“${v}”`; })
       .replace(/(?:: | for | in | to | from | on )?\0/g, "").trim()
     : `use ${template}`;
@@ -103,6 +103,9 @@ export function say(c: Call): Said {
   }
   return { text: cap(past(verb)) + rest, gist: gist(c.name, c.preview) };
 }
+
+/** What Oni has just started on, before the call itself is here: "Searching your notes", without what it searches for. */
+export const about = ({ what, tool }: { what: "thinking" | "tool"; tool: string | null }) => (what === "tool" && tool ? say({ name: tool, input: null, preview: null, status: "pending" }).text.replace(/ {2,}/g, " ") : what === "tool" ? "Working" : "Thinking");
 
 /** The question an approval asks, and the words on its two buttons: the button says what pressing it does. */
 export function question(name: string, input: unknown): { title: string; yes: string; no: string } {

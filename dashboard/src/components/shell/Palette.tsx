@@ -59,7 +59,7 @@ export function Palette({ onClose, go, onReading, onMap, onHelp, reading }: { on
     <Dialog title="Find a place, a Space or a command" bare onClose={onClose} className="palette" width="40rem" testId="palette">
       <label className="palette-input"><Search aria-hidden /><span className="sr-only">Find</span>
         <input data-autofocus type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={rows[pick] ? `cmd-${rows[pick].id}` : undefined} autoComplete="off" spellCheck={false}
-               value={text} placeholder="Go somewhere, open a Space, do something" onChange={(e) => { setText(e.target.value); setAt(0); }}
+               value={text} placeholder="Place, Space or command" onChange={(e) => { setText(e.target.value); setAt(0); }}
                onKeyDown={(e) => {
                  if (e.key === "ArrowDown") { e.preventDefault(); setAt((pick + 1) % rows.length); }
                  else if (e.key === "ArrowUp") { e.preventDefault(); setAt((pick - 1 + rows.length) % rows.length); }

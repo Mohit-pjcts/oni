@@ -75,6 +75,40 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run build
 
+  browser:
+    name: Dashboard in Chrome (demo stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Install uv
+        run: pipx install "uv==$UV_VERSION"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-${{ runner.os }}-
+      # The real backend runs behind the pages, with invented data and a scripted engine: no login, no key, nothing is sent.
+      - name: Install the backend from the lockfile
+        run: uv sync --locked --extra dev
+      - name: Install the dashboard from the lockfile
+        run: npm ci
+        working-directory: dashboard
+      # GitHub's Ubuntu image has Chrome; fetch it should that ever change.
+      - name: Chrome
+        run: google-chrome --version || npx playwright-core install --with-deps chrome
+        working-directory: dashboard
+      - name: Browser tests
+        run: npm run test:browser
+        working-directory: dashboard
+
   secrets:
     name: Secret scan (full history)
     runs-on: ubuntu-latest

@@ -3,14 +3,13 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftRight, CircleAlert, CirclePause } from "lucide-react";
 import type { OnstageEntry } from "@/lib/api";
-import { gatePayload } from "@/lib/api";
 import { shortTool, streamApi, type ConversationTurn, type StreamApproval, type StreamMessage } from "@/lib/stream";
 import { InterruptGate } from "@/components/chat/InterruptGate";
 import { Markdown } from "@/components/chat/Markdown";
 import { plainError } from "@/components/ui/State";
 import { mapLink, placeOf } from "@/components/map/link";
 import { STOPPED, switched, type LiveStep, type LiveTurn, type Outgoing, type StepStatus } from "./model";
-import { clip, say, taskTitle, untrusted, unwrap } from "./say";
+import { about, clip, say, taskTitle, untrusted, unwrap } from "./say";
 import { SpaceChip } from "./SpaceChip";
 
 // Only a step that worked on a screen needs these, and only once it is opened.
@@ -84,6 +83,14 @@ function Diff({ input }: { input: Record<string, unknown> }) {
   return <>{edits.slice(0, 6).map((e, i) => <pre key={i} className="step-output">{lines(e.old_string, "−", "is-removed")}{lines(e.new_string, "+", "is-added")}</pre>)}</>;
 }
 
+/** A value in words: "app: Numbers, goal: Export the bill". Only what is nested deeper stays as it was sent. */
+export function inWords(v: unknown, depth = 0): string {
+  if (typeof v !== "object" || v === null) return String(v ?? "none");
+  if (depth > 1) return JSON.stringify(v);
+  if (Array.isArray(v)) return v.map((x) => inWords(x, depth + 1)).join(v.some((x) => typeof x === "object") ? "\n" : ", ") || "none";
+  return Object.entries(v).map(([k, x]) => `${k.replace(/_/g, " ")}: ${inWords(x, depth + 1)}`).join(", ");
+}
+
 /** Everything the call was given and gave back: names and values, not JSON. */
 function Detail({ step }: { step: ToolStep }) {
   const input = (step.input && typeof step.input === "object" ? step.input : {}) as Record<string, unknown>;
@@ -94,7 +101,7 @@ function Detail({ step }: { step: ToolStep }) {
     <div className="step-detail">
       <dl>
         <div><dt>Tool</dt><dd><code>{shortTool(step.name)}</code>{step.agent && " used by the researcher"}</dd></div>
-        {Object.entries(input).filter(([k]) => !(edit && /_string$|^edits$/.test(k))).map(([k, v]) => <div key={k}><dt>{k.replace(/_/g, " ")}</dt><dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}
+        {Object.entries(input).filter(([k]) => !(edit && /_string$|^edits$/.test(k))).map(([k, v]) => <div key={k}><dt>{k.replace(/_/g, " ")}</dt><dd>{inWords(v)}</dd></div>)}
       </dl>
       {edit && <Diff input={input} />}
       <pre className="step-output">{output || (step.status === "pending" ? "Still running" : "Nothing was recorded")}</pre>
@@ -211,14 +218,14 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
       {blocks}
       {approvals.map((a) => (
         <div key={a.id} data-testid="inline-approval" data-gate={message.id}>
-          <InterruptGate payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} taintOnly={a.taint_only} who={whoIs(steps, (a.input as Record<string, unknown> | null)?.recipient)}
+          <InterruptGate tool={a.tool} input={a.input} reason={a.reason} taintOnly={a.taint_only} who={whoIs(steps, (a.input as Record<string, unknown> | null)?.recipient)}
                          onApprove={() => onAnswer(a.id, true)} onDecline={() => onAnswer(a.id, false)} />
         </div>
       ))}
       {ending && <Ended icon={ending.icon} title={ending.title}>{ending.text}</Ended>}
       {running && approvals.length === 0 && (
         <p className="turn-status" role="status">
-          <i className="live-dot" aria-hidden />{live?.doing ? (live.doing === "thinking" ? "Thinking" : "Working") : writing ? "Writing" : last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
+          <i className="live-dot" aria-hidden />{live?.doing ? about(live.doing) : writing ? "Writing" : last?.kind === "tool" && last.status === "pending" ? "Working" : last?.kind === "thinking" || !last ? "Thinking" : "Working"}
           {onStop && <button type="button" className="link" onClick={onStop}>Stop</button>}
         </p>
       )}

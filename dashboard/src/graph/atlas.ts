@@ -20,11 +20,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const territory = (count: number) => 15 * Math.sqrt(count) + 16;
 
 /** Positions (x,y pairs) for every note. Deterministic: the same Vault always gives the same map. */
-export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInput): Float32Array {
+export function layoutNotes({ n, links, group, groups, aspect, seed: kept }: AtlasInput): Float32Array {
+  // Hills packed by forces stay about twice as tall as wide at most. A phone's screen is taller: there the rows of hills move apart.
+  const apart = clamp(1 + (aspect - 2) * 0.3, 1, 1.4), seed = kept && apart > 1 ? Array.from(kept, (v, i) => (i % 2 ? v / apart : v)) : kept;
   const count = new Array<number>(groups).fill(0);
   for (const g of group) count[g]++;
   const known = (i: number) => !!seed && Number.isFinite(seed[2 * i]) && Number.isFinite(seed[2 * i + 1]);
-  const a = Math.min(2.2, Math.max(0.45, aspect)), big = n > 600;
+  const a = Math.min(3.2, Math.max(0.45, aspect)), big = n > 600;
 
   // 1. the territories, as big circles; a kept map holds on to the centres it had
   const centres: N[] = Array.from({ length: groups }, (_, i) => {
@@ -84,7 +86,7 @@ export function layoutNotes({ n, links, group, groups, aspect, seed }: AtlasInpu
   }
 
   const out = new Float32Array(2 * n);
-  for (const d of nodes) { out[2 * d.i] = d.x!; out[2 * d.i + 1] = d.y!; }
+  for (const d of nodes) { out[2 * d.i] = d.x!; out[2 * d.i + 1] = d.y! * apart; }
   return out;
 }
 

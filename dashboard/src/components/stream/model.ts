@@ -14,7 +14,7 @@ export interface LiveTurn { status: "queued" | "running" | "done" | "error"; tur
    *  nothing, so words are held until the block they belong to is whole. */
   fresh?: boolean;
   /** What Oni has just started on, before there is a step to show for it. Live only, like the words. */
-  doing?: "thinking" | "tool" | null }
+  doing?: { what: "thinking" | "tool"; tool: string | null } | null }
 /** Something you sent that Oni has not confirmed yet, or that never arrived. */
 export interface Outgoing { key: string; text: string; space: string | null; files: string[]; at: number; error: string | null }
 export interface Suggestion { messageId: number; name: string; description: string }
@@ -81,7 +81,7 @@ function onTurnEvent(state: StreamState, e: StreamEvent): StreamState {
   }
   if (kind === "approval_resolved") return { ...state, approvals: state.approvals.filter((x) => x.id !== d.id) };
   if (id === null) return state;
-  if (kind === "doing") return withTurn(state, id, (t) => ({ ...t, doing: d.what === "tool" ? "tool" : "thinking" }));
+  if (kind === "doing") return withTurn(state, id, (t) => ({ ...t, doing: { what: d.what === "tool" ? "tool" : "thinking", tool: d.tool ?? null } }));
   if (state.live[id]?.doing) state = withTurn(state, id, (t) => ({ ...t, doing: null }));
   switch (kind) {
     case "delta": {
@@ -212,7 +212,7 @@ export function reduce(state: StreamState, action: Action): StreamState {
           if (e.message_id === null) return state;
           let s = withTurn(state, e.message_id, (t) => ({ ...t, status: t.status === "error" ? "error" : "done", endedAt: t.endedAt ?? e.ts }));
           if (matches(f, e.space) && e.data.reply_id) {
-            const m: StreamMessage = { id: e.data.reply_id, thread_id: "", role: "assistant", content: e.data.content ?? "", engine: null,
+            const m: StreamMessage = { id: e.data.reply_id, thread_id: "", role: "assistant", content: e.data.content ?? "", engine: e.data.engine ?? null,
                                        created_at: e.ts, channel: null, turn_id: s.live[e.message_id]?.turnId ?? null, reply_to: e.message_id, space: e.space ?? "none" };
             s = { ...s, messages: upsertMessage(s.messages, m) };
           }

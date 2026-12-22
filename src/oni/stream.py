@@ -552,7 +552,8 @@ class SpaceStream:
             await asyncio.gather(run.task, return_exceptions=True)
         reply = self.threads.reply_of(item.message_id)
         self.publish("reply", item.space, {"role": "assistant", "content": reply.content if reply else "",
-                                           "reply_id": reply.id if reply else None}, item.message_id)
+                                           "reply_id": reply.id if reply else None,
+                                           "engine": reply.engine if reply else None}, item.message_id)
         try:
             self._maybe_rollover(item.space, session.id)
         except Exception:  # housekeeping: it cannot turn a finished message into a failed one

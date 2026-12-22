@@ -133,6 +133,8 @@ async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_
     dist.mkdir()
     (dist / "index.html").write_text("<html>oni dashboard</html>")
     (dist / "manifest.webmanifest").write_text("{}")
+    (dist / "assets").mkdir()
+    (dist / "assets/index-a1b2.js").write_text("let oni = 1;" * 500)
     monkeypatch.setenv("ONI_DASHBOARD_DIR", str(dist))
     from oni.config import get_settings
 
@@ -140,6 +142,9 @@ async def test_backend_serves_the_built_dashboard_without_shadowing_the_api(tmp_
     async with client(app) as c:
         assert "oni dashboard" in (await c.get("/")).text
         assert (await c.get("/manifest.webmanifest")).status_code == 200
+        script = await c.get("/assets/index-a1b2.js", headers={"accept-encoding": "gzip"})
+        assert script.headers["content-encoding"] == "gzip" and script.text == "let oni = 1;" * 500  # the phone's line is slow
+        assert "immutable" in script.headers["cache-control"] and (await c.get("/")).headers["cache-control"] == "no-cache"
         assert (await c.get("/health")).json()["status"] == "ok"  # API routes win over the static mount
         assert (await c.get("/threads")).status_code == 200
         assert (await c.get("/automations")).status_code == 403  # remote client still refused

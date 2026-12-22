@@ -89,6 +89,14 @@ class CodexUsage:
         return time.time() >= self.blocked_until and max(self._used(self.five_hour), self._used(self.weekly)) < 1
 
     @property
+    def back_at(self) -> float | None:
+        """While it cannot answer: when it may again (its own reset time, or the next try). None if it can."""
+        if self.ready:
+            return None
+        full = [w["resets_at"] for w in (self.five_hour, self.weekly) if w is not None and self._used(w) >= 1 and w["resets_at"]]
+        return max((t for t in (self.blocked_until, *full) if t > time.time()), default=None)
+
+    @property
     def plenty(self) -> bool:
         """Codex said within the last five minutes that there is enough left, so the next turn need not ask."""
         return self.ready and time.time() - self.seen_at < 300 and max(self._used(self.five_hour), self._used(self.weekly)) < 0.9

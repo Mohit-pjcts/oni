@@ -102,6 +102,50 @@ async def test_error_is_an_outage(demo):
         assert "error" in (await http.get("/cost")).json()["elevenlabs"]
 
 
+@pytest.mark.parametrize(("scenario", "answers", "why"), [("codex", "codex", "login"), ("limit", "codex", "rate_limit"), ("neither", "claude", "login")])
+async def test_claude_is_out_and_oni_says_who_answers(demo, scenario, answers, why):
+    app = demo.build_demo(scenario, speed=500, now=NOW)
+    async with app.router.lifespan_context(app), client(app) as http:
+        health = (await http.get("/health")).json()
+        assert (health["answering"], health["claude_blocked"]) == (answers, why)
+        assert (health["codex"]["back_at"] is not None) == (scenario == "neither")
+        sent = await app.state.stream.submit("what do my notes say")
+        await until(lambda: app.state.threads.message(sent["message_id"]).state in ("done", "failed"))
+        assert app.state.threads.message(sent["message_id"]).state == ("failed" if scenario == "neither" else "done")
+
+
+@pytest.mark.parametrize(("text", "why"), [("Use up the limit", "rate_limit"), ("Sign Claude out", "login")])
+async def test_claude_stops_half_way_codex_finishes_and_claude_comes_back(demo, text, why):
+    app = demo.build_demo("normal", speed=500, now=NOW)
+    async with app.router.lifespan_context(app), client(app) as http:
+        async def ask(words: str) -> list[str]:
+            live = app.state.stream.watch()
+            await app.state.stream.submit(words)
+            seen = []
+            while not seen or seen[-1]["type"] != "reply":
+                seen.append(await asyncio.wait_for(live.get(), 5))
+            app.state.stream.unwatch(live)
+            return [f"{e['data']['from']} to {e['data']['to']}" if e["type"] == "turn.engine_switch" else e["type"] for e in seen]
+
+        first = await ask(text)
+        assert first.index("turn.tool_use") < first.index("claude to codex") < first.index("turn.text")
+        assert (await http.get("/health")).json()["claude_blocked"] == why
+        assert "claude to codex" in await ask("Bring Claude back")
+        assert (await http.get("/health")).json()["claude_blocked"] is None
+        after = await ask("what do my notes say")
+        assert "claude to codex" not in after and "turn.doing" in after
+
+
+async def test_a_message_about_a_choir_is_offered_a_space(demo):
+    app = demo.build_demo("empty", speed=500, now=NOW)
+    async with app.router.lifespan_context(app):
+        live = app.state.stream.watch()
+        await app.state.stream.submit("I joined the harbour choir and rehearsals start on Monday evening")
+        while (event := await asyncio.wait_for(live.get(), 5))["type"] != "suggest_space":
+            pass
+        assert event["data"]["name"] == "Harbour Choir"
+
+
 async def test_busy_has_running_and_queued_turns_and_stop_ends_one(demo):
     app = demo.build_demo("busy", speed=200, now=NOW)
     async with app.router.lifespan_context(app):

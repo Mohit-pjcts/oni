@@ -14,28 +14,21 @@ import {
   runTally,
   sourceHint,
   taskCostUsd,
-  taskTone,
 } from "./stageSummary";
 
-// One Stage run, in full: a header (what was asked, where from, how it
-// ended, what it cost), then each task with its goal, result and a timeline
-// of every logged line — steps, helper calls, task_end — in the order Stage
-// wrote them. Presentational only: StageRunLoader fetches the detail, so the
-// same view serves the Stage tab's rows and a Backstage call in the
-// Conversation tab.
+// One Stage run: for each task what was asked, how it ended and what was done on the screen, in words. Everything Stage logged
+// (models, timings, controls, raw lines) is one press away and never dropped. StageRunLoader fetches the run.
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-sm text-ink-2">{label}</dt>
-      <dd className="break-words font-mono text-sm">{children}</dd>
+      <dd className="break-words text-sm">{children}</dd>
     </div>
   );
 }
 
-// Where a run came from. "api" — Oni started it — is tinted, since that's the
-// one that links a Stage run back to a conversation; the hover text spells
-// out all of them. (Chip takes no title of its own, hence the wrapper.)
+// Where a run came from; the hover text spells it out.
 export function SourceBadge({ source }: { source: string | null }) {
   return (
     <span title={sourceHint(source)} data-testid="stage-source">
@@ -54,11 +47,7 @@ function RunHeader({ summary, runLines }: { summary: StageRunSummary; runLines: 
   const totals = summary.totals;
 
   return (
-    <div
-      className="flex flex-col gap-3 rounded-lg border border-rule p-3"
-      data-testid="stage-run-header"
-    >
-      <p className="whitespace-pre-wrap break-words text-sm font-medium">{summary.command}</p>
+    <div className="flex flex-col gap-3" data-testid="stage-run-header">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
         <Fact label="Source">
           <SourceBadge source={summary.source} />
@@ -89,7 +78,7 @@ function RunHeader({ summary, runLines }: { summary: StageRunSummary; runLines: 
         {summary.client_run_id && <Fact label="Oni's run id">{summary.client_run_id}</Fact>}
       </dl>
       {runLines.length > 0 && (
-        <Disclosure label="raw run lines">
+        <Disclosure label="Raw run lines">
           <div className="flex flex-col gap-2">
             {runLines.map((line, index) => (
               <JsonBlock
@@ -106,65 +95,38 @@ function RunHeader({ summary, runLines }: { summary: StageRunSummary; runLines: 
   );
 }
 
-function TaskSection({ task, lines }: { task: StageTaskSummary; lines: StageLogLine[] }) {
-  const seconds = formatSeconds(task.seconds);
-  const cost = formatUsd(taskCostUsd(task));
-  const llmCount = llmCallCount(task);
-  const reasons = llmCallReasons(task);
+const OUTCOMES: Record<string, string> = { done: "Done", failed: "Failed", stopped: "Stopped", unfinished: "Not finished" };
 
+/** "Done in Numbers, 3 steps in 16.2 s, $0.005" */
+function outcome(task: StageTaskSummary): string {
+  const steps = typeof task.steps === "number" ? `${task.steps} ${task.steps === 1 ? "step" : "steps"}` : null;
+  const seconds = formatSeconds(task.seconds);
+  const how = OUTCOMES[task.status] ?? task.status;
+  return [`${how} in ${task.app}`, [steps, seconds].filter(Boolean).join(" in "), formatUsd(taskCostUsd(task))].filter(Boolean).join(", ");
+}
+
+function TaskSection({ task, lines }: { task: StageTaskSummary; lines: StageLogLine[] }) {
+  const did = lines.flatMap((line) => (line.type === "step" && "acted" in line && line.acted ? [String(line.acted)] : []));
   return (
-    <section
-      aria-label={`Task ${task.id}`}
-      className="flex flex-col gap-2 rounded-lg border border-rule p-3"
-      data-testid="stage-task"
-    >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="badge">{task.agent}</span>
-        <span className="font-mono text-sm">{task.app}</span>
-        <span className="badge" data-tone={BADGE[taskTone(task.status)]}>{task.status}</span>
-        <span className="ml-auto flex flex-wrap gap-x-3 font-mono text-sm text-ink-2">
-          {seconds && <span>{seconds}</span>}
-          {typeof task.steps === "number" && <span>{`${task.steps} steps`}</span>}
-          {cost && <span>{cost}</span>}
-        </span>
-      </div>
-      <p className="whitespace-pre-wrap break-words text-sm">{task.goal}</p>
-      {task.answer && (
-        <p className="whitespace-pre-wrap break-words text-sm">
-          <span className="mr-1.5 text-sm text-ink-2">Answer</span>
-          {task.answer}
-        </p>
-      )}
-      {task.exception && (
-        <p className="break-words text-sm text-alarm">
-          <span className="mr-1.5 text-sm">Failed</span>
-          {`${task.exception.code} — ${task.exception.reason}`}
-        </p>
-      )}
-      {llmCount > 0 &&
-        (reasons.length > 0 ? (
-          <Disclosure label={`${llmCount} LLM call${llmCount === 1 ? "" : "s"}`}>
-            <ol className="list-decimal pl-5 font-mono text-sm text-ink-2">
-              {reasons.map((reason, index) => (
-                <li key={index} className="break-words">
-                  {reason}
-                </li>
-              ))}
-            </ol>
-          </Disclosure>
-        ) : (
-          <span className="font-mono text-sm text-ink-2">
-            {`${llmCount} LLM call${llmCount === 1 ? "" : "s"}`}
-          </span>
-        ))}
-      <div className="mt-1 flex flex-col gap-2.5">
-        {lines.length === 0 && (
-          <p className="text-sm text-ink-2">No log lines for this task.</p>
-        )}
-        {lines.map((line, index) => (
-          <StageLineRow key={index} line={line} />
-        ))}
-      </div>
+    <section aria-label={task.goal} className="run-task" data-testid="stage-task">
+      <h4>{task.goal}</h4>
+      <p className={task.status === "failed" ? "text-alarm" : "text-ink-2"}>{outcome(task)}</p>
+      {task.exception && <p className="text-alarm">{task.exception.reason}</p>}
+      {did.length > 0 && <ol>{did.map((text, index) => <li key={index}>{text}</li>)}</ol>}
+      {task.answer && <p className="whitespace-pre-wrap">{task.answer}</p>}
+    </section>
+  );
+}
+
+function TaskLog({ task, lines }: { task: StageTaskSummary; lines: StageLogLine[] }) {
+  const reasons = llmCallReasons(task), calls = llmCallCount(task);
+  return (
+    <section aria-label={`Log of ${task.goal}`} className="flex flex-col gap-2.5" data-testid="stage-task-log">
+      <p className="text-ink-2">{`${task.goal} (${task.agent})`}</p>
+      {task.exception && <p className="text-alarm">{`${task.exception.code}: ${task.exception.reason}`}</p>}
+      {calls > 0 && <p className="text-ink-2">{`${calls} model ${calls === 1 ? "call" : "calls"}${reasons.length ? `: ${reasons.join("; ")}` : ""}`}</p>}
+      {lines.length === 0 && <p className="text-ink-2">No log lines for this task.</p>}
+      {lines.map((line, index) => <StageLineRow key={index} line={line} />)}
     </section>
   );
 }
@@ -172,27 +134,24 @@ function TaskSection({ task, lines }: { task: StageTaskSummary; lines: StageLogL
 export function StageRunView({ detail }: { detail: StageRunDetail }) {
   const { summary, lines } = detail;
   const grouped = useMemo(() => groupStageLines(lines, summary.tasks), [lines, summary.tasks]);
+  const of = (task: StageTaskSummary) => grouped.perTask.get(task.id) ?? [];
 
   return (
-    <div className="flex flex-col gap-3" data-testid="stage-run-view">
-      <RunHeader summary={summary} runLines={grouped.runLines} />
-      {summary.tasks.map((task) => (
-        <TaskSection key={task.id} task={task} lines={grouped.perTask.get(task.id) ?? []} />
-      ))}
-      {grouped.other.length > 0 && (
-        <section
-          aria-label="Other log lines"
-          className="flex flex-col gap-2 rounded-lg border border-rule p-3"
-          data-testid="stage-other-lines"
-        >
-          <p className="text-sm text-ink-2">
-            Other log lines ({grouped.other.length})
-          </p>
-          {grouped.other.map((line, index) => (
-            <StageLineRow key={index} line={line} />
-          ))}
-        </section>
-      )}
+    <div className="flex flex-col gap-4" data-testid="stage-run-view">
+      {summary.tasks.length === 0 && <p>{summary.command}</p>}
+      {summary.tasks.map((task) => <TaskSection key={task.id} task={task} lines={of(task)} />)}
+      <Disclosure label="Full log">
+        <div className="flex flex-col gap-5 pt-2">
+          <RunHeader summary={summary} runLines={grouped.runLines} />
+          {summary.tasks.map((task) => <TaskLog key={task.id} task={task} lines={of(task)} />)}
+          {grouped.other.length > 0 && (
+            <section aria-label="Other log lines" className="flex flex-col gap-2" data-testid="stage-other-lines">
+              <p className="text-ink-2">Other log lines ({grouped.other.length})</p>
+              {grouped.other.map((line, index) => <StageLineRow key={index} line={line} />)}
+            </section>
+          )}
+        </div>
+      </Disclosure>
     </div>
   );
 }

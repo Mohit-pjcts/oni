@@ -40,7 +40,7 @@ class SpaceEngine:
             await asyncio.sleep(self.delay)
             if self.tokens:
                 self.threads.set_context_tokens(request.thread_id, self.tokens.pop(0))
-            self.threads.append(request.thread_id, "assistant", f"re: {request.prompt}",
+            self.threads.append(request.thread_id, "assistant", f"re: {request.prompt}", engine="fake",
                                 reply_to=request.user_message_id, channel=request.channel, turn_id=request.turn_id)
             yield Event("result", {"text": f"re: {request.prompt}", "is_error": False})
         finally:
@@ -97,10 +97,12 @@ async def test_messages_route_record_and_reply(vault: Path, tmp_path: Path) -> N
     rows = threads.stream()
     assert [(m["role"], m["space"]) for m in rows] == [("user", "MATH2014"), ("assistant", "MATH2014")]
     assert rows[1]["reply_to"] == rows[0]["id"]
-    types = []
+    events = []
     while not q.empty():
-        types.append(q.get_nowait()["type"])
+        events.append(q.get_nowait())
+    types = [e["type"] for e in events]
     assert types[0] == "message" and "running" in types and types[-1] == "reply"
+    assert events[-1]["data"]["engine"] == "fake"  # the page says who answered without asking again
 
 
 async def test_unknown_pinned_space_is_rejected(vault: Path) -> None:

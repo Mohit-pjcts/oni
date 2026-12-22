@@ -24,7 +24,7 @@ function Entry({ entry, empty, children }: { entry: BriefEntry | AlertEntry; emp
   const failed = entry.note.startsWith("failed");
   return (
     <li className="card">
-      <p className="entry-head"><strong>{dayTime(entry.created_at)}</strong><span className="badge" data-tone={failed ? "bad" : undefined}>{entry.delivered ? "Sent" : "Not sent"}</span>{entry.note && <span className="muted">{entry.note}</span>}{children}</p>
+      <p className="entry-head"><strong>{dayTime(entry.created_at)}</strong><span className="badge" data-tone={failed ? "bad" : undefined}>{entry.delivered ? "Sent" : "Not sent"}</span>{entry.note && <span className="muted">{entry.note.charAt(0).toUpperCase() + entry.note.slice(1)}</span>}{children}</p>
       <p className="entry-text">{entry.text || (failed ? "(the brief failed)" : empty)}</p>
     </li>
   );

@@ -1,4 +1,4 @@
-// What Oni does by itself: every automation, whether it is on, what it may send without asking, and how its last runs went.
+// What Oni does by itself: the tasks you gave it a time for, then every automation, whether it is on, what it may send without asking, and how its last runs went.
 import { useState } from "react";
 import { Play, Plus, Send, Trash2 } from "lucide-react";
 import type { Automation } from "@/api";
@@ -12,6 +12,7 @@ import { fetchAutomationRuns, oni, type AutomationRun } from "@/lib/api";
 import { usePanelData } from "@/lib/panel";
 import { dayTime } from "@/lib/relativeTime";
 import { NewAutomation } from "./NewAutomation";
+import { ScheduledTasks } from "./ScheduledTasks";
 
 const OUTCOME: Record<AutomationRun["outcome"], { text: string; tone?: string }> = { fired: { text: "Done" }, running: { text: "Running", tone: "live" }, interrupted: { text: "Cut off", tone: "bad" }, error: { text: "Failed", tone: "bad" } };
 const sends = (a: Automation) => a.pre_approved.map((p) => `${p.tool === "send_email" ? "Emails" : "Messages"} ${p.recipients.join(", ")} without asking`);
@@ -35,9 +36,12 @@ export default function AutomationsPanel() {
   const on = panel.data?.all.filter((a) => a.enabled).length ?? 0;
 
   return (
-    <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} on.` : undefined)}
+    <Page title="Automations" line={panel.data && (panel.data.all.length ? `${on} of ${panel.data.all.length} automations on.` : undefined)}
           actions={<><Button kind="solid" onClick={() => setCreating(true)}><Plus aria-hidden />New automation</Button><Refresh panel={panel} /></>}>
       {note && <p className="page-note" data-tone={note.bad ? "bad" : undefined} role={note.bad ? "alert" : "status"}>{note.text}</p>}
+      <ScheduledTasks />
+      <section className="page-section" aria-labelledby="automations-title">
+      <h2 id="automations-title">Daily and on demand</h2>
       <Shown panel={panel} what="The automations" rows={3} height="10rem">{({ all, runs }) => all.length === 0 ? (
         <Empty title="Nothing runs by itself yet."><p>An automation is something you would ask Oni every day, like checking the tides before class. It runs at the hour you choose and tells your phone how it went.</p></Empty>
       ) : (
@@ -45,7 +49,7 @@ export default function AutomationsPanel() {
           const mine = runs.filter((r) => r.automation_id === a.id).slice(0, 3), busy = running.includes(a.id) || mine[0]?.outcome === "running";
           return (
             <li key={a.id} className="card automation" data-testid="automation-row">
-              <div className="automation-head"><h2>{a.name}</h2><Switch label={a.enabled ? "On" : "Off"} aria-label={`${a.name} runs by itself`} checked={a.enabled} onChange={() => toggle(a)} /></div>
+              <div className="automation-head"><h3>{a.name}</h3><Switch label={a.enabled ? "On" : "Off"} aria-label={`${a.name} runs by itself`} checked={a.enabled} onChange={() => toggle(a)} /></div>
               <p className="muted">{a.hour === null ? "Runs only when you press Run" : `Every day at ${clockHour(a.hour)} HKT`}</p>
               <p className="entry-text">{a.goal}</p>
               {sends(a).map((s) => <p key={s} className="automation-sends"><Send aria-hidden />{s}</p>)}
@@ -59,6 +63,7 @@ export default function AutomationsPanel() {
           );
         })}</ul>
       )}</Shown>
+      </section>
       {creating && <NewAutomation onClose={() => setCreating(false)} onCreate={async (body) => { await oni.addAutomation(body); void panel.reload(); }} />}
       {asking && <Confirm title={`Run ${asking.name} now?`} yes="Run it" onClose={() => setAsking(null)} onYes={() => { run(asking); }}>{sends(asking).join(". ")}.</Confirm>}
       {deleting && <Confirm title="Delete this automation?" yes="Delete automation" onClose={() => setDeleting(null)} onYes={async () => { await oni.deleteAutomation(deleting.id); panel.set((d) => ({ ...d, all: d.all.filter((x) => x.id !== deleting.id) })); }}>“{deleting.name}” stops running, and its record of past runs goes with it.</Confirm>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
-import { OutageBanner } from "./components/OutageBanner";
+import { EngineNotice } from "./components/EngineNotice";
 import { Palette } from "./components/shell/Palette";
 import { PhoneBar } from "./components/shell/PhoneBar";
 import { Shortcuts } from "./components/shell/Shortcuts";
@@ -11,7 +11,7 @@ import { question } from "./components/stream/say";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { RenderBoundary } from "./components/ui/RenderBoundary";
-import { gatePayload, oni } from "./lib/api";
+import { oni } from "./lib/api";
 import { chatBus } from "./lib/chatBus";
 import { later, type Later } from "./lib/later";
 import { PanelContext } from "./lib/panel";
@@ -109,7 +109,7 @@ export default function App() {
       <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onMap={toggleMap} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
       <div className="notices">
         {lost && <div role="status" className="notice"><p><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself, and what you write here is kept.</p></div>}
-        {health?.outage && <OutageBanner outage={health.outage} />}
+        {health && <EngineNotice health={health} />}
         {voice.error && <div role="alert" className="notice"><p><strong>Talk stopped.</strong> {voice.error}</p></div>}
         {elsewhere.length > 0 && (
           <div className="notice" data-tone="ask" role="status" data-testid="foreign-approvals">
@@ -139,7 +139,7 @@ export default function App() {
       {dialog === "approvals" && approvals.length > 0 && (
         <Dialog title={approvals.length === 1 ? "Oni is asking" : `Oni is asking ${approvals.length} things`} onClose={() => setDialog(null)} width="42rem" testId="approvals">
           {approvals.map((a) => (
-            <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
+            <InterruptGate key={a.id} tool={a.tool} input={a.input} reason={a.reason} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
           ))}
         </Dialog>
       )}

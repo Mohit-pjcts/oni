@@ -1,4 +1,4 @@
-"""Endpoints that exist for the dashboard's tabs: the Conversation trace, Journal, Calendar, Cost and file uploads.
+"""Endpoints that exist for the dashboard's tabs: the Conversation trace, Journal, Calendar, scheduled tasks, Cost and file uploads.
 
 Kept out of ``server.py`` so that file stays the API's index. Everything here is loopback-only
 (:func:`oni.local_only.require_local_client`): the trace exposes full tool I/O, the Journal and Calendar read personal
@@ -23,6 +23,7 @@ from oni import calendar_store, diary_store, stage_history
 from oni.config import Settings
 from oni.limits import Limits
 from oni.local_only import require_local_client
+from oni.scheduled_tasks import TaskStore
 from oni.spend import Ledger
 from oni.token_log import TokenLog
 from oni.trace_store import TraceStore
@@ -146,6 +147,26 @@ def build_router(settings: Settings, trace: TraceStore, usage: UsageTracker, tok
     @router.delete("/calendar/events")
     async def calendar_delete(id: str):
         return await calendar_edit(calendar_store.delete_event, id)
+
+    # ---- Scheduled tasks: what Oni was asked to do at a set time (oni.scheduled_tasks) ----------
+    # Reading and cancelling only. A new one is made by asking Oni, and what it does when it fires still passes the gate.
+    tasks = TaskStore(settings.db_path("scheduled_tasks.sqlite"))
+
+    @router.get("/tasks")
+    async def scheduled_tasks(past: int = Query(20, ge=0, le=100)):
+        """What is still to come (soonest first), what is running, and the latest ones that are over."""
+        return {"pending": [t.to_dict() for t in tasks.pending()], "running": [t.to_dict() for t in tasks.running()],
+                "past": [t.to_dict() for t in tasks.recent(past)]}
+
+    @router.delete("/tasks/{task_id}")
+    async def cancel_task(task_id: str):
+        """The same as Oni's own ``cancel_scheduled_task``: a repeating task that is running finishes this run and does not
+        come back. The row stays, so the task is still listed as cancelled."""
+        if (task := tasks.cancel(task_id)) is not None:
+            return task.to_dict()
+        if (task := tasks.get(task_id)) is None:
+            raise HTTPException(404, "unknown task")
+        raise HTTPException(409, "this task is running now: stop it in Chat" if task.status == "running" else "this task is already over")
 
     # ---- Cost: what is left of each subscription and credit balance (oni.limits) ----------------
     limits = Limits(usage, Ledger(settings.db_path("spend.sqlite")), settings.runpod_monthly_cap_usd)

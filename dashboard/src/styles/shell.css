@@ -22,7 +22,7 @@
 /* ---- notices: beside the conversation while the map is there, above the page otherwise ---- */
 .notices { position: relative; z-index: 25; flex: none; display: grid; gap: var(--s2); padding: 0 var(--edge); } .notices:not(:empty) { padding-block: var(--s2); }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s5); padding: var(--s3) var(--s4); font-size: var(--text-s); background: var(--caution-wash); border-radius: var(--radius-m); box-shadow: var(--lift-1); }
-.notice p { flex: 1 1 18rem; } .notice strong { font-weight: 650; } .notice code { font-size: 0.9em; } .notice[data-tone=ask] { background: var(--mark-wash); }
+.notice p { flex: 1 1 18rem; } .notice strong { font-weight: 650; } .notice code { font-size: 0.9em; } .notice[data-tone=ask] { background: var(--mark-wash); } .notice[data-tone=calm] { background: var(--raised); }
 [data-place=chat]:not([data-view=read]) > .notices { position: absolute; top: var(--bar); left: 0; width: min(29rem, calc(100% - var(--col) - 2rem)); }
 
 /* ---- the map ---- */
