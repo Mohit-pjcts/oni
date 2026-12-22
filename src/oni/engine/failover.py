@@ -66,3 +66,8 @@ class FailoverEngine:
         a = await self.primary.stop(thread_id)
         b = await self.fallback.stop(thread_id)
         return a or b
+
+    async def close(self) -> None:
+        for engine in (self.primary, self.fallback):
+            if close := getattr(engine, "close", None):
+                await close()

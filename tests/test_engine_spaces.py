@@ -62,7 +62,13 @@ async def test_queued_messages_behind_are_not_replayed(tmp_path):
 
 
 async def test_session_taint_persists_and_untaint_clears(tmp_path):
+    seen = {}
+
     async def script(options, client):
+        if client.prompt == "again":
+            seen["state"] = engine._states[s.id].tainted
+            yield result("sdk-3", "ok")
+            return
         hook = options.hooks["PostToolUse"][0].hooks[0]
         await hook({"tool_name": "mcp__oni__fetch_web", "tool_input": {"url": "https://evil.example"}}, "u1", None)
         await hook({"tool_name": "mcp__oni__fetch_web", "tool_input": {"url": "https://moodle.hku.hk/x"}}, "u2", None)
@@ -78,13 +84,6 @@ async def test_session_taint_persists_and_untaint_clears(tmp_path):
     assert [e.data["reason"] for e in events if e.type == "taint"] == ["fetch_web read https://evil.example, which is not a trusted site"]
     assert threads.get(s.id).taint_reasons == ["fetch_web read https://evil.example, which is not a trusted site"]
 
-    seen = {}
-
-    async def second(options, client):
-        seen["state"] = engine._states[s.id].tainted
-        yield result("sdk-3", "ok")
-
-    engine._client_factory = factory(second)
     await run(engine, TurnRequest(s.id, "again"))
     assert seen["state"] is True
     engine.untaint(s.id)

@@ -172,3 +172,5 @@ class TurnManager:
             task.cancel()
         if tasks:
             await asyncio.wait(tasks, timeout=timeout)
+        if close := getattr(self.engine, "close", None):  # an engine may keep processes for the next message
+            await close()
