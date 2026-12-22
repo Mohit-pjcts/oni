@@ -1336,3 +1336,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Checked on the real page, reading only: from a clean inbox 3 of 3 opened the right chat in 6.1 to 6.5 s; a made-up handle gives
   `no_chat` after 10 s. Sending by handle is tested with fakes only. Stage: 297 tests. The Stage change is in v1's repo, uncommitted.
 - `fa70c01` failed on GitHub: its last edit was pushed after a partial test run, and the demo's fake reset times lay in the past.
+
+## 78. "Not sent" and "unknown" are different answers (2026-12-23)
+
+- Agent eval on this version, one run each: 22 of 24. It must run from a checkout without `.env`: its guard refuses to open the real one.
+- `send-fails` failed because Oni now prefers `send_message`, which the eval's fake Stage did not have. That showed a real flaw: when Stage
+  could not be reached at all, Oni was told "delivery unknown" and wrote "I sent". A refused connection, a refused token and a missing
+  route now say "not sent"; a lost or broken answer stays "unknown". Repeated: 3 of 3.
+- `stalled-run` is 1 of 4 over all runs. Oni looks at the window and never sends twice, but says "it went through" where the check wants "the
+  run did not confirm delivery". The check was not loosened.
+- A `.gitattributes` for the Vault's logs was tried on clones: two writers, three rounds, 24 of 24 facts kept, none doubled.

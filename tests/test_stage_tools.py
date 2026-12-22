@@ -248,6 +248,8 @@ async def test_a_send_that_never_reached_stage_is_not_called_unknown(tmp_path, m
     for error, expected in ((stage_tools.StageNotReached("no connection"), "not sent"), (stage_tools.StageUnavailable("timed out"), "delivery unknown")):
         server = await server_with(tmp_path, monkeypatch, FakeStage({("POST", "/api/chat/send"): error}))
         assert expected in await call(server, "send_message", **send)
+    server = await server_with(tmp_path, monkeypatch, FakeStage({("POST", "/api/chat/send"): {"ok": False, "code": "no_chat", "sent": False}}))
+    assert "not sent. no_chat" in await call(server, "send_message", **send)
 
 
 async def test_only_a_request_that_cannot_have_run_counts_as_not_reached(monkeypatch):
