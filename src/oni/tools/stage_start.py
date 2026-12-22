@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 
@@ -58,6 +59,14 @@ async def start_if_absent(server_file: Path, port: int) -> bool:
         # Stage loads its own .env. Its banner contains a bearer token and must never reach a log.
         env = {k: os.environ[k] for k in ("HOME", "USER", "LANG", "TMPDIR", "SHELL", "OVERLAY") if k in os.environ}
         env.update(PATH=path, PORT=str(port), STAGE_SERVER_FILE=str(server_file.absolute()))
+        # The interactive launcher stops its driver when the panel exits. Start the helper
+        # without replacing an existing daemon or touching the user's other sessions.
+        if sys.platform == "darwin" and not os.environ.get("STAGE_NO_CUA_DAEMON") and shutil.which("cua-driver", path=path):
+            helper = await asyncio.create_subprocess_exec(
+                "/usr/bin/open", "-g", "--env", "CUA_DRIVER_WINDOW_CHANGE_TIMEOUT_MS=300", "-a", "CuaDriver", "--args", "serve",
+                env=env, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )
+            await helper.wait()
         proc = await asyncio.create_subprocess_exec(
             bun, "run", "src/main.ts", cwd=folder, env=env, start_new_session=True,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,

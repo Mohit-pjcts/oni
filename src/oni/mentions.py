@@ -111,6 +111,8 @@ class Mentions:
             self.status = "Stage could not read the inbox"
             if data.get("code") in ("busy", "locked", "no_app", "not_signed_in", "wrong_account", "unreadable", "ambiguous"):
                 self.status = "Stage reported " + data["code"].replace("_", " ")
+            if data.get("code") == "no_app":
+                self.status = "Open Instagram Direct in a Brave window"
             return False
         if handle(data.get("account") or "") != self.account:
             self.status = "Check the signed-in Instagram account"
@@ -147,8 +149,12 @@ class Mentions:
                 if old and old["preview"] == preview:
                     continue
                 read = await self.stage.post("/api/chat/read", {"app": "instagram", "chat": row["name"],
-                                                                "id": row["id"], "limit": 12}, timeout=30)
-                if version != self.version or not self._valid(read):
+                                                                "id": row["id"], "account": self.account, "limit": 12}, timeout=30)
+                if version != self.version:
+                    return
+                if not self._valid(read):
+                    if read.get("code") in ("no_chat", "unreadable", "ambiguous"):
+                        continue
                     return
                 if read["chat"]["id"] != row["id"]:
                     self.status = "Chat changed during check"

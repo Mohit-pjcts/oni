@@ -1189,3 +1189,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 
 - Document the revised permission decisions, residual risk from applications outside the sandbox, and setup and limits
   for Instagram replies. Keep the account and all private rehearsal data out of this repository.
+
+## 65. Check the replacement Stage process (2026-12-23)
+
+- After the idle restart, Stage answered but the old launch script had stopped its accessibility helper.
+  Restored the driver and added a non-replacing helper launch on startup. A read-only live inbox request now
+  reports no accessible Direct window. No chat was sent. Pass the account on reads too and let one unreadable
+  conversation yield to the others.
