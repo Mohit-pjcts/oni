@@ -1,10 +1,6 @@
 // What the pages read and write, in the backend's own shapes, over the one client in api.ts.
 import { OniApi, type Automation } from "@/api";
 
-export type InterruptPayload = Record<string, unknown> & {
-  action?: string;
-};
-
 export interface Attachment {
   path: string;
   mime_type: string;
@@ -310,12 +306,6 @@ export interface CalendarEventInput {
 export const oni = new OniApi();
 const { json } = oni;
 const iso = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString();
-
-/** What the question card shows for an approval: the action's name and its raw input. */
-export function gatePayload(data: { tool: unknown; input: unknown; reason: unknown }): InterruptPayload {
-  const input = data.input && typeof data.input === "object" ? (data.input as Record<string, unknown>) : {};
-  return { ...input, action: String(data.tool ?? "action").replace(/^mcp__oni__/, ""), reason: data.reason };
-}
 
 export async function uploadFile(file: File): Promise<Attachment> {
   const form = new FormData();

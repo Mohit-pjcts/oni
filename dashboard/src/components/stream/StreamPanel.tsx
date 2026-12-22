@@ -5,7 +5,6 @@ import { InterruptGate } from "@/components/chat/InterruptGate";
 import { mapLink } from "@/components/map/link";
 import { IconButton } from "@/components/ui/Button";
 import { Failed, Loading } from "@/components/ui/State";
-import { gatePayload } from "@/lib/api";
 import { chatBus } from "@/lib/chatBus";
 import { recall, remember } from "@/lib/remember";
 import { NO_SPACE, streamApi, type StreamEvent, type StreamMessage } from "@/lib/stream";
@@ -148,7 +147,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   const gate = (a: { id: string; tool: string; input: unknown; reason: string; job?: string | null }, done?: () => void) => (
     <div key={a.id} className="offer-gate">
       {a.job && <p className="turn-note">From a background job, {a.job.replace(/^Automation: /, "")}</p>}
-      <InterruptGate payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => { answer(a.id, true); done?.(); }} onDecline={() => { answer(a.id, false); done?.(); }} />
+      <InterruptGate tool={a.tool} input={a.input} reason={a.reason} onApprove={() => { answer(a.id, true); done?.(); }} onDecline={() => { answer(a.id, false); done?.(); }} />
     </div>
   );
 

@@ -3,7 +3,6 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftRight, CircleAlert, CirclePause } from "lucide-react";
 import type { OnstageEntry } from "@/lib/api";
-import { gatePayload } from "@/lib/api";
 import { shortTool, streamApi, type ConversationTurn, type StreamApproval, type StreamMessage } from "@/lib/stream";
 import { InterruptGate } from "@/components/chat/InterruptGate";
 import { Markdown } from "@/components/chat/Markdown";
@@ -211,7 +210,7 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
       {blocks}
       {approvals.map((a) => (
         <div key={a.id} data-testid="inline-approval" data-gate={message.id}>
-          <InterruptGate payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} taintOnly={a.taint_only} who={whoIs(steps, (a.input as Record<string, unknown> | null)?.recipient)}
+          <InterruptGate tool={a.tool} input={a.input} reason={a.reason} taintOnly={a.taint_only} who={whoIs(steps, (a.input as Record<string, unknown> | null)?.recipient)}
                          onApprove={() => onAnswer(a.id, true)} onDecline={() => onAnswer(a.id, false)} />
         </div>
       ))}

@@ -11,7 +11,7 @@ import { question } from "./components/stream/say";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { RenderBoundary } from "./components/ui/RenderBoundary";
-import { gatePayload, oni } from "./lib/api";
+import { oni } from "./lib/api";
 import { chatBus } from "./lib/chatBus";
 import { later, type Later } from "./lib/later";
 import { PanelContext } from "./lib/panel";
@@ -139,7 +139,7 @@ export default function App() {
       {dialog === "approvals" && approvals.length > 0 && (
         <Dialog title={approvals.length === 1 ? "Oni is asking" : `Oni is asking ${approvals.length} things`} onClose={() => setDialog(null)} width="42rem" testId="approvals">
           {approvals.map((a) => (
-            <InterruptGate key={a.id} payload={gatePayload({ tool: a.tool, input: a.input, reason: a.reason })} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
+            <InterruptGate key={a.id} tool={a.tool} input={a.input} reason={a.reason} onApprove={() => void oni.answer(a.id, true)} onDecline={() => void oni.answer(a.id, false)} />
           ))}
         </Dialog>
       )}
