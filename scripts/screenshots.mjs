@@ -121,7 +121,7 @@ async function goTo(page, tab) {
   const visible = async () => { for (const c of await control.all()) if (await c.isVisible()) return c; return null; };
   let target = await visible();
   if (!target) {
-    await page.getByRole("button", { name: /^(more|menu|views|open navigation)/i }).first().click({ timeout: 2000 });
+    await page.getByRole("button", { name: /^(more|menu|views|open navigation)|more places$/i }).first().click({ timeout: 2000 });
     target = await visible();
   }
   if (!target) throw new Error(`no control opens "${tab}"`);

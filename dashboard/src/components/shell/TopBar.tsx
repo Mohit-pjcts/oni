@@ -21,7 +21,7 @@ export function TopBar({ tab, onChange, health, reading, onReading, onMap, onPal
         ))}
         <span className="topbar-more">
           <Menu label="More places" items={REST.map((p) => ({ key: p.value, label: p.label, icon: <p.icon aria-hidden />, selected: tab === p.value, onSelect: () => onChange(p.value) }))}
-                trigger={(t) => <button type="button" className="place" aria-current={folded ? "page" : undefined} {...t}>{folded?.label ?? "More"}<ChevronDown aria-hidden /></button>} />
+                trigger={(t) => <button type="button" className="place" aria-current={folded ? "page" : undefined} aria-label={folded && `${folded.label}, more places`} {...t}>{folded?.label ?? "More"}<ChevronDown aria-hidden /></button>} />
         </span>
       </nav>
       <div className="topbar-end">

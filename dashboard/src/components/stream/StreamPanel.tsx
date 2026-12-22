@@ -215,7 +215,7 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
                      }}
                      onNo={() => dispatch({ type: "dismissReopen", messageId: r.messageId })}><b>{r.space}</b> is archived. Reopen it and move this message there?</Offer>
             ))}
-            {tab === "all" && since === null && !q && !spaces.some((s) => s.running) && !none?.running && (
+            {tab === "all" && since === null && !q && state.messages.length > 0 && !spaces.some((s) => s.running) && !none?.running && (
               <ArchiveOffers spaces={spaces} onArchive={async (id) => { await streamApi.setStatus(id, "archived").catch((e) => flash((e as Error).message)); await refresh(); }} />
             )}
             {state.suggestions.map((s) => (

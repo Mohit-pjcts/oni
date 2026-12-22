@@ -252,13 +252,14 @@ export function UserLine({ message, onChip, locked, showChip }: {
 
 /** A message on its way, or one that never got there. It is shown the moment you press Enter. */
 export function SendingLine({ item, onRetry, onEdit, onDrop }: { item: Outgoing; onRetry: () => void; onEdit: () => void; onDrop: () => void }) {
+  const why = item.error && plainError(item.error).replace(/(isn't answering\.).*/, "$1 Your message is kept here until you send it again.");
   return (
     <div className="ask" data-testid="sending-line" data-unsent={item.error ? true : undefined}>
       <div className="ask-meta"><time dateTime={new Date(item.at * 1000).toISOString()}>{clock(item.at)}</time>{!item.error && <span role="status">Sending</span>}</div>
       <p className="ask-text" data-long={item.text.length > 220 || undefined}>{item.text}</p>
       {item.error && (
         <div className="unsent" role="alert">
-          <Ended icon="bad" title="Not sent.">{plainError(item.error)}</Ended>
+          <Ended icon="bad" title="Not sent.">{why}</Ended>
           <span><button type="button" className="link" onClick={onRetry}>Send again</button><button type="button" className="link" onClick={onEdit}>Edit</button><button type="button" className="link" onClick={onDrop}>Discard</button></span>
         </div>
       )}
