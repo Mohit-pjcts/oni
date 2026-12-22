@@ -13,12 +13,14 @@ Messages and email always ask, tainted or not. Vault reads never taint (Mohit's 
 from __future__ import annotations
 
 import re
-import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from oni import protected
 from oni.config import get_settings
+from oni.protected import OUTPUT_DIRS
+from oni.shell_words import programs
 
 if TYPE_CHECKING:
     from oni.spaces import TrustedSources
@@ -56,12 +58,15 @@ EMAIL_TOOLS = ("read_email", "search_email", "get_thread", "list_inbox_threads",
 ONI_PREFIX = "mcp__oni__"
 
 # Shell programs that talk to the network. Their output is untrusted; running them with
-# tainted context is also an exfiltration route.
-NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", "sftp", "http", "https"}
-# Words that only start another program, which is the one that counts: ``env curl``, ``sh -c "curl ..."``.
-_STARTERS = {"env", "command", "exec", "time", "nohup", "sudo", "xargs", "nice", "builtin", "then", "do", "else", "if", "while", "until", "!", "{"}
-_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "eval"}
-# Oni's own switches for approving, untainting and trusting are Mohit's to press, never a shell command's.
+# tainted context is also an exfiltration route. ``git clone`` counts, because it brings a stranger's files; Mohit's own
+# fetches and pushes do not.
+NETWORK_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp", "sftp", "http", "https", "telnet", "nscurl", "aria2c",
+                    "git clone"}
+# Programs that act through other apps, and so could send, click or start something as Mohit. The sandbox refuses them
+# until he has approved the command.
+MAC_BINARIES = {"osascript", "open", "shortcuts", "automator", "osacompile"}
+# Oni's own switches for approving, untainting and trusting are Mohit's to press. The sandbox closes Oni's ports to every
+# command; this only says so in plain words to a model that tries.
 _OWN_SWITCHES = re.compile(r"(?:localhost|127\.|\[?::1\]?|0\.0\.0\.0|:8765)[^\n]*/(?:approvals|trusted\b|spaces/[^\s]*untaint)", re.IGNORECASE)
 
 # --- what counts as outbound / irreversible -------------------------------------------
@@ -93,6 +98,7 @@ TAINTED_ASK_ONI = (
 )
 
 WRITE_BUILTINS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+READ_BUILTINS = {"Read", "Grep", "Glob"}
 
 Kind = Literal["allow", "ask", "deny"]
 
@@ -105,6 +111,7 @@ class Decision:
     reason: str = ""
     voice_approvable: bool = False
     taint_only: bool = False  # asks only because the session is tainted; an Untaint click releases it
+    mac: bool = False  # a shell command that, once approved, may control other apps
 
 
 # The only actions an unattended automation may be pre-approved for (v1 Phase 24: messaging-shaped only).
@@ -162,6 +169,9 @@ class TurnState:
     pre_approved: tuple[PreApproval, ...] = ()
     # When set, ONLY these oni-tools may run (a read-only brief, say); every built-in tool is refused.
     allowlist: tuple[str, ...] | None = None
+    cwd: str | None = None  # what a relative path in a call means
+    stopped: bool = False  # Mohit pressed Stop: nothing may act for this turn any more
+    never_ran: set[str] = field(default_factory=set)  # ids of the calls that were refused before they started
 
     def mark(self, reason: str) -> bool:
         """Mark the turn tainted. Returns True the first time (so callers emit one event)."""
@@ -181,32 +191,14 @@ def _bare(tool_name: str) -> str:
     return tool_name.removeprefix(ONI_PREFIX)
 
 
-def _shell_binaries(command: str, depth: int = 0) -> set[str]:
-    """Best-effort set of program names a shell command line invokes, also through ``env``, ``sh -c`` and the like."""
-    names: set[str] = set()
-    for segment in re.split(r"[|;&\n]|[$<>]?\(|`", command):
-        try:
-            tokens = shlex.split(segment)
-        except ValueError:
-            tokens = segment.split()
-        while tokens:
-            name = Path(tokens[0]).name
-            names.add(name)
-            rest = tokens[1:]
-            if name in _SHELLS and depth < 3:
-                for text in rest:
-                    names |= _shell_binaries(text, depth + 1)
-            if name not in _STARTERS and not re.match(r"\w+=", tokens[0]):
-                break
-            while rest and rest[0].startswith("-"):  # the starter's own options
-                rest = rest[1:]
-            tokens = rest
-    return names
+def hard_to_undo(tool_name: str) -> bool:
+    """A call that reaches other people or costs money: a second one is never harmless."""
+    return tool_name.startswith(ONI_PREFIX) and _matches(_bare(tool_name), ALWAYS_ASK_ONI + TAINTED_ASK_ONI)
 
 
 def uses_network(command: str) -> bool:
     """True if a shell command invokes a networking program."""
-    return bool(_shell_binaries(command) & NETWORK_BINARIES)
+    return bool(programs(command) & NETWORK_BINARIES)
 
 
 def _first_url(tool_input: dict[str, Any]) -> str:
@@ -257,17 +249,9 @@ def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: An
     return None
 
 
-# Extra folders that count like scratch: every Space's ``<files>/Oni/`` output folder. Set by the server
-# from the Space registry; Oni's own output folder is never a place untrusted content can do harm.
-OUTPUT_DIRS: list[Path] = []
-
-
-def _is_scratch(path: str) -> bool:
+def _is_scratch(path: str, cwd: str | None = None) -> bool:
     roots = [(get_settings().data_dir / "scratch"), *OUTPUT_DIRS]
-    try:
-        target = Path(path).expanduser().resolve()
-    except OSError:
-        return False
+    target = protected.real(path, cwd)
     for root in roots:
         try:
             target.relative_to(root.expanduser().resolve())
@@ -282,7 +266,7 @@ def _is_scratch(path: str) -> bool:
 _TARGET_KEYS = ("file_path", "notebook_path", "note", "title", "path")
 
 
-def is_trusted_note(target: str) -> bool:
+def is_trusted_note(target: str, cwd: str | None = None) -> bool:
     """True if this path or note title is Trusted Sources, also through a link or another spelling of the path."""
     from oni.spaces import TRUSTED_NOTE
 
@@ -294,7 +278,7 @@ def is_trusted_note(target: str) -> bool:
         note = (vault / TRUSTED_NOTE).stat()
     except OSError:
         return False
-    for candidate in (Path(target).expanduser(), vault / target, vault / f"{target}.md"):
+    for candidate in (protected.real(target, cwd), vault / target, vault / f"{target}.md"):
         try:
             found = candidate.stat()
         except (OSError, ValueError):
@@ -304,9 +288,10 @@ def is_trusted_note(target: str) -> bool:
     return False
 
 
-def names_trusted_note(command: str) -> bool:
-    """True if a shell command mentions Trusted Sources, however it is quoted."""
-    return "trusted sources" in re.sub(r"\s+", " ", re.sub(r"[\\'\"]", "", command)).casefold()
+def changes_trusted_note(tool_name: str, tool_input: dict[str, Any], cwd: str | None = None) -> bool:
+    """Is this a file or Vault tool writing Trusted Sources?"""
+    writes = tool_name in WRITE_BUILTINS or _bare(tool_name) in {"update_vault_note", "delete_vault_note", "write_vault_note", "vault_writeback"}
+    return writes and any(is_trusted_note(str(tool_input[k]), cwd) for k in _TARGET_KEYS if tool_input.get(k))
 
 
 def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) -> Decision:
@@ -318,15 +303,18 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     if state.allowlist is not None and not (is_oni and bare in state.allowlist):
         return Decision("deny", f"{bare} is not available to this background job")
 
-    writes = tool_name in WRITE_BUILTINS or bare in {"update_vault_note", "delete_vault_note", "write_vault_note", "vault_writeback"}
-    if writes and any(is_trusted_note(str(tool_input[k])) for k in _TARGET_KEYS if tool_input.get(k)):
+    if changes_trusted_note(tool_name, tool_input, state.cwd):
         return Decision("ask", "Changing Trusted Sources needs your approval")
-    if tool_name == "Bash":
-        command = str(tool_input.get("command", ""))
-        if _OWN_SWITCHES.search(command):
-            return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot make them")
-        if names_trusted_note(command):
-            return Decision("ask", "This command references Trusted Sources")
+    path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path") or "")
+    if tool_name in WRITE_BUILTINS and path and (rule := protected.writing(path, state.cwd)):
+        return Decision("deny" if rule[0] == "deny" else "ask", rule[1])
+    if tool_name in READ_BUILTINS and path and (why := protected.reading(path, state.cwd)):
+        return Decision("deny", why)
+    command = str(tool_input.get("command", "")) if tool_name == "Bash" else ""
+    if _OWN_SWITCHES.search(command) and uses_network(command):
+        return Decision("deny", "Approving, untainting and trusting are Mohit's clicks; Oni cannot make them")
+    if acts := programs(command) & MAC_BINARIES:
+        return Decision("ask", f"{' and '.join(sorted(acts))} can act through other apps: send, click or start something as you", mac=True)
 
     if is_oni and bare in SEND_ARGS:
         missing = [a for a in SEND_ARGS[bare] if not tool_input.get(a)]
@@ -353,10 +341,8 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState) 
     why = "this session read untrusted content (" + "; ".join(state.taint_reasons) + ")"
     if is_oni and _matches(bare, TAINTED_ASK_ONI):
         return Decision("ask", f"{why}, so {bare} needs your click", taint_only=True)
-    if tool_name in WRITE_BUILTINS:
-        path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-        if path and not _is_scratch(path):
-            return Decision("ask", f"{why}, so writing {path} needs your click", taint_only=True)
+    if tool_name in WRITE_BUILTINS and path and not _is_scratch(path, state.cwd):
+        return Decision("ask", f"{why}, so writing {path} needs your click", taint_only=True)
     if tool_name == "Bash":
         return Decision("ask", f"{why}, so running a shell command needs your click", taint_only=True)
     return Decision("allow")

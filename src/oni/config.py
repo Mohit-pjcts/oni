@@ -7,6 +7,7 @@ temp dir by setting ``ONI_DATA_DIR`` (see ``tests/conftest.py``).
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,9 @@ from dotenv import load_dotenv
 # Env vars that, if present in the Claude child process, force Console (pay-per-token)
 # billing instead of the claude.ai subscription. They are stripped from the engine env.
 BILLING_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+# What a key or a password is usually called in an environment.
+SECRET_NAME = re.compile(r"(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS)$", re.IGNORECASE)
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
@@ -57,6 +61,12 @@ def _days(name: str) -> float:
     return days if 1 <= days < float("inf") else 0.0
 
 
+def dotenv_file() -> Path:
+    """The ``.env`` that :func:`get_settings` loads: the nearest one above this file."""
+    folders = Path(__file__).resolve().parents
+    return next((f / ".env" for f in folders if (f / ".env").is_file()), folders[2] / ".env")
+
+
 def get_settings() -> Settings:
     """Read settings from the environment (loading ``.env`` once, idempotent)."""
     load_dotenv()
@@ -76,10 +86,12 @@ def get_settings() -> Settings:
 
 
 def engine_env() -> dict[str, str]:
-    """Environment for the Claude child process, with billing-forcing keys removed.
+    """Environment for the Claude child process, with billing-forcing keys removed and none of Oni's own secrets.
 
     The SDK merges ``options.env`` over ``os.environ``; setting a key to ``""`` is the
     only way to blank an inherited variable, so that is what we do. Verified by the
-    spike: ``apiKeySource`` reports ``none`` on the subscription.
+    spike: ``apiKeySource`` reports ``none`` on the subscription. The other keys go because every shell command
+    inherits this environment; Claude's own (its login token, say) stay.
     """
-    return {key: "" for key in BILLING_KEYS}
+    secrets = (name for name in os.environ if SECRET_NAME.search(name) and not name.startswith("CLAUDE"))
+    return dict.fromkeys((*BILLING_KEYS, *secrets), "")
