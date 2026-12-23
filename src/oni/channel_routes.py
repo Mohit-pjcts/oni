@@ -33,6 +33,13 @@ class VoiceAsk(BaseModel):
     timeout_s: float = 55.0
 
 
+class HotkeyTurn(BaseModel):
+    """What was said while holding Stage's talk key. Stage also sends the window's title, which a web page can write: not read."""
+
+    text: str
+    app: str | None = None
+
+
 class PhoneTurn(BaseModel):
     message: str
     thread_id: str | None = None
@@ -87,6 +94,33 @@ def build_channel_router(stream: SpaceStream, threads: ThreadStore, approvals: A
         except TimeoutError:
             return {"text": "That is taking a while. It is still running; check the screen."}
         return {"text": text[:1500]}
+
+    # ---- Stage's talk key ----------------------------------------------------------------------
+    hotkey: dict[str, int] = {}  # the message that is being answered, so "stop" can end it
+
+    @api.post("/hotkey/turn", dependencies=LOCAL)
+    async def hotkey_turn(body: HotkeyTurn):
+        """Everything said to Stage that is not a plain order for the screen: a normal turn, answered in a few spoken words."""
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "empty request")
+        app = " ".join((body.app or "").split())[:60]
+        where = f"\n\n(Said while holding Stage's talk key{f', with {app} in front' if app else ''}.)"
+        async for ev in stream.submit_and_follow(text, "talk", prompt=text + where + VOICE_HINT,
+                                                 model=os.environ.get("ONI_VOICE_MODEL") or None):
+            if ev.type == "submitted":
+                hotkey["message"] = ev.data["message_id"]
+            elif ev.type == "approval_request":
+                return {"type": "message", "content": "That needs your approval. Please look at Oni."}
+            elif ev.type == "result":
+                return {"type": "message", "content": (ev.data.get("text") or "Done.").strip()}
+            elif ev.type == "error":
+                return {"type": "error", "content": f"That failed: {ev.data.get('message', 'unknown error')}"}
+        return {"type": "message", "content": "Done."}
+
+    @api.post("/hotkey/stop", dependencies=LOCAL)
+    async def hotkey_stop():
+        return await stop_message(hotkey["message"]) if "message" in hotkey else {"stopped": False}
 
     # ---- phone channel (iPhone Shortcuts). Open on the tailnet like the rest of the Mac API (ADR 0005). ----
     @api.post("/phone/turn")

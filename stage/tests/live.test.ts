@@ -100,6 +100,18 @@ test("after the keys are let go nothing starts until the last words are here", a
   expect(await go).toBe(true);
 });
 
+test("a corrected order replaces the one before it, and \"look up\" searches", () => {
+  const next = (w: string) => plainCommand(firstOrder(w).order, () => undefined);
+  expect(next("Look up MrBeast. Wait, no. Look up Sidemen.")).toEqual({ do: "search", words: "Sidemen" });
+  expect(next("Look up basketball. Open Instagram.")).toEqual({ do: "search", words: "basketball" });
+  expect(next("Open Instagram.")).toEqual({ do: "open_url", url: "https://www.instagram.com" });
+  // a correction of another kind: nothing of it is done without the pilot
+  expect(firstOrder("Click Delete. Wait, no. Scroll up").order).toBe("Click Delete. Wait, no. Scroll up");
+  expect(startsLive("Look up Sidemen")).toBe(false);
+  expect(startsLive("Look up Sidemen", true)).toBe(true);
+  expect(startsLive("look up", true)).toBe(false);
+});
+
 test("orders are told apart by a full stop or a comma too, but not inside a text to type", () => {
   expect(firstOrder("Open GitHub. Go to my profile").order).toBe("Open GitHub");
   expect(firstOrder("open YouTube, search for MrBeast").order).toBe("open YouTube");
@@ -118,6 +130,9 @@ test("typing into a known site's search box becomes its search address; other bo
   const steps = [{ do: "click", name: "Search" }, { do: "type", name: "Search Wikipedia", text: "Lion Rock" }, { do: "press_enter", name: "Search Wikipedia" }] as any;
   expect(searchByAddress(steps, bar("https://en.wikipedia.org/wiki/Main_Page"))).toEqual([{ do: "open_url", text: "https://en.wikipedia.org/w/index.php?search=Lion%20Rock" }]);
   expect(searchByAddress(steps, bar("https://example.com"))).toBe(steps);
+  // YouTube's box has no name, and later its own text for one: known by what it is
+  const again = [{ do: "click" as const, name: "Clear search query", ref: 1 }, { do: "type" as const, name: "MrBeast", ref: 2, text: "Sidemen" }, { do: "press_enter" as const, name: "MrBeast", ref: 2 }];
+  expect(searchByAddress(again, bar("https://www.youtube.com/results?search_query=MrBeast"), (s) => (s.ref === 2 ? "AXComboBox" : "AXButton"))).toEqual([{ do: "open_url", text: "https://www.youtube.com/results?search_query=Sidemen" }]);
   expect(searchAddress(bar("mail.google.com/mail/u/0"), "x")).toBeUndefined(); // a search of the mail is not a web search
 });
 

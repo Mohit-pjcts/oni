@@ -21,7 +21,7 @@ export function localControl(text: string, ctx: { lesson: boolean; working: bool
   return null;
 }
 
-export const oniUrl = () => (process.env.ONI_URL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
+export const oniUrl = () => (process.env.ONI_URL ?? "http://127.0.0.1:8765").replace(/\/+$/, "");
 /** STAGE_HOTKEY_VIA_ONI=0 puts the old local router back, whatever Oni is doing */
 export const viaOni = () => process.env.STAGE_HOTKEY_VIA_ONI !== "0";
 
@@ -65,7 +65,7 @@ export async function askOni(body: HotkeyBody, signal: AbortSignal, capMs = 20 *
 /** ask Oni to cancel the turn it is running on the active thread (best-effort: the agents are stopped separately) */
 export async function stopOni(): Promise<void> {
   try {
-    await fetch(`${oniUrl()}/chat/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(3000) });
+    await fetch(`${oniUrl()}/hotkey/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(3000) });
   } catch { /* Oni is gone or slow: nothing left to stop */ }
 }
 

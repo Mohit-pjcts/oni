@@ -143,7 +143,7 @@ const SYSTEM =
 
 /** live mode: the goal is what the user is saying right now */
 const LIVE =
-  "\n\nLIVE: the user is SPEAKING to you while you work, and watches the screen. The goal is the words recognised so far; [NEW] marks the words you have not seen before. Speech recognition makes small mistakes: read for the meaning. " +
+  "\n\nLIVE: the user is SPEAKING to you while you work, and watches the screen. The goal is the words recognised so far; [NEW] marks the words you have not seen before. Speech recognition makes small mistakes: read for the meaning, and when a name is clearly a well-known one misheard, use the real name. A message to 'myself' goes to the account that is signed in. " +
   "Do every instruction that is complete and not done yet, at once. If the words break off in the middle of an instruction, leave that one alone until the rest is there. Later words can correct earlier ones ('no, the other one'): follow the latest. " +
   "DONE SO FAR lists everything that was really done, and nothing else was: an instruction that is not in it still needs its steps now. Never say that you did something you gave no steps for. " +
   "Use status 'caught_up' (with the steps, or with none) when after these steps everything said so far is done or the rest is still unfinished: you are called again when more is said. Use 'continue' only when an instruction needs another look at the screen after these steps. " +
@@ -233,10 +233,10 @@ export function searchDone(url: string): string {
   return ` (this typed "${words}" in the site's search box and pressed Enter: the search is done)`;
 }
 /** "type X in the site's search box, press Enter" becomes "open the site's search for X" */
-export function searchByAddress(steps: PilotStep[], els: AxElement[]): PilotStep[] {
-  const at = steps.findIndex((s, i) => s.do === "type" && /\bsearch\b/i.test(s.name ?? "") && steps[i + 1]?.do === "press_enter");
+export function searchByAddress(steps: PilotStep[], els: AxElement[], /** what each step's control is: YouTube's search box has no name, later its own text */ role: (s: PilotStep) => string | undefined = () => undefined): PilotStep[] {
+  const at = steps.findIndex((s, i) => s.do === "type" && (/\bsearch\b/i.test(s.name ?? "") || /^AX(?:ComboBox|SearchField)$/.test(role(s) ?? "")) && steps[i + 1]?.do === "press_enter");
   const url = at < 0 ? undefined : searchAddress(els, steps[at]!.text ?? "");
-  return url ? [...steps.slice(0, at).filter((s) => !(s.do === "click" && /\bsearch\b/i.test(s.name ?? ""))), { do: "open_url", text: url }] : steps;
+  return url ? [...steps.slice(0, at).filter((s) => !(s.do === "click" && /\b(?:search|clear)\b/i.test(s.name ?? ""))), { do: "open_url", text: url }] : steps;
 }
 
 /** the browser is still loading the page: its Reload button is a Stop button meanwhile (Safari, Chrome, Brave) */

@@ -46,7 +46,7 @@ beforeAll(() => {
     hostname: "127.0.0.1",
     async fetch(req) {
       const url = new URL(req.url);
-      if (url.pathname === "/chat/stop") { stopCalls++; return Response.json({ stopped: true }); }
+      if (url.pathname === "/hotkey/stop") { stopCalls++; return Response.json({ stopped: true }); }
       if (url.pathname !== "/hotkey/turn") return new Response("nope", { status: 404 });
       const body = await req.json();
       oniCalls.push(body);

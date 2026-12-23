@@ -623,7 +623,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (!more && !unlooked) return finish(null, "", liveSaid || (task.counts.actions ? "done" : "nothing to do was heard"));
         if (performance.now() - asked0 > 250) first = await driver.observe(agent, win, slowOpts); // (words were waiting: the read just taken will do)
         const asks = plainCommand(firstOrder(live.fresh).order, () => undefined);
-        const there = asks?.do === "click" ? (n: Awaited<ReturnType<Driver["observe"]>>) => named(n, asks.name).length === 1 : undefined;
+        const there = asks?.do === "search" ? (n: Awaited<ReturnType<Driver["observe"]>>) => !!searchAddress(n.elements, asks.words) : asks?.do === "click" ? (n: Awaited<ReturnType<Driver["observe"]>>) => named(n, asks.name).length === 1 : undefined;
         if (printBefore !== undefined) { first = await settle(first, true, there); printBefore = undefined; settled = true; } // the last order's page has to be there first
       }
       const before = live.text.slice(0, live.text.length - live.fresh.length);
@@ -747,7 +747,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const steps: PlanStep[] = [];
     // typing puts the cursor in the field itself: a click on it first is a wasted read of the page
     turn.steps = turn.steps.filter((x, i, all) => !(x.do === "click" && all[i + 1]?.do === "type" && all[i + 1]!.ref === x.ref && x.ref !== undefined));
-    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements);
+    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role));
     let already = 0;
     for (const s of turn.steps) {
       if (s.do === "compute") {
@@ -1627,7 +1627,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // is its placeholder words under its FIRST label (Weather's box holds "Search"). Narrow on purpose: an app may report
         // a note's TEXT as its label too (Notes), so a text area counts only when perceive found it prompt-shaped (in a web
         // page, or ending in "...") and a filled-in name could equal its label (the engine safety test caught the wide version)
-        const placeholder = chosen.placeholder === true || (chosen.role !== "AXTextArea" && (chosen.value ?? "").trim().length <= 40 &&
+        // ...and one that holds what this task typed is not a prompt, whatever its label says (YouTube's box is labelled with its
+        // own text: a corrected search was added to the old one)
+        const typedHere = chosen.role !== "AXTextArea" && [chosen.value, chosen.text].some((v) => [...typedInto.values()].some((t) => norm(t).length > 1 && norm(v ?? "") === norm(t)));
+        const placeholder = typedHere ? false : chosen.placeholder === true || (chosen.role !== "AXTextArea" && (chosen.value ?? "").trim().length <= 40 &&
           PLACEHOLDER.test((chosen.value ?? "").trim()) && [chosen.text, purpose].some((l) => norm(l) === norm(chosen.value ?? ""))) ||
           // a web box that shows its prompt under another label ("New Todo" holding "What needs to be done?"), on a page this
           // task opened itself, not typed into yet: a question or a "..." is a prompt, never someone's saved name or address
@@ -1681,6 +1684,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (secretText(text) || placeholderText(text) || (placeholder && norm(text) === norm(purpose)))
           return finish("not_achieved", "blocked: secret or field prompt");
         const typed = text;
+        // what to say does not go where the person is chosen (live: "Hi." went into Instagram's "To:")
+        if (sendText && norm(typed) === norm(sendText) && /^(?:to|recipients?|cc|bcc)\b\W*$/i.test(purpose.trim())) {
+          desc = `blocked: '${purpose}' is for who gets the message. Choose the person, press Chat or Next, then type "${typed.slice(0, 40)}" into the message field`;
+          break;
+        }
         // never type the same text twice: if the field already holds it, that step is done
         // a search box: Enter runs the search (see below, after typing)
         // (also: a single-line field the agent brought up by pressing "Search" a moment ago — SwiftUI fields show their
@@ -1727,11 +1735,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // Only old contents that may go: a search field's, the agent's own, or a field the goal says to change (never
         // a form's name or email the user filled in)
         const searchLike = searchBox || SEARCH_FIELD.test(purpose) || SEARCH_FIELD.test(chosen.text);
-        // a box that is named after what this task typed into it before (live, YouTube: a corrected search was added to the old one)
-        const minesName = chosen.role !== "AXTextArea" && [...typedInto.values()].some((t) => norm(t).length > 1 && norm(chosen.text) === norm(t));
-        const replace = chosen.role !== "AXTextArea" && !placeholder && (minesName || searchLike || (chosen.state === "filled" && (own || mayEdit)));
+        const replace = chosen.role !== "AXTextArea" && (typedHere || searchLike || (chosen.state === "filled" && !placeholder && (own || mayEdit)));
         if (chosen.state === "filled" && !placeholder && chosen.role !== "AXTextArea") {
-          if (!searchLike && !own && !mayEdit && !minesName) { desc = `blocked: '${chosen.text.slice(0, 30)}' already holds "${before.slice(0, 30)}", which this agent did not write (not clearing it)`; break; }
+          if (!searchLike && !own && !mayEdit && !typedHere) { desc = `blocked: '${chosen.text.slice(0, 30)}' already holds "${before.slice(0, 30)}", which this agent did not write (not clearing it)`; break; }
           results.push(await driver.setValue(agent, win, chosen.token, ""));
         } else if (searchLike && chosen.role !== "AXTextArea") {
           // a search box that doesn't report what it holds (Weather's): empty it anyway, or the new term lands next to an

@@ -1653,3 +1653,15 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   Stage's own key had no Speech to Text permission; Mohit chose to give Stage Oni's key instead of changing that key.
 - A pause is now read from the sound, and a number gets a second to end. The same words written another way ("317", "three hundred and seventeen")
   are not carried out twice. Text that Stage typed itself is replaced when the search is corrected.
+
+## 107. What the second voice test showed (2026-12-23)
+
+- The words were mostly right this time; what was done with them was not. YouTube names its search box after the text in it, so Stage took its own old
+  search for a prompt and did not empty the box. Text this job typed is never a prompt now, and a search on a site that has an address for it is opened
+  that way even when the box has no name.
+- "Look up X" is a search like "search for X", without a model. "Look up A. Wait, no. Look up B" does only B. After a job in the browser, "look up X" may also
+  begin a new hold, for three minutes.
+- Stage's talk key had never reached Oni v2: it called v1's port and an address v2 did not have, and quietly used its old local router. `POST /hotkey/turn` and
+  `/hotkey/stop` now exist (this Mac only). The window's title is not passed on, because a web page writes it.
+- What a message says is not typed where its receiver is chosen ("Hi." went into Instagram's "To:").
+- Names can still be misheard ("Veritasium" came out as "Berettassium").

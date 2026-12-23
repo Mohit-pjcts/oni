@@ -14,7 +14,7 @@ const NUMBER_MS = 1000;
 const NUMBER_LAST = /(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|\w+teen|\w+ty|eleven|twelve|hundred|thousand|million|point))\W*$/i;
 const CHANGE_OF_MIND = /\b(no|nope|wait|stop|actually|instead|not that|never mind|sorry|i mean|rather|undo)\b/i;
 /** a sentence that breaks off here is not an instruction yet: "open", "click on the", "and then" */
-const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|times|plus|minus|divided by|multiplied by|divided|multiplied|over|by|from|percent of|tick|untick|check|work out|workout|tell me|show me|how|how many|how much|what|which|who|subtract|divide|multiply|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,.]*$|-$/i;
+const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|search up|look|look up|look for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|times|plus|minus|divided by|multiplied by|divided|multiplied|over|by|from|percent of|tick|untick|check|work out|workout|tell me|show me|how|how many|how much|what|which|who|subtract|divide|multiply|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,.]*$|-$/i;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -151,13 +151,26 @@ export type Plain =
   | { do: "search"; words: string }
   | { do: "click"; name: string };
 
+/** sites people name without an address (an installed app of that name goes first) */
+const SITES: Record<string, string> = {
+  instagram: "https://www.instagram.com", wikipedia: "https://www.wikipedia.org", google: "https://www.google.com", reddit: "https://www.reddit.com",
+  twitter: "https://x.com", linkedin: "https://www.linkedin.com", facebook: "https://www.facebook.com", tiktok: "https://www.tiktok.com",
+  twitch: "https://www.twitch.tv", amazon: "https://www.amazon.com", netflix: "https://www.netflix.com", spotify: "https://open.spotify.com",
+  "google maps": "https://www.google.com/maps",
+};
+
 /** words that point at a place instead of naming a control: only the pilot can work those out */
 const VAGUE = /\b(first|second|third|last|other|next|previous|next to|under|above|below|and|then|it|that|this|one)\b/i;
-const LEAD = /^(?:(?:and|then|now|okay|ok|please|next|also|so|um|uh|can you|could you)[\s,]+)*/i;
+const LEAD = /^(?:(?:and|then|now|okay|ok|please|next|also|so|um|uh|can you|could you|wait|no|sorry|actually|i mean)[\s,.]+)*/i;
 
 /** where one spoken order ends and the next begins: "open Safari and go to …", "click Travel, then scroll down". Only before
  *  a word that starts an order, so "click Save and Close" stays one name */
-const NEXT_ORDER = /(?:[\s,.;]+(?:(?:and then|and|then|now|next|after that)[\s,]+)+|[,.;!?]\s+)(?=(?:open|go|click|press|tap|type|scroll|tick|untick|check|uncheck|select|choose|search|look|find|play|write|switch|launch|work|calculate|compute|add|fill|tell|show|put|set|turn|make|send)\b)/i;
+const NEXT_ORDER = /(?:[\s,.;]+(?:(?:and then|and|then|now|next|after that|wait|no|sorry|actually|i mean|never mind)[\s,.]+)+|[,.;!?]\s+)(?=(?:open|go|click|press|tap|type|scroll|tick|untick|check|uncheck|select|choose|search|look|find|play|write|switch|launch|work|calculate|compute|add|fill|tell|show|put|set|turn|make|send)\b)/i;
+/** what sort of order it is, to tell what a correction replaces */
+const kindOf = (order: string) => {
+  const w = order.replace(LEAD, "").toLowerCase();
+  return /^(?:search|look|find)\b/.test(w) ? "search" : /^(?:open|go to|visit|launch|switch)\b/.test(w) ? "open" : w.match(/^\w+/)?.[0];
+};
 /** the first order in some words, and how many characters it takes up */
 export function firstOrder(words: string): { order: string; length: number; more: boolean } {
   // an address ends at its first space: "go to example.com/list tick the first one"
@@ -166,6 +179,13 @@ export function firstOrder(words: string): { order: string; length: number; more
   let m = words.replace(LEAD, (x) => " ".repeat(x.length)).match(NEXT_ORDER);
   // a comma alone does not end a text that is being dictated: "type hello, open the door"
   if (m && !/[a-z]/i.test(m[0]) && /\b(?:type|write|send|say|saying|says|reply)\b/i.test(words.slice(0, m.index))) m = null;
+  // "look up A. Wait, no. Look up B": only B is wanted. A correction of another kind is for the pilot to understand
+  if (m && /\b(?:wait|no|sorry|actually|i mean|never mind)\b/i.test(m[0])) {
+    const end = m.index! + m[0].length, kind = kindOf(words.slice(0, m.index));
+    const after = firstOrder(words.slice(end));
+    if (!kind || kind !== kindOf(after.order)) return { order: words, length: words.length, more: false };
+    return { order: after.order, length: end + after.length, more: after.more };
+  }
   return m ? { order: words.slice(0, m.index), length: m.index! + m[0].length, more: true } : { order: words, length: words.length, more: false };
 }
 
@@ -180,7 +200,7 @@ export function plainCommand(words: string, app: (name: string) => string | unde
   if (/^(?:press|hit) (?:enter|return)$/i.test(w)) return { do: "press_enter" };
   if (/^(?:press|hit) escape$/i.test(w)) return { do: "press_escape" };
   if (/^go back(?: (?:a|one) page)?$/i.test(w)) return { do: "back" };
-  const search = w.match(/^search(?: this site| here)?(?: for)?\s+(?!(?:the web|google|online|on)\b)(.{2,80})$/i)?.[1];
+  const search = w.match(/^(?:search(?: this site| here)?(?: for| up)?|look up|look for)\s+(?!(?:the web|google|online|on)\b)(.{2,80})$/i)?.[1];
   if (search && !/\b(on|in) \w+$/i.test(search)) return { do: "search", words: search };
   const open = w.match(/^(?:open|open up|launch|start|switch to|go to|bring up|show me)\s+(?:the\s+)?(.+?)(?:\s+(?:app|website|site))?$/i)?.[1];
   if (open) {
@@ -189,7 +209,7 @@ export function plainCommand(words: string, app: (name: string) => string | unde
     const site = open.replace(/\s*(?:dot|\.)\s*(com|org|net|io|ai|hk|co|dev|app)\b/gi, ".$1").trim();
     if (!/\s/.test(site) && /^(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(site)) return { do: "open_url", url: /^https?:/i.test(site) ? site : `https://${site}` };
     if (open.split(" ").length <= 2) {
-      const known = KNOWN_SITES.find(([re]) => { const m = open.match(re); return m && m[0].length === open.length; })?.[1];
+      const known = KNOWN_SITES.find(([re]) => { const m = open.match(re); return m && m[0].length === open.length; })?.[1] ?? SITES[open.toLowerCase()];
       if (known) return { do: "open_url", url: known };
     }
   }
@@ -214,8 +234,9 @@ const NOT_THE_SCREEN = /^(?:a|an|the|my)?\s*(?:timer|reminder|alarm|conversation
  * The words so far are an order for this computer's screen, so the agents start now, while the user is still speaking.
  * Everything else (a question, a reminder, an email) waits for the whole sentence and goes to Oni, as it always did.
  */
-export function startsLive(words: string): boolean {
+export function startsLive(words: string, /** the user was just working in the browser this way */ goesOn = false): boolean {
   const w = flat(words).replace(LEAD, "");
+  if (goesOn && /^(?:search|look up|look for|play)\s+\S/i.test(w)) return !HANGING.test(w) && !/\b(?:my|calendar|notes?|e-?mails?|vault)\b/i.test(w);
   const m = w.match(STARTS);
   if (!m) return false;
   if (/^(?:go back|scroll)/i.test(w)) return true;

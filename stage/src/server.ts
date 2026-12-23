@@ -407,6 +407,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     ears?.hear(pcm);
   }
   let heardAny = false; // this hold has sent sound
+  let inBrowserAt = -Infinity; // when the last spoken orders ended in a browser: "look up X" goes on there
 
   let holdOver = true; // no words of a hold that has ended (or was handed on) may start anything
 
@@ -422,7 +423,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       if (/^\W*stop\W*$/i.test(speaking.talk.fresh)) stop();
       return;
     }
-    if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text) || isEmailSend(text) || guard("jev")) return;
+    if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text, performance.now() - inBrowserAt < 180_000) || isEmailSend(text) || guard("jev")) return;
     busy = true;
     onstage.discard();
     const talk = new LiveTalk();
@@ -430,6 +431,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     console.log("[live] started while the user is speaking");
     const { done } = execute(text, "jev", "hotkey", { live: talk });
     speaking = { talk, done };
+    void done.then((r) => { inBrowserAt = /safari|chrome|brave|arc|edge|firefox/i.test(r.tasks[0]?.app ?? "") ? performance.now() : -Infinity; }, () => undefined);
     void done.finally(() => { busy = false; changed(); });
   }
 
