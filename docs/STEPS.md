@@ -1542,7 +1542,7 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Found while testing: all housekeeping, the memory pass included, was paused until 27 December because the *week* stood at 73%. The plan only
   names the 5-hour window. The weekly line is 90% now; the passes together are under 1% of Oni's use.
 - `GET /lessons` lists them and `DELETE /lessons/{id}` drops one, on this Mac only. The page is unchanged.
-- Tokens: two research turns were over 90% of what Sonnet 5.6 had used. All 77 lookups in them were different, so that was work and not waste:
+- Tokens: two research turns were over 90% of what Sonnet 5.6 had used. All 83 lookups in them were different, so that was work and not waste:
   the planned Haiku researcher and limit on lookups were dropped. What goes is waste only: no memory pass after a conversation that held nothing
   but scheduled tasks, and no more tries at a site that never opens.
 
