@@ -14,13 +14,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from functools import partial
 from pathlib import Path
 from statistics import median
 from typing import Any
 
 from evals.agent.cases import CONVERSATION, FIRST, FIRST_TYPED, TYPED
 from evals.agent.record import STEPS
-from evals.agent.runner import run_all
+from evals.agent.runner import run_all, run_one
+from oni.choice import EFFORTS
 
 TIMES = ("first_sign_s", "first_text_s", "total_s")
 TOKENS = ("cache_read_input_tokens", "cache_creation_input_tokens", "input_tokens")
@@ -64,12 +66,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.agent.speed", description="Times a short conversation (uses the subscription).")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--model")
+    parser.add_argument("--effort", choices=EFFORTS)
     parser.add_argument("--typed", action="store_true", help="say beforehand that someone is writing, as the dashboard does")
     parser.add_argument("--first", action="store_true", help="only the first message of each conversation, for a third of the use")
     parser.add_argument("--json", type=Path, metavar="PATH", help="write the runs here")
     args = parser.parse_args(argv)
     case = (FIRST_TYPED if args.typed else FIRST) if args.first else TYPED if args.typed else CONVERSATION
-    results, used = asyncio.run(run_all([case], max(1, args.repeat), args.model, 1))
+    results, used = asyncio.run(run_all([case], max(1, args.repeat), args.model, 1, run_one=partial(run_one, effort=args.effort)))
     rows = table(results)
     show(rows, ("message", "n", *TIMES, "steps", *TOKENS))
     show(steps(results), ("at_s", "after_s", "n", "step"))

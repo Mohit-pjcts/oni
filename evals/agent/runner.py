@@ -29,6 +29,7 @@ from evals.agent.grade import Check, Verdict, status, verdict_dicts
 from evals.agent.guard import LIVE_PORTS, sandbox_wrapper
 from evals.agent.persona import HKT
 from evals.agent.record import Run, bare
+from oni.choice import EFFORTS
 
 STOP_AT = 0.65
 CODEX_STOP_AT = 0.82  # of the ChatGPT plan's week, which refills only once in seven days
@@ -53,7 +54,8 @@ def free_ports(n: int) -> list[int]:
     return ports if not LIVE_PORTS & set(ports) else free_ports(n)
 
 
-def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None, engine: str = "claude") -> dict[str, str]:
+def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None, engine: str = "claude",
+               effort: str | None = None) -> dict[str, str]:
     """The environment of one run: temporary folders, own ports, no keys, and nothing of the calling Claude session."""
     env = {k: v for k, v in (os.environ if base is None else base).items()
            if not k.startswith(("CLAUDE", "ANTHROPIC", "ONI_", "STAGE_", "RUNPOD_", "LANGFUSE_"))}
@@ -73,10 +75,12 @@ def worker_env(root: Path, model: str | None, base: dict[str, str] | None = None
         env["ONI_MODEL" if engine == "claude" else "ONI_CODEX_MODEL"] = model
     if engine == "codex":
         env["ONI_CODEX_EFFORT"] = "low"
+    elif effort:
+        env["ONI_EFFORT"] = effort
     return env
 
 
-async def run_one(case: Case, attempt: int, model: str | None, keep: bool, engine: str = "claude") -> dict[str, Any]:
+async def run_one(case: Case, attempt: int, model: str | None, keep: bool, engine: str = "claude", effort: str | None = None) -> dict[str, Any]:
     root = Path(tempfile.mkdtemp(prefix=f"oni-agent-eval-{case.id}-")).resolve()
     out, log = root / "result.json", root / "worker.log"
     started = time.monotonic()
@@ -84,7 +88,7 @@ async def run_one(case: Case, attempt: int, model: str | None, keep: bool, engin
         with log.open("wb") as sink:
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "evals.agent.worker", "--case", case.id, "--root", str(root), "--out", str(out),
-                "--engine", engine, cwd=REPO, env=worker_env(root, model, engine=engine), stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True)
+                "--engine", engine, cwd=REPO, env=worker_env(root, model, engine=engine, effort=effort), stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True)
             try:
                 await asyncio.wait_for(proc.wait(), RUN_TIMEOUT_S)
             except TimeoutError:
@@ -242,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine", choices=("claude", "codex"), default="claude", help="which engine answers (codex uses the ChatGPT plan, one run at "
                         "a time at low effort; the few judged checks still ask Claude)")
     parser.add_argument("--model", help="model for the main agent (default: Oni's own default)")
+    parser.add_argument("--effort", choices=EFFORTS, help="effort for the main agent (default: Oni's own default)")
     parser.add_argument("--repeat", type=int, default=1, help="attempts per case")
     parser.add_argument("--parallel", type=int, default=3, help="runs at once")
     parser.add_argument("--json", type=Path, metavar="PATH", help="write every result, with transcripts, here")
@@ -274,12 +279,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ChatGPT plan: {used or 0:.0%} of the week used")
             used = None
         else:
-            results, used = asyncio.run(run_all(cases, max(1, args.repeat), args.model, max(1, args.parallel), args.keep))
+            results, used = asyncio.run(run_all(cases, max(1, args.repeat), args.model, max(1, args.parallel), args.keep, partial(run_one, effort=args.effort)))
     report = summary(results, used)
     print_summary(report)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         oni = next((r["run"]["oni"] for r in results if r.get("run")), "")
-        args.json.write_text(json.dumps({"started": started, "oni": oni, "engine": args.engine, "model": args.model, "summary": report, "results": results},
+        args.json.write_text(json.dumps({"started": started, "oni": oni, "engine": args.engine, "model": args.model, "effort": args.effort, "summary": report, "results": results},
                                         ensure_ascii=False, indent=1), encoding="utf-8")
     return 0 if report["fail"] == report["error"] == report["skipped"] == 0 else 1

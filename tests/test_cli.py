@@ -62,7 +62,7 @@ def test_launch_command_isolates_and_wires_the_kit(monkeypatch):
     agents = json.loads(argv[argv.index("--agents") + 1])
     assert agents["researcher"]["tools"] == ["WebSearch", "WebFetch"]
     assert "You are Oni" in argv[argv.index("--append-system-prompt") + 1]
-    assert argv[argv.index("--model") + 1] == "sonnet"
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-6" and argv[argv.index("--effort") + 1] == "medium"
     assert argv[-2:] == ["--resume", "x"]  # extra args are appended last
     assert blanked["ANTHROPIC_API_KEY"] == blanked["ANTHROPIC_AUTH_TOKEN"] == ""
 

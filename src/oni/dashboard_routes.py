@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
-from oni import calendar_store, diary_store, stage_history
+from oni import calendar_store, choice, diary_store, stage_history
 from oni.config import Settings
 from oni.limits import Limits
 from oni.local_only import require_local_client
@@ -65,6 +65,13 @@ class CalendarEventPatch(BaseModel):
     end_date: str | None = None
     location: str | None = None
     weight: str | None = None
+
+
+class ModelPatch(BaseModel):
+    """What is left out stays as it is."""
+
+    model: str | None = None
+    effort: choice.Effort | None = None
 
 
 def uploads_dir(settings: Settings) -> Path:
@@ -178,6 +185,26 @@ def build_dashboard_router(settings: Settings, trace: TraceStore, usage: UsageTr
     async def cost_use():
         """What took from the limits: Oni's own tokens by kind of work and by Space (oni.token_log)."""
         return await asyncio.to_thread(tokens.report)
+
+    # ---- which model answers, and with how much effort (oni.choice) ------------------------------
+    def model_choice() -> dict[str, Any]:
+        now = choice.load(settings.data_dir)
+        models = choice.MODELS if now.model in choice.MODELS else {now.model: now.model} | choice.MODELS  # one set in .env
+        return {"model": now.model, "effort": now.effort, "efforts": choice.EFFORTS,
+                "models": [{"id": k, "name": v} for k, v in models.items()]}
+
+    @router.get("/model")
+    async def read_model():
+        return model_choice()
+
+    @router.put("/model")
+    async def set_model(body: ModelPatch):
+        """Counts from the next message: a turn that is running keeps the model it started with."""
+        now = choice.load(settings.data_dir)
+        if body.model is not None and body.model not in choice.MODELS and body.model != now.model:
+            raise HTTPException(422, f"unknown model {body.model!r}: choose one of {', '.join(choice.MODELS)}")
+        choice.save(settings.data_dir, choice.Choice(body.model or now.model, body.effort or now.effort))
+        return model_choice()
 
     # ---- uploads (attached to a turn through its `attachments` list) -----------------------------
     @router.post("/uploads")

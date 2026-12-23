@@ -110,7 +110,8 @@ def hook_main(kind: str) -> int:
 def build_command(model: str | None = None, extra_args: list[str] | None = None) -> tuple[list[str], dict[str, str]]:
     """The argv for the Oni terminal session, and what to change in the environment ("" removes a variable). Starts nothing."""
     # Imported here because the hooks start on every tool call and must not load the SDK.
-    from oni.engine.claude import _hidden
+    from oni import choice
+    from oni.engine.claude import RESEARCH_MODEL, _hidden
 
     s = get_settings()
     # -P: never load a Python file from the folder the session happens to be in.
@@ -129,7 +130,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
             "description": "Searches the web and reads pages in isolation; returns a short summary with sources. Use for ANY internet lookup.",
             "prompt": (PROMPTS / "researcher.md").read_text(encoding="utf-8"),
             "tools": ["WebSearch", "WebFetch"],
-            "model": "sonnet",
+            "model": RESEARCH_MODEL,
         }
     }
     argv = [
@@ -140,8 +141,8 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
         "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8"),
         "--name", "oni",
     ]
-    if model:
-        argv += ["--model", model]
+    chosen = choice.load(s.data_dir)
+    argv += ["--model", choice.full_name(model) if model else chosen.model, "--effort", chosen.effort]
     argv += extra_args or []
     # Billing-forcing keys must not reach the child, or it would bill the Console instead of the subscription.
     shell = {} if sandbox.missing() else {"CLAUDE_CODE_SHELL_PREFIX": sandbox.install("launch", (f"{hook} pre", f"{hook} post")), "SHELL": sandbox.SHELL}

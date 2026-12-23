@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 import re
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
@@ -45,6 +44,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import McpHttpServerConfig
 
+from oni import choice
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import QUICK_START, Settings, engine_env, get_settings
@@ -77,7 +77,7 @@ CLI_ENV = QUICK_START | {
 }
 
 FILING = "mcp__oni__vault_writeback"
-DEFAULT_MODEL = "sonnet"
+RESEARCH_MODEL = choice.DEFAULT_MODEL
 BACKGROUND_MODEL = "haiku"
 MAX_TURNS = 40
 STOP_S = 5.0  # how long Claude may take to end a stopped turn by itself before its process is ended
@@ -183,6 +183,7 @@ class ClaudeEngine:
         emit: Callable[[Event], Any],
         resume: str | None,
         model: str,
+        effort: choice.Effort | None = None,
         cwd: str | None = None,
         space: str | None = None,
         watched: bool = True,
@@ -239,6 +240,7 @@ class ClaudeEngine:
         oni_tools: McpHttpServerConfig = {"type": "http", "url": self.settings.tools_url, "headers": headers}
         return ClaudeAgentOptions(
             model=model,
+            effort=effort,
             system_prompt=_prompt("main.md"),
             permission_mode="default",
             # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
@@ -265,7 +267,8 @@ class ClaudeEngine:
                     ),
                     prompt=_prompt("researcher.md"),
                     tools=["WebSearch", "WebFetch"],
-                    model="sonnet",
+                    model=RESEARCH_MODEL,
+                    effort=choice.DEFAULT_EFFORT,
                     background=False,  # the turn must wait for the answer (see pre_tool_use)
                 )
             },
@@ -314,10 +317,10 @@ class ClaudeEngine:
             state.mark(reason)
         turn = _Turn(request, state)
         self._turns[thread.id] = turn
-        model = self._model(request)
-        options = self.build_options(state, turn.emit, resume, model, cwd=request.cwd, space=request.space,
+        model, effort = self._model(request)
+        options = self.build_options(state, turn.emit, resume, model, effort=effort, cwd=request.cwd, space=request.space,
                                      watched=not request.background)
-        await turn.emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model}))
+        await turn.emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model, "effort": effort}))
         # Only a conversation has a next message worth waiting for. A task with sends approved in advance, or a job, gets a
         # process of its own that ends with it.
         keep = thread.kind == "space" and not request.background and not request.pre_approved and request.allowlist is None
@@ -334,9 +337,12 @@ class ClaudeEngine:
                 self.approvals.deny_all(thread.id)
                 self._turns.pop(thread.id, None)
 
-    @staticmethod
-    def _model(request: TurnRequest) -> str:
-        return request.model or (BACKGROUND_MODEL if request.background else os.environ.get("ONI_MODEL", DEFAULT_MODEL))
+    def _model(self, request: TurnRequest) -> tuple[str, choice.Effort | None]:
+        """The model and effort of a turn. Read for every turn, so a new choice counts from the next message."""
+        if request.background:
+            return request.model or BACKGROUND_MODEL, None
+        chosen = choice.load(self.settings.data_dir)
+        return choice.full_name(request.model) if request.model else chosen.model, chosen.effort
 
     async def warm(self, request: TurnRequest) -> bool:
         """Start the process the next message will need, so that message need not wait for it. ``request.thread_id`` is
@@ -366,7 +372,8 @@ class ClaudeEngine:
         async def nowhere(event: Event) -> None:
             return None
 
-        return self.build_options(TurnState(thread_id), nowhere, resume, self._model(request), cwd=request.cwd, space=request.space)
+        model, effort = self._model(request)
+        return self.build_options(TurnState(thread_id), nowhere, resume, model, effort=effort, cwd=request.cwd, space=request.space)
 
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""

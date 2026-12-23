@@ -22,7 +22,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-  "claude-agent-sdk>=0.2.193",
+  "claude-agent-sdk>=0.2.203",
   "mcp>=2.3",
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",

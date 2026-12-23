@@ -248,6 +248,7 @@ def test_worker_environment_is_isolated(tmp_path):
     assert env["ANTHROPIC_API_KEY"] == env["RUNPOD_API_KEY"] == env["ONI_NOTIFY_HANDLE"] == "" and env["ONI_MODEL"] == "haiku"
     assert all(env[k].startswith(str(tmp_path)) for k in ("ONI_DATA_DIR", "ONI_VAULT_DIR", "ONI_MEDIA_DIR", "STAGE_SERVER_FILE", "TMPDIR"))
     assert len({env[k] for k in ("ONI_TOOLS_PORT", "ONI_SERVER_PORT", "ONI_EVAL_STAGE_PORT")}) == 3
+    assert runner.worker_env(tmp_path, None, base={}, effort="low")["ONI_EFFORT"] == "low"
     assert "ONI_MODEL" not in runner.worker_env(tmp_path, None, base={"ONI_MODEL": "opus"})
 
 
