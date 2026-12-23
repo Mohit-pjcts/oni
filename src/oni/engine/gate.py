@@ -19,12 +19,14 @@ from oni.events import Event
 from oni.policy import (
     ONI_PREFIX,
     POSSIBLE_GUEST_EMAIL,
+    QUIET_WEB,
     UNTRUSTED_BUILTINS,
     WRITE_BUILTINS,
     Decision,
     TurnState,
     changes_trusted_note,
     decide,
+    opens_browser,
     taint_reason,
 )
 from oni.protected import real
@@ -93,6 +95,9 @@ class Gate:
         if ask:
             decision = Decision("ask", f"{ask} {decision.reason}".strip(), taint_only=decision.taint_only)
         if decision.kind == "allow":
+            if not self.state.told_quiet and opens_browser(tool, tool_input):
+                self.state.told_quiet = True
+                return Ruling(False, QUIET_WEB)
             return Ruling(True)
         if tool.endswith("iphone_confirm"):
             # Show what Stage itself says the final screen is, and pin the approval to that exact screen.

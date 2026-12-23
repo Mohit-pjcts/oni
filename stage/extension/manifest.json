@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Oni's own window",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Lets Stage, on this Mac, open and close a browser window for Oni without the browser coming to the front. It cannot read pages.",
   "background": { "service_worker": "worker.js" },
-  "permissions": ["alarms"],
+  "permissions": ["alarms", "storage"],
   "host_permissions": ["http://127.0.0.1/*"]
 }

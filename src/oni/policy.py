@@ -163,6 +163,7 @@ class TurnState:
     allowlist: tuple[str, ...] | None = None
     cwd: str | None = None  # what a relative path in a call means
     stopped: bool = False  # Mohit pressed Stop: nothing may act for this turn any more
+    told_quiet: bool = False  # this turn was told once that `open` brings the browser to the front
     used_stage: bool = False  # a Backstage job ran: its browser windows are let go when the turn ends
     never_ran: set[str] = field(default_factory=set)  # ids of the calls that were refused before they started
 
@@ -297,6 +298,20 @@ def _email_goal(app: str, goal: str) -> bool:
         (app.strip().lower() in {"mail", "email"} or _EMAIL_APP.search(f"{app} {goal}"))
         and _EMAIL_ACTION.search(goal)
     ))
+
+
+_WEB_OPEN = re.compile(r"\bhttps?://|\b(?:brave|google chrome|chrome|safari|firefox|microsoft edge|arc)\b|com\.(?:brave|google\.chrome|apple\.safari)", re.IGNORECASE)
+QUIET_WEB = (
+    "Not run: `open` brings the browser to the front and can move Mohit to another desktop. Use the backstage tool: it has a "
+    "browser window of its own behind his (leave_open=true when he wants the page to stay). Only if he asked to have it in "
+    "front of him now, run the same command again."
+)
+
+
+def opens_browser(tool_name: str, tool_input: dict[str, Any]) -> bool:
+    """A shell command that shows a web page or a browser. Also with -g: a browser comes to the front for any new tab."""
+    command = str(tool_input.get("command", "")) if tool_name == "Bash" else ""
+    return "open" in programs(command) and bool(_WEB_OPEN.search(command))
 
 
 def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState, *, apple_guests: bool | None = None) -> Decision:

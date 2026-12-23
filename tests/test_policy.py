@@ -1,6 +1,8 @@
 from oni import policy
 from oni.config import get_settings
-from oni.policy import TurnState, decide, taint_reason
+from oni.engine.gate import Gate
+from oni.policy import TurnState, decide, opens_browser, taint_reason
+from oni.trusted import TrustedLedger
 
 
 def test_web_tools_taint():
@@ -153,3 +155,15 @@ def test_a_send_hidden_behind_a_prohibition_still_asks():
         assert _stage(READ_MAIL + ending) == "ask", ending
     assert _stage("Do not delete anything. Send the draft.", "Mail") == "ask"
     assert decide("Bash", {"command": "osascript -e 'tell application \"Mail\" to send x -- do not reply'"}, TurnState("t")).kind == "ask"
+
+
+async def test_a_web_page_from_the_shell_is_sent_to_backstage_once(tmp_path):
+    page = {"command": 'open -a "Brave Browser" "https://example.org"'}
+    gate = Gate(TurnState("t"), None, None, None, TrustedLedger(tmp_path))
+    first = await gate.before("Bash", page)
+    assert not first.allowed and "backstage" in first.message
+    assert (await gate.before("Bash", page)).allowed  # he did ask to see it now
+    for command in ("open https://example.org", "cd /tmp && open -g http://example.org", "open -a Safari"):
+        assert opens_browser("Bash", {"command": command}), command
+    for command in ("open report.pdf", "open -a Preview a.png", "curl https://example.org", "echo open https://example.org"):
+        assert not opens_browser("Bash", {"command": command}), command

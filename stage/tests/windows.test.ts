@@ -87,3 +87,13 @@ test("addresses are checked, and only the browser extension may come with an ext
   expect(fromThisComputer(from("chrome-extension://abc"))).toBe(false);
   expect(fromThisComputer(from("https://evil.example"), true)).toBe(false);
 });
+
+test("the extension hears when a job begins and ends in a window: a page that lands there in between is the user's", async () => {
+  const w = keeper();
+  await w.open(driver, "a", BRAVE, "https://github.com");
+  await w.open(driver, "a", BRAVE, "https://example.com");
+  w.rest("a", BRAVE, { ok: true, keep: false });
+  await w.mine(driver, "a", BRAVE); // the next job
+  await w.open(driver, "a", BRAVE, "https://example.com");
+  expect(asked.map((m) => m.do + (m.fresh ? " fresh" : ""))).toEqual(["open", "go", "rest", "go fresh"]);
+});

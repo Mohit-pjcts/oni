@@ -61,6 +61,7 @@ interface Own {
   chat: string; app: string; win: number; // the browser's own id
   windowId: number; // macOS's id
   failed?: boolean; until: number;
+  fresh?: boolean; // no page opened yet in the job now running
 }
 
 async function osascript(script: string): Promise<string> {
@@ -106,6 +107,7 @@ export class OniWindows {
     if (!own) return undefined;
     const win = (await windowsOf(driver, app)).find((w) => w.windowId === own.windowId);
     if (!win) { this.all = this.all.filter((w) => w !== own); this.save(); return undefined; } // the user closed it
+    if (own.until !== Infinity) own.fresh = true;
     own.until = Infinity;
     return win;
   }
@@ -129,8 +131,9 @@ export class OniWindows {
     });
     const have = urls.length === 1 ? await this.mine(driver, chat, app) : undefined;
     if (have) {
-      const { win } = this.all.find((w) => w.windowId === have.windowId)!;
-      if (this.extensions.has(app)) await this.extensions.ask(app, "go", { win, url: urls[0] });
+      const own = this.all.find((w) => w.windowId === have.windowId)!, { win, fresh } = own;
+      own.fresh = false;
+      if (this.extensions.has(app)) await this.extensions.ask(app, "go", { win, url: urls[0], fresh });
       else if (app === "Safari") await this.tell(app, `set URL of current tab of window id ${win} to ${JSON.stringify(urls[0])}`);
       else throw new NoExtension(app);
       return have;
@@ -166,7 +169,10 @@ export class OniWindows {
   /** a job of this chat ended: its windows stay until the chat is done, or the user keeps them */
   rest(chat: string, app: string, how: { ok: boolean; keep: boolean }): void {
     if (how.keep) this.all = this.all.filter((w) => w.chat !== chat || w.app !== app);
-    for (const w of this.all) if (w.chat === chat && w.app === app) { w.failed = !how.ok; w.until = this.now() + (how.ok ? STAYS.unknown : STAYS.failed); }
+    for (const w of this.all) if (w.chat === chat && w.app === app) {
+      if (this.extensions.has(app)) void this.extensions.ask(app, "rest", { win: w.win }).catch(() => undefined);
+      w.failed = !how.ok; w.until = this.now() + (how.ok ? STAYS.unknown : STAYS.failed);
+    }
     this.save();
   }
   /** the chat's turn is over */

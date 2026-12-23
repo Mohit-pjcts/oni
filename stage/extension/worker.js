@@ -3,19 +3,49 @@
 let socket;
 
 const active = async (win) => (await chrome.tabs.query({ windowId: win, active: true }))[0]?.id;
+
+// The tabs that are Oni's: the ones made here, and the ones their pages opened during a job. A link the user clicks in another app
+// can land in Oni's window (with one of Oni's tabs as its opener, so only the time tells them apart), and a page of theirs is never
+// replaced or closed. Kept in the session: the browser stops this worker at times.
+const kept = chrome.storage.session.get("tabs").then((s) => new Set(s.tabs ?? []));
+const ours = async (...ids) => { const all = await kept; for (const id of ids) all.add(id); await chrome.storage.session.set({ tabs: [...all] }); };
+const adopt = async (win) => { const all = await kept; for (const t of await chrome.tabs.query({ windowId: win })) if (all.has(t.openerTabId)) await ours(t.id); };
+const drop = async (id) => { if ((await kept).has(id)) await chrome.tabs.remove(id); };
+
 const DO = {
-  open: async ({ urls }) => ({ win: (await chrome.windows.create({ ...(urls.length ? { url: urls } : {}), focused: false })).id }),
+  open: async ({ urls }) => {
+    const w = await chrome.windows.create({ ...(urls.length ? { url: urls } : {}), focused: false });
+    await ours(...(await chrome.tabs.query({ windowId: w.id })).map((t) => t.id));
+    return { win: w.id };
+  },
   // a hidden window describes a page in a new tab at once (0.4 s), and one loaded over another page only after up to 1.7 s
-  go: async ({ win, url }) => { const old = await active(win); await chrome.tabs.create({ windowId: win, url, active: true }); await chrome.tabs.remove(old); return {}; },
+  go: async ({ win, url, fresh }) => {
+    if (!fresh) await adopt(win);
+    const old = await active(win);
+    await ours((await chrome.tabs.create({ windowId: win, url, active: true })).id);
+    await drop(old);
+    return {};
+  },
   // a page that was not described at all: the same page, with its history, in a new tab
   wake: async ({ win }) => {
-    const old = await active(win), copy = await chrome.tabs.duplicate(old);
+    await adopt(win);
+    const old = await active(win);
+    if (!(await kept).has(old)) return {};
+    const copy = await chrome.tabs.duplicate(old);
+    await ours(copy.id);
     await chrome.tabs.update(copy.id, { active: true });
-    await chrome.tabs.remove(old);
+    await drop(old);
     return {};
   },
   update: async () => { setTimeout(() => chrome.runtime.reload(), 100); return {}; }, // Stage has put a newer version in this folder
-  close: async ({ win }) => { await chrome.windows.remove(win); return {}; },
+  rest: async ({ win }) => { await adopt(win); return {}; }, // a job ended: what its pages opened is Oni's, what comes from now on is not
+  close: async ({ win }) => {
+    const all = await kept, tabs = (await chrome.tabs.query({ windowId: win })).map((t) => t.id);
+    const mine = tabs.filter((id) => all.has(id));
+    // tab by tab: Brave asks before it closes a window with several. With the last one the window goes; if any is the user's, it stays
+    await chrome.tabs.remove(tabs.length === 1 ? tabs : mine);
+    return {};
+  },
   look: async ({ win }) => { const w = await chrome.windows.get(win); return { focused: w.focused }; },
 };
 
