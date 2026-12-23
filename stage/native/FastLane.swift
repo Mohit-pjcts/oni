@@ -228,7 +228,7 @@ let details = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAX
 /// boxes that only hold other elements. Cua leaves them out, and gives their children to the element above
 let boxes: Set<String> = ["AXGroup", "AXSplitGroup", "AXScrollArea", "AXUnknown"]
 
-let fields: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+let fields: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXIncrementor"]
 
 /// a value as text; nil for one that is missing (an AXValue holding an error), empty, or no text
 func words(_ x: AnyObject) -> String? {

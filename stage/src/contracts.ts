@@ -30,6 +30,8 @@ export interface AppInfo { name: string; bundle_id: string; running: boolean; pi
 export interface AxElement {
   index: number; parent?: number; depth: number; token?: string; role: string;
   label?: string; value?: string; frame?: Rect; actions: string[];
+  /** what the browser calls it, where that says less than `role` (a number field is an AXIncrementor) */
+  native?: string;
 }
 export interface Observation {
   agent: AgentName; window: WindowRef; elements: AxElement[]; truncated: boolean; degraded?: string; ms: number;

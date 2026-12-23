@@ -111,13 +111,16 @@ export function titled(w: WindowRef, elements: AxElement[]): WindowRef {
 /** a window the fast lane read, in the form Cua gives: the elements that can be used, and all the text as its tree */
 export function fromFastRead(r: FastRead): { elements: AxElement[]; markdown: string } {
   const elements: AxElement[] = [], lines: string[] = [];
+  const page = new Set<number>(); // in a web page (parents come before their children)
   r.elements.forEach((e, i) => {
+    if (e.r === "AXWebArea" || (e.p !== undefined && page.has(e.p))) page.add(i);
+    const number = e.r === "AXIncrementor" && page.has(i); // a field for a number: text goes into it like into any other
     const value = e.v ?? e.h; // an empty field shows its prompt
     const flat = (s: string) => s.replace(/\s*\n\s*/g, " ");
     lines.push(`${"  ".repeat(e.d)}- ${e.x ? "" : `[${i}] `}${e.r}${e.t ? ` "${flat(e.t)}"` : ""}${value ? ` = "${flat(value)}"` : ""}${e.n ? ` (${flat(e.n)})` : ""}`);
     if (e.x) return;
     elements.push({
-      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role: e.r, label: e.t ?? e.n ?? e.v, value,
+      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role: number ? "AXTextField" : e.r, ...(number ? { native: e.r } : {}), label: e.t ?? e.n ?? (number ? undefined : e.v), value,
       frame: e.f ? { x: e.f[0], y: e.f[1], w: e.f[2], h: e.f[3] } : undefined, actions: e.a,
     });
   });
@@ -125,7 +128,7 @@ export function fromFastRead(r: FastRead): { elements: AxElement[]; markdown: st
 }
 
 /** what an element was when it was read, and in which window */
-interface Seen { pid: number; role: string; label?: string; frame?: Rect; windowId: number; winFrame?: Rect; winTitle?: string; actions?: string[]; snap?: number; ref?: number; nth?: number; page?: boolean }
+interface Seen { pid: number; role: string; native?: string; label?: string; frame?: Rect; windowId: number; winFrame?: Rect; winTitle?: string; actions?: string[]; snap?: number; ref?: number; nth?: number; page?: boolean }
 
 /**
  * the same element on a read by Cua: the same role and name, nearest to where it was; when it has no place, the same one
@@ -316,7 +319,7 @@ export class CliDriver implements Driver {
       if (!e.token) continue;
       const key = `${e.role}:${clean(e.label ?? "")}`, nth = count.get(key) ?? 0;
       count.set(key, nth + 1);
-      this.seen.set(e.token, { role: e.role, label: e.label, frame: e.frame, actions: e.actions, nth, page: page.has(e.index), ...win, ...(snap === undefined ? {} : { snap, ref: e.index }) });
+      this.seen.set(e.token, { role: e.role, native: e.native, label: e.label, frame: e.frame, actions: e.actions, nth, page: page.has(e.index), ...win, ...(snap === undefined ? {} : { snap, ref: e.index }) });
     }
     if (this.seen.size > 20000) this.seen = new Map([...this.seen].slice(-8000));
   }
@@ -343,7 +346,7 @@ export class CliDriver implements Driver {
 
   private target(el: Seen): FastTarget {
     return {
-      pid: el.pid, frame: el.frame ?? { x: 0, y: 0, w: 0, h: 0 }, role: el.role, label: el.label, windowId: el.windowId, winFrame: el.winFrame, winTitle: el.winTitle,
+      pid: el.pid, frame: el.frame ?? { x: 0, y: 0, w: 0, h: 0 }, role: el.native ?? el.role, label: el.label, windowId: el.windowId, winFrame: el.winFrame, winTitle: el.winTitle,
       ...(el.snap === undefined ? {} : { snap: el.snap, ref: el.ref }),
     };
   }

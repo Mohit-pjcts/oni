@@ -1,7 +1,7 @@
 // Starts Stage: the panel and local API on PORT (default 3000, or the next free port when PORT isn't set explicitly),
 // and the overlay (Onstage's voice and drawings, Backstage's agent widgets).
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, renameSync, chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { startPanel } from "./server.ts";
@@ -59,6 +59,16 @@ if (oni > 1) setInterval(() => { try { process.kill(oni, 0); } catch (e: any) { 
 console.log(`Stage panel  http://127.0.0.1:${server.port}/?token=${token}`);
 console.log(`Stage server file: ${SERVER_FILE}`);
 console.log(`Browser extension: ${writeExtension(server.port!, token)}`);
+// What Stage says goes to a file from here on (after the address above, which holds the token). Only the last start and the one before are kept
+if (process.env.ONI_PARENT_PID) {
+  const file = join(dirname(SERVER_FILE), "stage.log");
+  try { if (existsSync(file)) renameSync(file, `${file}.1`); } catch { /* a new one is begun */ }
+  let room = 5_000_000;
+  console.log = (...said: unknown[]) => {
+    const line = `${new Date().toISOString().slice(11, 23)} ${said.map((x) => (typeof x === "string" ? x : Bun.inspect(x))).join(" ")}\n`;
+    if ((room -= line.length) > 0) try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* no log is no reason to stop */ }
+  };
+}
 // the overlay reads the token from SERVER_FILE itself (never from its arguments, which other processes can see)
 const overlay = join(import.meta.dir, "..", "overlay", "build", "Stage Overlay.app");
 if (process.env.OVERLAY !== "off" && existsSync(overlay)) {
