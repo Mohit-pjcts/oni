@@ -8,6 +8,7 @@ failing, exactly like v1.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Protocol
 
 import numpy as np
@@ -26,6 +27,18 @@ class Embedder(Protocol):
     def loaded(self) -> bool: ...
 
     def encode(self, texts: list[str]) -> np.ndarray: ...
+
+
+def from_disk(make: Callable[..., Any], name: str, **options: Any) -> Any:
+    """Load a model that is on this Mac without asking Hugging Face about it; one that is not there is downloaded.
+
+    Left alone, the library asks the site several things at every start, and a connection that hung held up the first Vault
+    search for two minutes (seen live)."""
+    try:
+        return make(name, local_files_only=True, **options)
+    except (OSError, ValueError):  # not here, or only in part
+        log.info("%s is not on this Mac yet: downloading it", name)
+        return make(name, **options)
 
 
 class NullEmbedder:
@@ -60,7 +73,7 @@ class SentenceEmbedder:
         if self._model is None:
             from sentence_transformers import SentenceTransformer  # optional dependency
 
-            self._model = SentenceTransformer(self._model_name)
+            self._model = from_disk(SentenceTransformer, self._model_name)
             if self.max_seq_length:
                 self._model.max_seq_length = self.max_seq_length
         return self._model

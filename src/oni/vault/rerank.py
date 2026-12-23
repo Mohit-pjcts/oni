@@ -14,6 +14,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from oni.vault.embed import from_disk
+
 log = logging.getLogger(__name__)
 
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # 22M parameters, ~25 ms for 10 passages
@@ -53,7 +55,7 @@ class CrossEncoderReranker:
                 CrossEncoder,  # optional dependency (the `semantic` extra)
             )
 
-            self._model = CrossEncoder(self._model_name, max_length=self._max_length)
+            self._model = from_disk(CrossEncoder, self._model_name, max_length=self._max_length)
 
     def score(self, query: str, passages: list[str]) -> np.ndarray:
         self.load()
