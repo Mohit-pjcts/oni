@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from oni import quick, stage_history, stage_live
+from oni import lessons, quick, stage_history, stage_live
 from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
 from oni.approvals import ApprovalBroker
@@ -42,6 +42,7 @@ from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
 from oni.events import Event
 from oni.job_routes import build_job_router
+from oni.lessons import Lessons
 from oni.local_only import OTHER_ORIGINS, require_mohits_click
 from oni.media import MediaLibrary
 from oni.media_routes import build_media_router
@@ -139,7 +140,8 @@ def create_app(
     spaces = SpaceRegistry(settings.vault_dir)
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
-    sweep = WritebackSweep(threads, turns, usage, trace)
+    learned = Lessons(settings.db_path(lessons.FILE))
+    sweep = WritebackSweep(threads, turns, usage, trace, lessons=learned)
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
     brief = BriefService(threads, turns, usage, notifier)
@@ -151,6 +153,9 @@ def create_app(
 
     async def keep_vault() -> None:
         await asyncio.to_thread(keeper.keep, settings.vault_dir, vault.log_change)
+
+    async def learn_from_mistakes() -> None:
+        await asyncio.to_thread(learned.from_mistakes, trace)
 
     agent_graph = build_agent_graph()
     space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder,
@@ -193,6 +198,7 @@ def create_app(
                     ("restart notice", stream.deliver, 30.0),
                     ("working log", stream.log_idle_sessions, 600.0),
                     ("memory pass", sweep.run_pending, 60.0),
+                    ("lessons", learn_from_mistakes, 86_400.0),
                     ("automations", automation_runner.run_due, 60.0),
                     ("scheduled tasks", task_runner.run_due, 30.0),
                     ("brief", brief.run_if_due, 60.0),
@@ -257,14 +263,14 @@ def create_app(
         allow_methods=["*"], allow_headers=["*"],
     )
     app.state.voice_http = None  # test seam: an httpx transport standing in for ElevenLabs
-    app.state.brief, app.state.phone, app.state.sweep = brief, phone, sweep
+    app.state.brief, app.state.phone, app.state.sweep, app.state.lessons = brief, phone, sweep, learned
     app.state.outage, app.state.task_runner = outage, task_runner
     app.state.trusted_watch = trusted_watch
     app.state.stream, app.state.spaces, app.state.router = stream, spaces, space_router
     app.state.automations, app.state.automation_runner = automations, automation_runner
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
-    app.include_router(build_status_router(engine, usage, outage, turns, threads, vault_graph, agent_graph))
+    app.include_router(build_status_router(engine, usage, outage, turns, threads, vault_graph, agent_graph, learned))
     app.include_router(build_job_router(automations, automation_runner, brief, alerts))
     app.include_router(build_channel_router(stream, threads, approvals, spaces, phone))
     app.include_router(build_thread_router(settings, threads, turns, approvals, trace))

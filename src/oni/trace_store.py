@@ -12,6 +12,8 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -60,6 +62,18 @@ def _clip(value: Any) -> Any:
     if isinstance(value, list):
         return [_clip(v) for v in value]
     return value
+
+
+@dataclass(frozen=True)
+class Call:
+    """One tool call and how it went. ``said`` is the start of what the tool answered."""
+
+    turn_id: str
+    ts: float
+    name: str
+    input: dict[str, Any]
+    ok: bool
+    said: str
 
 
 class TraceStore:
@@ -236,6 +250,20 @@ class TraceStore:
         """The same for a background job, whose Thread is its one turn."""
         row = self._db.execute("SELECT turn_id FROM trace_events WHERE thread_id=? ORDER BY id DESC LIMIT 1", (thread_id,)).fetchone()
         return self.acts(row["turn_id"]) if row else Acts()
+
+    def calls(self, since: float) -> Iterator[Call]:
+        """Every tool call that has an answer, oldest first: what repeated mistakes are found in (:mod:`oni.lessons`)."""
+        rows = self._db.execute("SELECT turn_id, ts, type, data FROM trace_events WHERE ts>=? AND type IN ('tool_use', 'tool_result')"
+                                " ORDER BY id", (since,)).fetchall()
+        used: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            d = json.loads(r["data"])
+            if r["type"] == "tool_use":
+                used[str(d.get("id"))] = d
+            elif use := used.pop(str(d.get("id")), None):
+                name, said = str(use.get("name", "")), str(d.get("preview") or "")
+                given = use.get("input")
+                yield Call(r["turn_id"], r["ts"], name, given if isinstance(given, dict) else {}, worked(name, d.get("ok", True), said), said)
 
     def error_of(self, turn_id: str) -> str:
         return next((str(e["data"].get("message") or "") for e in self._events(turn_id) if e["type"] == "error"), "")

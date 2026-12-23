@@ -110,7 +110,7 @@ def hook_main(kind: str) -> int:
 def build_command(model: str | None = None, extra_args: list[str] | None = None) -> tuple[list[str], dict[str, str]]:
     """The argv for the Oni terminal session, and what to change in the environment ("" removes a variable). Starts nothing."""
     # Imported here because the hooks start on every tool call and must not load the SDK.
-    from oni import choice
+    from oni import choice, lessons
     from oni.engine.claude import RESEARCH_MODEL, _hidden
 
     s = get_settings()
@@ -138,7 +138,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
         "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
         "--settings", json.dumps(settings),
         "--agents", json.dumps(agents),
-        "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8"),
+        "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8") + lessons.block(s.data_dir),
         "--name", "oni",
     ]
     chosen = choice.load(s.data_dir)

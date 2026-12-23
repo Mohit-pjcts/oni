@@ -17,6 +17,7 @@ from claude_agent_sdk import (
 
 from oni.approvals import Answer
 from oni.engine.base import TurnRequest
+from oni.lessons import FILE, Lessons
 
 from .fakes import FakeClient, collect, make_engine, result
 
@@ -78,6 +79,22 @@ async def test_options_are_isolated_and_bill_the_subscription():
     assert o.mcp_servers["oni"]["type"] == "http" and o.mcp_servers["oni"]["url"].endswith("/mcp")
     assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch"}
     assert o.permission_mode == "default" and o.can_use_tool is not None
+
+
+async def test_a_session_keeps_its_instructions_when_a_lesson_arrives_and_the_next_one_gets_it():
+    seen = []
+
+    async def script(options, client):
+        seen.append(options.system_prompt)
+        yield result(session_id="S1")
+
+    engine, threads, _ = make_engine(script)
+    old = threads.create()
+    await collect(engine, old.id, "one")
+    Lessons(engine.settings.data_dir / FILE).learn("Name the note when quoting it.")
+    await collect(engine, old.id, "two")
+    await collect(engine, threads.create().id, "three")
+    assert seen[0] == seen[1] and "Name the note when quoting it." in seen[2] and seen[2].startswith(seen[0])
 
 
 async def test_main_agent_cannot_use_the_web_but_the_researcher_can():

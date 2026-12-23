@@ -5,14 +5,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from dataclasses import asdict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sse_starlette.sse import EventSourceResponse
 
 from oni import stage_live
 from oni.activity import live_view
 from oni.engine.base import Engine
 from oni.events import Event
+from oni.lessons import Lessons
 from oni.local_only import LOCAL
 from oni.outage import OutageMonitor
 from oni.threads import ThreadStore
@@ -22,7 +24,7 @@ from oni.vault_graph import VaultGraph
 
 
 def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonitor, turns: TurnManager, threads: ThreadStore,
-                        vault_graph: VaultGraph, agent_graph: dict) -> APIRouter:
+                        vault_graph: VaultGraph, agent_graph: dict, learned: Lessons) -> APIRouter:
     api = APIRouter()
 
     # ---- health / usage -------------------------------------------------------------
@@ -45,6 +47,17 @@ def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonit
             "defer_background": usage.should_defer_job(),  # automations and the brief wait
             "defer_housekeeping": usage.should_defer_background(),  # the memory pass and the Working Logs wait
         }
+
+    # ---- what Oni has learned (loopback-only: it says how Mohit likes things done) ----------
+    @api.get("/lessons", dependencies=LOCAL)
+    async def lessons():
+        return {"lessons": [asdict(rule) for rule in learned.active()]}
+
+    @api.delete("/lessons/{lesson_id}", dependencies=LOCAL)
+    async def forget_lesson(lesson_id: int):
+        if not learned.forget(lesson_id):
+            raise HTTPException(404, "no such lesson")
+        return {"forgotten": lesson_id}
 
     # ---- live graphs (loopback-only: note names and what Oni is doing right now) ----------
     @api.get("/vault/graph", dependencies=LOCAL)

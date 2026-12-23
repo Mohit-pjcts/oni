@@ -44,7 +44,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import McpHttpServerConfig
 
-from oni import choice
+from oni import choice, lessons
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import QUICK_START, Settings, engine_env, get_settings
@@ -187,8 +187,9 @@ class ClaudeEngine:
         cwd: str | None = None,
         space: str | None = None,
         watched: bool = True,
+        began: float | None = None,
     ) -> ClaudeAgentOptions:
-        """Isolated options for one turn. Pure apart from reading prompt files."""
+        """Isolated options for one turn. Pure apart from reading prompt files and the lessons of when the session ``began``."""
         scratch = Path(cwd) if cwd else self.settings.data_dir / "scratch"
         scratch.mkdir(parents=True, exist_ok=True)
         state.cwd = str(scratch.resolve())
@@ -241,7 +242,7 @@ class ClaudeEngine:
         return ClaudeAgentOptions(
             model=model,
             effort=effort,
-            system_prompt=_prompt("main.md"),
+            system_prompt=_prompt("main.md") + ("" if state.allowlist is not None else lessons.block(self.settings.data_dir, began)),
             permission_mode="default",
             # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
             # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
@@ -319,7 +320,7 @@ class ClaudeEngine:
         self._turns[thread.id] = turn
         model, effort = self._model(request)
         options = self.build_options(state, turn.emit, resume, model, effort=effort, cwd=request.cwd, space=request.space,
-                                     watched=not request.background)
+                                     watched=not request.background, began=thread.created_at)
         await turn.emit(Event("turn_started", {"thread_id": thread.id, "engine": self.name, "model": model, "effort": effort}))
         # Only a conversation has a next message worth waiting for. A task with sends approved in advance, or a job, gets a
         # process of its own that ends with it.
@@ -372,8 +373,10 @@ class ClaudeEngine:
         async def nowhere(event: Event) -> None:
             return None
 
+        thread = self.threads.get(thread_id) if resume else None
+        began = thread.created_at if thread else None
         model, effort = self._model(request)
-        return self.build_options(TurnState(thread_id), nowhere, resume, model, effort=effort, cwd=request.cwd, space=request.space)
+        return self.build_options(TurnState(thread_id), nowhere, resume, model, effort=effort, cwd=request.cwd, space=request.space, began=began)
 
     def untaint(self, thread_id: str) -> int:
         """Mohit's Untaint click: clear the session's taint and release approvals that only taint caused."""

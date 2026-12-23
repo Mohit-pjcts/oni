@@ -114,7 +114,7 @@ async def test_the_pages_live_feed_carries_what_stage_does(monkeypatch):
 
     monkeypatch.setattr(stage_live, "glances", scripted)
     turns = SimpleNamespace(watch=lambda: Watcher(10), unwatch=lambda q: ended.append("unwatched"))
-    api = build_status_router(None, None, None, turns, None, None, {})
+    api = build_status_router(None, None, None, turns, None, None, {}, None)
     route = next(r for r in api.routes if r.path == "/live")
     body = (await route.endpoint()).body_iterator
     event = await asyncio.wait_for(anext(body), 2)

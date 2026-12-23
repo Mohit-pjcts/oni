@@ -20,6 +20,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from oni import lessons
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
@@ -288,6 +289,12 @@ class CodexEngine:
         turn.box = Toolbox(turn.server.tools, turn.request.allowlist)
         return ""
 
+    def _lessons(self, request: TurnRequest) -> str:
+        if request.allowlist is not None:
+            return ""
+        thread = self.threads.get(request.thread_id)
+        return lessons.block(self.settings.data_dir, thread.created_at if thread else None)
+
     async def _converse(self, turn: _Turn, prompt: str, stack: contextlib.AsyncExitStack[Any]) -> None:
         request, thread_id = turn.request, turn.request.thread_id
         missing = await self._connect(turn, stack)
@@ -296,7 +303,7 @@ class CodexEngine:
         await app.check_plan(look=not self.usage.codex.plenty)
         codex_thread = await app.thread({
             "isolatedDynamicTools": True,
-            "baseInstructions": (PROMPTS / "main.md").read_text(encoding="utf-8"),
+            "baseInstructions": (PROMPTS / "main.md").read_text(encoding="utf-8") + self._lessons(request),
             "developerInstructions": (PROMPTS / "codex.md").read_text(encoding="utf-8") + missing,
             "dynamicTools": turn.box.specs(),
         })
