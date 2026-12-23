@@ -75,7 +75,7 @@ def runs_dir() -> Path:
     """Where Stage writes its logs. Read per call so a test (or a relocated
     Stage) can point `STAGE_RUNS_DIR` somewhere else."""
     override = os.environ.get(RUNS_DIR_ENV)
-    return Path(override).expanduser() if override else Path.home() / "Documents" / "summer26" / "PA" / "stage" / "runs"
+    return Path(override).expanduser() if override else Path(__file__).resolve().parents[2] / "stage" / "runs"
 
 
 def _parse_line(raw: str) -> dict[str, Any] | None:

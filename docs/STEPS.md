@@ -1391,5 +1391,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   mid-sentence; "work out 317 times 26" was done about 3 s after the last word. Not tried with a live microphone.
 - Found on the way: an option picked in a Brave drop-down from the background left its menu open and hung the whole browser. Fixed.
 - Oni now gives Stage the whole goal per app instead of one step at a time. Live-verified on the real Oni: open a category, then a
-  book, and report its price and stock took one Stage call and 25 s in all, with the right answer. PA commits are allowed since today; that branch
-  (`stage-smarter`) is not pushed, because the repo is public.
+  book, and report its price and stock took one Stage call and 25 s in all, with the right answer. Stage then moved into this repo (entry 84).
+
+## 84. Stage moved into this repo (2026-12-23)
+
+- Mohit asked for it. One change to how Oni uses the screen needed two repos, and the other one is public.
+- Moved with `git subtree`: `stage/` arrives with its 18 commits and the same contents, checked by tree hash; nothing was rewritten. The
+  whole history was searched for keys, addresses and handles first: none.
+- `stage_start.py` and `stage_history.py` now find `stage/` beside `src/`. CI has a Stage job (type check and tests, no Mac needed).
+- What git does not hold was copied: `.env`, the 756 job records, the scratch files and the signed overlay. 1,005 Oni and 308 Stage
+  tests pass. Live-verified: the real Oni ran a Calculator job with Stage started from the new folder.
+- The old `PA/stage` is untouched, including its unpushed `stage-smarter` branch. Version 1's own code still refers to it.

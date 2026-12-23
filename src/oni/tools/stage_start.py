@@ -36,7 +36,7 @@ async def _listening(port: int) -> bool:
 
 async def start_if_absent(server_file: Path, port: int) -> bool:
     """Serialise starts across oni-tools and the server. Never kill, move ports or replace a listener."""
-    default = Path(__file__).resolve().parents[4] / "PA" / "stage"
+    default = Path(__file__).resolve().parents[3] / "stage"
     folder = Path(os.environ.get("STAGE_DIR", default)).expanduser()
     path = os.pathsep.join((str(Path.home() / ".bun/bin"), str(Path.home() / ".local/bin"), os.environ.get("PATH", "")))
     bun = shutil.which("bun", path=path)

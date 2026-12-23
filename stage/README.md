@@ -22,7 +22,7 @@ clear job in one app well, but it can't carry a value from one app into the next
 supervisor, which is already a model in the loop (no extra call), does that part: it works out the steps, which app each
 needs, what one step needs from an earlier one, and the wording of any text, and sends Backstage a list of small
 tasks. Stage's own command planner (the part that splits one sentence into tasks) is skipped for these runs; each task
-still goes through the same compilers, jev and check. See `assistant/stage.py` for Oni's side.
+still goes through the same compilers, jev and check. See `src/oni/tools/stage_tools.py` for Oni's side.
 
 | Oni | Stage endpoint |
 |---|---|

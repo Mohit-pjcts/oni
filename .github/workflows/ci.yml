@@ -109,6 +109,26 @@ jobs:
         run: npm run test:browser
         working-directory: dashboard
 
+  stage:
+    name: Stage (tsc, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: stage
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Bun
+        run: npm install -g bun@1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      # Fake drivers, fake models, no Mac: what needs a real screen is in src/jobs.ts and src/livejobs.ts, run by hand.
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: bun test
+
   secrets:
     name: Secret scan (full history)
     runs-on: ubuntu-latest

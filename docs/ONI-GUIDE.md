@@ -67,7 +67,7 @@ Oni is several cooperating processes, not one program.
 | **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All of Oni's tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
 | **Claude engine** | child process | by oni-server: kept 10 minutes between a Space's messages (3 at most), one per job | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
 | **Codex engine** | child process | per turn, while Claude cannot answer | `codex app-server` on your ChatGPT login. |
-| **Stage** | `127.0.0.1:3000` | separately (TypeScript, lives in the v1 repo) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
+| **Stage** | `127.0.0.1:3000` | separately (TypeScript, in [`stage/`](../stage/README.md)) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
 | **Dashboard** | `:5173` dev, or `:8765` served | `npm run dev` / `npm run build:served` | React + Vite UI, optionally wrapped as a Tauri desktop app (`dashboard/src-tauri`). |
 
 Every Oni process binds to loopback (`127.0.0.1`) by default. Endpoints that expose full tool input and output, or
@@ -370,7 +370,7 @@ mistakes and simple tricks. An indirect email send can evade them. See [ADR 0013
 
 ### Chat on request
 
-Stage starts on demand from `STAGE_DIR` or the sibling PA/stage folder. A fixed `STAGE_URL` disables startup.
+Stage starts on demand from `STAGE_DIR` or this repo's `stage/` folder. A fixed `STAGE_URL` disables startup.
 Use `list_chats`, `read_chat` and `send_message` with the exact conversation ID. Never repeat an uncertain delivery.
 On Instagram a person's exact `@handle` works too, also for someone who is not in the list; Stage checks whose chat it opened.
 For Instagram, set `ONI_DIRECT_ACCOUNT` to the expected username and sign in once in Stage’s dedicated
@@ -408,7 +408,7 @@ e.g. `mcp__oni__search_vault`.
 
 ## 9. Stage: Oni on your screen
 
-Stage is a separate TypeScript service (the computer-use engine) that Oni drives over HTTP. It is split by where it works:
+Stage is a separate TypeScript service (the computer-use engine, in [`stage/`](../stage/README.md)) that Oni drives over HTTP. It is split by where it works:
 
 - **Backstage**: background agents, one per `{app, goal}` task, working in an app's window through the macOS
   accessibility tree, without taking over your screen. **Oni plans** (splits the job, spells out every value, says what

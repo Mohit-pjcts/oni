@@ -67,7 +67,7 @@ flowchart TB
 
 Both servers listen on this Mac only, unless you give one your Tailscale address for iPhone Shortcuts. The tools live in a
 server of their own, so that both engines and a plain Claude Code session in the terminal (`oni launch`) use the same ones.
-Stage is a separate program that drives apps on the screen; it is not in this repository.
+[Stage](stage/README.md) is the program that drives apps on the screen. It runs on its own, written in TypeScript and Swift.
 
 ## See it without any account
 
