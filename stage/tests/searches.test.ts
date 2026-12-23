@@ -18,6 +18,7 @@ test("a goal's site, with its path, and its words", () => {
 test("only an address of that site that holds the words as a search counts, and nothing else of it is kept", () => {
   expect(pattern("ikea.com.hk/en/products?session=abc&q=desk+lamp&user=7", lamp)).toBe("https://www.ikea.com.hk/en/products?q={words}");
   expect(pattern("https://www.ikea.com.hk/en/search/desk%20lamp", lamp)).toBe("https://www.ikea.com.hk/en/search/{words}");
+  expect(pattern("www.ikea.com.hk/en/restaurants?whatwhere=desk%20lamp", lamp)).toBe("https://www.ikea.com.hk/en/restaurants?whatwhere={words}"); // OpenRice's name for it
   for (const a of ["https://other.test/?q=desk+lamp", "https://www.ikea.com.hk/en?q=desk", "https://www.ikea.com.hk/en?back=desk+lamp", "https://www.ikea.com.hk/en/desk%20lamp", "", "no address"])
     expect(pattern(a, lamp)).toBeUndefined();
   expect(pattern("https://mail.site.test/?q=desk+lamp", { ...lamp, host: "mail.site.test" })).toBeUndefined();

@@ -457,10 +457,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (blank(o)) {
         update("waiting for the page to load");
         // in rounds: a page full of adverts is never done loading, and can be read long before
-        for (let round = 0; round < 4 && blank(o) && !signal.aborted; round++) {
+        for (let round = 0; round < 3 && blank(o) && !signal.aborted; round++) {
           await ctx.arriveOwn(win.windowId, 1200);
           await ctx.wakeOwn!(win.windowId, described);
           o = await driver.observe(agent, win, slowOpts);
+          // turned to and still blank: it is drawing. Turning away again at once interrupts that, so it gets longer each time
+          for (const t1 = performance.now(); blank(o) && performance.now() - t1 < 1000 * (round + 1) && !signal.aborted; ) { await sleep(150); o = await driver.observe(agent, win, slowOpts); }
         }
         console.log(`[page] slow to load: ${blank(o) ? "still blank" : "there"} after ${Math.round(performance.now() - t)} ms`);
       }

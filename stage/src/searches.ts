@@ -8,7 +8,7 @@ import { ROUTES_FILE } from "./routes.ts";
 const MOST = 300;
 const MARK = "{words}";
 /** names under which sites take the words; under another name they may be there for another reason */
-const ASKS = /^(?:q|k|s|w|wd|kw|query|search|search_query|searchterm|keywords?|what|term|text)$/i;
+const ASKS = /^(?:q|k|s|w|wd|kw|query|search|search_query|searchterm|keywords?|what|whatwhere|term|text)$/i;
 /** mail and documents: never searched by address */
 const PRIVATE = /^(?:mail|docs|drive|calendar|photos|accounts|outlook|studio)\./i;
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
