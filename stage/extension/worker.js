@@ -14,10 +14,10 @@ const drop = async (id) => { if ((await kept).has(id)) await chrome.tabs.remove(
 
 // The page is in. Stage must not look before that: a hidden page that is read while it loads is often not described for 10 s and more
 const LONGEST = 1200;
-const loaded = (id) => new Promise((resolve) => {
+const loaded = (id, longest = LONGEST) => new Promise((resolve) => {
   const end = () => { clearTimeout(late); chrome.tabs.onUpdated.removeListener(heard); resolve(); };
   const heard = (tab, change) => { if (tab === id && change.status === "complete") end(); };
-  const late = setTimeout(end, LONGEST);
+  const late = setTimeout(end, longest);
   chrome.tabs.onUpdated.addListener(heard);
 });
 
@@ -47,6 +47,12 @@ const DO = {
     await ours(id);
     await drop(old);
     await done;
+    return {};
+  },
+  // a slow page: answers when it is in, or after `longest`
+  arrive: async ({ win, longest }) => {
+    const id = await active(win), done = loaded(id, longest);
+    if ((await chrome.tabs.get(id)).status !== "complete") await done;
     return {};
   },
   // the page that is there is shown anew, without loading it again: what a form led to would be lost by that

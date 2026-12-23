@@ -86,6 +86,7 @@ export interface TaskCtx {
   /** the chat's own browser window (src/windows.ts): addresses open there, and never in the user's tabs */
   ownWindow?: (urls: string) => Promise<WindowRef>;
   /** load the page in the chat's own window once more (false: this window is not one of them) */
+  arriveOwn?: (windowId: number, longest: number) => Promise<void>;
   wakeOwn?: (windowId: number, shown?: () => Promise<boolean>) => Promise<boolean>;
   /** `win` is that window already: an earlier job of the chat made it */
   isOwn?: boolean;
@@ -441,9 +442,24 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId, described); o = await driver.observe(agent, win, slowOpts); }
       title = (await liveTitle()) ?? title;
     }
+    if (win.windowId === ownId && blank(o) && ctx.arriveOwn && /^open https?:/.test(prev[prev.length - 1] ?? "")) {
+      // an opened page is mostly there within half a second. A slow one is left to load, neither read nor reloaded meanwhile (live:
+      // Reload and a second opening made one that needed 3 s take 12), and is then shown anew if need be
+      const t = performance.now();
+      while (blank(o) && performance.now() - t < 600 && !signal.aborted) { await sleep(120); o = await driver.observe(agent, win, slowOpts); }
+      if (blank(o)) {
+        update("waiting for the page to load");
+        await ctx.arriveOwn(win.windowId, 4500);
+        o = await driver.observe(agent, win, slowOpts);
+        if (blank(o)) { await ctx.wakeOwn!(win.windowId, described); o = await driver.observe(agent, win, slowOpts); }
+        console.log(`[page] slow to load: ${blank(o) ? "still blank" : "there"} after ${Math.round(performance.now() - t)} ms`);
+      }
+      title = (await liveTitle()) ?? title;
+    }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {
       if (attempt === 0) console.log(`[page] the window is called "${title}", its page "${o.elements.find((e) => e.role === "AXWebArea")?.label}"`);
-      if (attempt === 2) {
+      if (attempt === 2 && win.windowId === ownId) await ctx.wakeOwn!(win.windowId, described); // Reload would empty what was filled in
+      else if (attempt === 2) {
         const reload = o.elements.find((e) => e.role === "AXButton" && /^reload( this page)?$/i.test(e.label ?? "") && e.token);
         if (reload?.token) {
           update("the page shown is stale: reloading");

@@ -161,6 +161,12 @@ export class OniWindows {
     throw new Error(`${app} opened no window that can be read`);
   }
 
+  /** waits until the page of one of these windows has loaded, at most `longest` ms, without reading it */
+  async arrive(windowId: number, longest: number): Promise<void> {
+    const own = this.all.find((w) => w.windowId === windowId && this.extensions.has(w.app));
+    if (own) await this.extensions.ask(own.app, "arrive", { win: own.win, longest }).catch(() => undefined);
+  }
+
   /** A page that a click led to stays without content in a window out of view (live: 19 s and more), and nothing done to that tab
    * changes it. Turning to an empty tab and back may, and keeps the page as it is (`shown` tells); if not, its address in a new
    * tab is there in 0.2 s, but what a form led to is lost by that. false: not one of these windows */
