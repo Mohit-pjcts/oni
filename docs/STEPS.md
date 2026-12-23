@@ -1412,14 +1412,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - It never starts Stage, and a result from before the page was opened is not shown.
 - The demo stack has a `stage` scenario with an invented job, and points at no real Stage.
 
-## Atlas tool groups (2026-12-23)
+## 86. Atlas tool groups (2026-12-23)
 
 - Replace the small labels on the map perimeter with labeled, keyboard-accessible controls. Selecting a
   toolbox shows its capabilities without running anything. The live route keeps its numbered markers.
 - The camera owns coordinates and collision checks. React owns the controls and the dialog. Reserve space
   above the map for Stage. A demo browser test checks Enter, tool details, Escape and focus restoration.
 
-## Atlas navigation and live Stage presentation (2026-12-23)
+## 87. Atlas navigation and live Stage presentation (2026-12-23)
 
 - Keep the current page distinct from the other places. Show each usage window with its own meter and
   warning state. Let phone page actions share the title line when they fit.
