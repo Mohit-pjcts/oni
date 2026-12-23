@@ -204,7 +204,8 @@ The dashboard says "Being careful in" that Space, with the reasons, and marks it
 
 `oni/engine/claude.py` builds isolated `ClaudeAgentOptions` for each turn:
 
-- **Model**: `sonnet` for interactive turns (`ONI_MODEL`), `haiku` for background work.
+- **Model and effort**: Sonnet 5.6 at medium effort, until you pick another in the message box (`oni/choice.py`). The pick
+  counts from the next message, in every Space, Talk and the `oni` terminal. Background work always uses `haiku`.
 - **Isolation**: `setting_sources=[]` and `strict_mcp_config=True`, so nothing from `~/.claude` (hooks, skills, plugins,
   CLAUDE.md) or other MCP servers leaks in. The only tool server is `oni`.
 - **System prompt**: `oni/prompts/main.md`: voice, how to use the Vault, how Spaces work, a catalogue of every tool.
@@ -454,7 +455,7 @@ All channels feed the one Stream, tagged with a channel badge.
 
 | Channel | How | Notes |
 |---|---|---|
-| **Dashboard** | Type in the message box | Attachments (up to 5, uploaded then referenced) and a Space chip. |
+| **Dashboard** | Type in the message box | Attachments (up to 5, uploaded then referenced), a Space chip, and the model and effort. |
 | **Talk** (voice) | Mic button in the composer | Realtime. See below. |
 | **Terminal chat** | `oni chat` (`--space MATH9100` to pin) | Talks to the running backend; same brain and Stream. |
 | **Terminal launcher** | `oni launch` | Plain Claude Code preloaded with Oni's tools, persona, researcher and taint hooks. Not mirrored into the Stream. |
@@ -609,6 +610,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | `runpod.sqlite` | The RunPod watchdog's pod records |
 | `automations.sqlite` | Automations and their runs |
 | `brief.sqlite`, `alerts.sqlite` | Brief and alert settings and history |
+| `model.json` | The model and effort you picked |
 | `sweep.sqlite` | Where the write-back sweep has read up to |
 | `scheduled_tasks.sqlite` | Tasks for a set time and how each run ended |
 | `outage.sqlite` | Outages, and which messages about them were sent |
@@ -638,10 +640,10 @@ Leave `ANTHROPIC_API_KEY` empty.
 | `ONI_DATA_DIR`, `ONI_VAULT_DIR`, `ONI_MEDIA_DIR` | Where state, the Vault and media live (defaults above). Tests redirect all three to temp folders. |
 | `ONI_SERVER_HOST/PORT`, `ONI_TOOLS_PORT` | Backend (8765) and tool server (8770) |
 | `ONI_DASHBOARD_DIR` | The built dashboard the backend serves |
-| `ONI_MODEL` | Interactive model (default `sonnet`) |
+| `ONI_MODEL`, `ONI_EFFORT` | Model and effort until you pick them in the message box (default `sonnet`, which is Sonnet 5.6, and `medium`) |
 | `ONI_FAILOVER` | `off` disables Codex failover |
 | `ONI_CODEX_MODEL`, `ONI_CODEX_RESEARCH_MODEL`, `ONI_CODEX_EFFORT` | Codex's model, its researcher's model, and its effort (default: your Codex model; medium for conversations, low otherwise) |
-| `ONI_VOICE_MODEL` | Claude's model for Talk (default: the same as `ONI_MODEL`) |
+| `ONI_VOICE_MODEL` | Claude's model for Talk (default: the one picked in the message box) |
 | `ONI_JOB_RETENTION_DAYS` | Delete finished background jobs after this many days (off by default) |
 | `ONI_NOTIFY_HANDLE` | Your own iMessage handle for `notify_me`, the brief and alerts |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_PRONUNCIATION_*`, `ONI_VOICE_MIN_CREDITS` | Voice |

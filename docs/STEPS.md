@@ -1485,3 +1485,18 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Mohit asked for the front end they had before today's work. `dashboard/` is the same as in `3d691e5`; steps 85 to 94 no longer apply
   to the page. The work stays in the history up to `6ff79d6`.
 - Only the page went back. Stage in this repo and Oni's `stage` events on `/live` stay; the page ignores those events.
+
+## 96. Sonnet 5.6, a choice of model and effort, and less waiting (2026-12-23)
+
+- Mohit asked for Sonnet 5.6 as the default and for a way to change the model and effort. The message box now has a picker: Sonnet 5.6,
+  Opus 5.6 or Haiku 5.5, and low to max effort. The choice is a small file that every turn reads (`oni/choice.py`), so it needs no
+  restart. Full model names, because the CLI in the old SDK still took `sonnet` for 5.5. Fable is not offered: it needs paid credits.
+- claude-agent-sdk 0.2.193 -> 0.2.203: the old one did not recognise the 5.6 models.
+- Medium effort is the default. Low was no faster on a short conversation (first words 4.1 s against 4.15 s, then 0.9 s or 2.4 s for both).
+- 5.6 asked first where 5.5 just acted: a study block that overlapped a lab was not added in 6 of 8 runs. The prompt now says to do what
+  is easy to undo and mention the clash; 4 of 4 after that. The agent eval passes 23 of 24. The last case (`tool-error`) expects a dead
+  end, and Oni now reaches the goal through Stage.
+- Looking up a tool cost a model call (about 1.5 s) in one of four real messages. 18 more tools now come with their arguments.
+- Stage clicked through Cua (0.6 s each) whenever an app's window was on another desktop, because macOS lists only the windows of the
+  desktop in view. The fast lane now finds such a window by its accessibility element. Three Calculator jobs: 11.3 s before, 4.3 s after.
+- Not solved: one read of a Safari window takes 2 to 3 s, which is most of the time of a web job.
