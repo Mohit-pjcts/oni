@@ -207,10 +207,14 @@ def _calendar_get_event(event_id: str) -> dict | None:
     }
 
 
+# Calendar hands out a repeating event once, on its first date. Without a word about it, a day with a weekly class looked free
+REPEATS = "(Repeating events are listed on their first date only: later dates are missing here, so do not call a day free on this alone.)"
+
+
 def _format_calendar_events(raw: str) -> str:
     lines = [line for line in raw.split("\n") if line.strip()]
     if not lines:
-        return "No events found in that range."
+        return f"No events found in that range.\n{REPEATS}"
     formatted = []
     for line in lines:
         parts = line.split("|")
@@ -222,7 +226,7 @@ def _format_calendar_events(raw: str) -> str:
         if location:
             entry += f" | location={location}"
         formatted.append(entry)
-    return "\n".join(formatted)
+    return "\n".join([*formatted, REPEATS])
 
 
 def calendar_list_events(days_ahead: int = 7, calendar_name: str = "") -> str:

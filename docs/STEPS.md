@@ -1790,3 +1790,6 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   network failure at 12:37 while the old code asked Hugging Face, which step 111 removed.
 - Reminders: Oni read only the default list, which is empty, and got "(done)" back; no due dates either. It now reads all lists with their due times, the
   soonest first, in 1.0 s. The morning brief, which is asked for due reminders, had none to report.
+- Apple Calendar: the list says now that later dates of repeating events are missing (28 events repeat). Reading them needs macOS's own calendar interface, for
+  which Oni may only add events so far; Mohit has to allow it. The same interface would end the waiting: Calendar takes 8 to 9 s for 343 events, because
+  it answers a filter event by event, and reading whole columns or the repeat rules this way is no faster (8 s per column, tool limit 15 s).
