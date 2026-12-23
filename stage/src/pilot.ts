@@ -211,7 +211,6 @@ const SEARCHES: [RegExp, (q: string, host: string) => string][] = [
   [/(^|\.)amazon\.[a-z.]+$/, (q, h) => `https://${h}/s?k=${q}`],
   [/^github\.com$/, (q) => `https://github.com/search?q=${q}`],
   [/^(www\.)?duckduckgo\.com$/, (q) => `https://duckduckgo.com/?q=${q}`],
-  [/^(www\.)?stackoverflow\.com$/, (q) => `https://stackoverflow.com/search?q=${q}`],
   [/^(www\.)?imdb\.com$/, (q) => `https://www.imdb.com/find/?q=${q}`],
   [/^pypi\.org$/, (q) => `https://pypi.org/search/?q=${q}`],
   [/^(www\.)?openlibrary\.org$/, (q) => `https://openlibrary.org/search?q=${q}`],

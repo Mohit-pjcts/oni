@@ -1746,4 +1746,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   answer. Now the extension says when the page is in, nothing reads or reloads it meanwhile, and within 15 s of opening it is only shown anew, never opened twice.
 - The first version of this still opened the address again after 0.7 s and made the Observatory worse (over 45 s); the 15 s rule came from that run.
 - One run each: Observatory 17.9 s before, 12.0 s and then 5.2 s after; Booking.com 8.8 and 3.8 s.
+- Waiting for "loaded" cost 5 s on pages full of adverts, which are never done; the page is looked at in rounds of about 2 s now.
+- Seven more sites are searched by address (DuckDuckGo, IMDb, PyPI, Open Library, Gutenberg, Britannica, MDN). Stack Overflow is not: its search answers with
+  a check for humans, where Stage stops.
+- When Enter changed nothing in a hidden page, the model is told so and what to do instead.
 - The browser test "switches Space" failed once on GitHub without any change to the page: it pressed Enter before the palette had listed the Space. It waits now.

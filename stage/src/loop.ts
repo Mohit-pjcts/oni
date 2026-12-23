@@ -1819,7 +1819,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // placeholder as their label AND value, live: Podcasts' "Apple Podcasts")
         const openedBySearch = step - searchOpenedAt <= 2 && chosen.role !== "AXTextArea";
         const searchBox = openedBySearch || chosen.role === "AXSearchField" || SEARCH_BOX.test(purpose) || SEARCH_BOX.test(chosen.text) ||
-          (SEARCH_GOAL.test(task.goal) && /\(no label\)$/.test(purpose) && chosen.role !== "AXTextArea");
+          (SEARCH_GOAL.test(task.goal) && chosen.role !== "AXTextArea" && (/\(no label\)$/.test(purpose) ||
+            // a box without a name that came with words in it, on a page Oni opened for this search: its prompt (live, OpenRice)
+            (win.windowId === ownId && /^(?:text field|combo box|search field) containing "/.test(purpose) && !!chosenEl && inWebPage(obs.elements, chosenEl))));
         const submitSearch = async (): Promise<string> => {
           if (!searchBox || messageField || plan?.[planPos + 1]?.action === "press_enter" || signal.aborted || submittedSearch.has(`${id}|${typed}`)) return "";
           const pressed = await pressSearch(obs.elements, chosen.token);
