@@ -1402,3 +1402,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - What git does not hold was copied: `.env`, the 756 job records, the scratch files and the signed overlay. 1,005 Oni and 308 Stage
   tests pass. Live-verified: the real Oni ran a Calculator job with Stage started from the new folder.
 - The old `PA/stage` is untouched, including its unpushed `stage-smarter` branch. Version 1's own code still refers to it.
+
+## Atlas tool groups (2026-12-23)
+
+- Replace the small labels on the map perimeter with labeled, keyboard-accessible controls. Selecting a
+  toolbox shows its capabilities without running anything. The live route keeps its numbered markers.
+- The camera owns coordinates and collision checks. React owns the controls and the dialog. Reserve space
+  above the map for Stage. A demo browser test checks Enter, tool details, Escape and focus restoration.

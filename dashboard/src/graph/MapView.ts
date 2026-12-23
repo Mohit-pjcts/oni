@@ -6,12 +6,13 @@ import { Pace } from "./pace";
 import type { Box, Relief } from "./atlas";
 import { MapGL, type Lines, type Marks, type Rgb } from "./gl";
 
-export interface MapNode { id: string; label: string; kind: "note" | "home" | "port" | "tool"; r: number; /** For a port on the north or south coast: how far out its name goes, past its piers. */ out?: number }
+export interface MapNode { id: string; label: string; kind: "note" | "home" | "port" | "tool"; r: number; }
 export interface Territory { id: string; label: string; space: string | null; nodes: number[] }
 export interface World { nodes: MapNode[]; xy: Float32Array; links: [number, number][]; piers: [number, number][]; territories: Territory[]; relief: Relief; box: Box }
 export interface MapTheme { land: string[]; contour: number; contourAlpha: number; coast: number; link: number; linkAlpha: number; node: number; port: number }
 interface Insets { top: number; right: number; bottom: number; left: number }
 interface View { x: number; y: number; s: number }
+const PORT_RANK = 2000;
 interface Name {
   /** Made when the name is first shown: a Vault of thousands would otherwise put thousands of hidden words in the page. */
   el: HTMLElement | null; make: () => HTMLElement; w: number; h: number; at: () => [number, number]; rank: number; when: (zoom: number) => boolean; on: boolean; below: number;
@@ -84,12 +85,13 @@ export class MapView {
 
   // ---- what is drawn -----------------------------------------------------------------------------------------------
 
-  setWorld(world: World): void {
+  setWorld(world: World) {
     const first = !this.world;
     this.world = world; this.stale = true; this.lit.clear(); this.hover = -1;
-    this.makeNames();
+    const ports = this.makeNames();
     if (first || this.resting) this.overview(0);
     this.request();
+    return ports;
   }
 
   setTheme(theme: MapTheme): void { this.theme = theme; this.stale = true; this.request(); }
@@ -144,7 +146,8 @@ export class MapView {
 
   // ---- names --------------------------------------------------------------------------------------------------------
 
-  private makeNames(): void {
+  private makeNames() {
+    const ports = new Map<string, HTMLElement>();
     for (const n of this.names) n.el?.remove();
     this.names = [];
     const w = this.world!, xy = w.xy, rem = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;  // names grow with the text size
@@ -175,9 +178,16 @@ export class MapView {
     }
     w.nodes.forEach((n, i) => {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
-      if (n.kind === "port") add("span", "map-port", n.label, n.label.length * 7.4 * rem + 8, 18 * rem, { at: () => [at()[0], at()[1] + (n.out ?? 0)], rank: 500, when: () => true, below: !n.out ? 7 : n.out < 0 ? -18 : 2 });
+      if (n.kind === "port") {
+        // The camera positions the host. React owns its button and tool list.
+        const port = add("span", "map-port", "", Math.max(54, n.label.length * 8.4 + 10) * rem, 64 * rem,
+          { at, rank: PORT_RANK, when: () => true, below: -20 * rem });
+        port.el = port.make();
+        ports.set(n.id, port.el);
+      }
       else if (n.kind === "note") add("span", "map-note", n.label, n.label.length * 7.2 * rem + 8, 18 * rem, { at, rank: n.r, when: (z) => z > 1.55, below: 8 });
     });
+    return ports;
   }
 
   private placeNames(): void {
@@ -198,21 +208,24 @@ export class MapView {
       const land = n.land, inside = !!land && (land.x1 - land.x0) * s > n.w * 0.8 && (land.y1 - land.y0) * s > n.h * 2.4;
       if (inside) y = vy + ((land!.y0 + land!.y1) / 2) * s - n.h / 2;
       if (x < -40 || y < this.insets.top - 8 || x > W + 40 || y > H + 20) continue;
+      if (n.rank === PORT_RANK) {
+        const edge = W - this.insets.right + (this.insets.right > 60 ? 42 : 0);
+        if (x < 0 || x > edge || y > H - this.insets.bottom || y < this.insets.top - 8) continue;
+        x = clamp(x, n.w / 2 + 2, edge - n.w / 2 - 2);
+      }
+      // A cropped map may show partial land, but never a partial keyboard target.
+      if (land && (x < n.w / 2 || x > W - n.w / 2)) continue;
       const boxAt = (top: number): [number, number, number, number] => [x - n.w / 2, top, x + n.w / 2, top + n.h];
       const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
       let b = boxAt(y);
       if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
-      if (n.rank === 500 && taken.some((o) => clash(o, b))) {  // a harbour's name moves around its quay, and out to sea, before it gives way
-        const quay = x, out = clamp(quay + (quay < vx + ((this.world!.box.x0 + this.world!.box.x1) / 2) * s ? -0.5 : 0.5) * n.w, n.w / 2 + 2, W - Math.max(0, this.insets.right - 36) - n.w / 2 - 2), over = vy + wy * s + (n.below < 0 ? 4 : -n.h - 12);
-        for (const [ax, ay] of [[quay, over], [out, y], [out, over]]) { x = ax; b = boxAt(ay); if (!taken.some((o) => clash(o, b))) { y = ay; break; } }
-        if (taken.some((o) => clash(o, b))) { x = quay; b = boxAt(y); }
-      }
       if (taken.some((o) => clash(o, b))) {
-        if (!lit) continue;
+        if (!lit || n.rank === PORT_RANK) continue;
         y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak
         if (taken.some((o) => clash(o, b))) continue;
       }
       if (!lit && n.rank < 100 && covers(b)) continue;  // a name never hides another note
+      if (n.rank === PORT_RANK && (y < this.insets.top || y + n.h > H - this.insets.bottom + 8)) continue;
       taken.push(b); show.add(n);
       n.el ??= n.make();
       n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;

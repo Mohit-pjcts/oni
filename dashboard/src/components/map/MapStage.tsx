@@ -8,6 +8,7 @@ import type { LiveBus } from "@/live";
 import { streamApi } from "@/lib/stream";
 import { useTheme } from "@/lib/theme";
 import { isPhone } from "@/lib/phone";
+import { Ports, type Port } from "./Ports";
 import { mapLink } from "./link";
 import { buildAtlas, type Atlas } from "./world";
 
@@ -30,6 +31,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
   const map = useRef<MapView | null>(null);
   const follow = useRef(true);
   const open_ = useRef(open); open_.current = open;
+  const [ports, setPorts] = useState<Port[]>([]);
   const [following, setFollowing] = useState(true);
   const [missing, setMissing] = useState(false), [bare, setBare] = useState(false);
   const { resolvedTheme } = useTheme();
@@ -125,8 +127,9 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       stage.current?.style.setProperty("--free", `${col.left}px`);
       const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       // A notice lies on the map's top corner: the land moves down from under it.
-      const said = phone || open_.current ? 0 : document.querySelector(".notices")?.getBoundingClientRect().bottom ?? 0;
-      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: open_.current ? 5 * rem : said > 5 * rem ? 4.75 * rem : 3 * rem });
+      const status = document.querySelector(".stage-strip")?.getBoundingClientRect().bottom ?? 0;
+      const said = Math.max(status, phone || open_.current ? 0 : document.querySelector(".notices")?.getBoundingClientRect().bottom ?? 0);
+      view.setInsets(phone ? { top: Math.max(status, 3.75 * rem), left: 8, right: 8, bottom: open_.current ? 9 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 12, right: open_.current ? 12 : Math.max(12, window.innerWidth - col.left + 62), bottom: 5 * rem });
       drawLeader();
     };
     const load = async () => {
@@ -140,7 +143,16 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       const next = await buildAtlas(vault, agents, spaces, (h / Math.max(1, w)) * (phone ? 1.6 : 1));
       if (dead || !view) return;
       atlas = next; pins.forEach((el) => el.remove()); pins.clear();
-      view.setWorld(next.world); measure(); sync(); view.settle();
+      const hosts = view.setWorld(next.world);
+      setPorts(next.world.nodes.flatMap(({ id, label }) => {
+        const host = hosts.get(id);
+        if (!host || !agents) return [];
+        const hub = agents.nodes.find((n) => n.id === id);
+        if (!hub) return [];
+        const tools = agents.nodes.filter((n) => n.kind === "tool" && n.group === hub.group);
+        return [{ host, id, label, group: hub.group, tools: tools.length ? tools : [hub] }];
+      }));
+      measure(); sync(); view.settle();
       stage.current?.classList.add("is-ready"); setBare(!next.noteIds.length);
     };
 
@@ -178,6 +190,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
         <div ref={host} className="absolute inset-0" />
         <svg className="map-route" aria-hidden><path ref={routeLine} /></svg>
         <div ref={names} className="map-names" role="group" aria-label="Map of your Spaces" />
+        <Ports ports={ports} />
         {bare && <p className="map-empty">No land yet. Every note you or Oni writes in the Vault becomes a place here.</p>}
       </div>
       <svg className="map-leader" aria-hidden><path ref={leader} pathLength={1} /></svg>

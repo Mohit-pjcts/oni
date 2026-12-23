@@ -34,7 +34,26 @@
 .map-name.is-on { opacity: 1; visibility: visible; }
 .map-territory { font-size: 0.9375rem; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; font-variation-settings: var(--lettered); padding: 2px 4px; border-radius: 3px; pointer-events: auto; text-shadow: 0 0 3px var(--land-2), 0 0 3px var(--land-2), 0 0 6px var(--land-2); }
 .map-territory:disabled { pointer-events: none; font-weight: 500; } .map-territory:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
-.map-note { font-size: var(--text-xs); text-shadow: 0 0 3px var(--land-1), 0 0 4px var(--land-1); } .map-port { font-size: var(--text-xs); color: var(--ink-2); font-style: oblique 12deg; }
+.map-note { font-size: var(--text-xs); text-shadow: 0 0 3px var(--land-1), 0 0 4px var(--land-1); } 
+.map-port button {
+  display: grid; justify-items: center; gap: 0.1875rem; min-width: var(--target); min-height: var(--target);
+  font-size: var(--text-s); font-weight: 550; color: var(--ink); text-shadow: 0 0 4px var(--sea), 0 0 6px var(--sea);
+}
+.map-port.is-on button { pointer-events: auto; }
+.map-port button > span {
+  display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--rule-2);
+  border-radius: 50%; color: var(--map-port); background: var(--raised); transition: background var(--quick), color var(--quick);
+}
+.map-port svg { width: 1.375rem; height: 1.375rem; }
+.map-port button:is(:hover,:focus-visible) > span { background: var(--ink); color: var(--sea); }
+.map-port.is-lit button { color: var(--mark); font-weight: 650; }
+.map-port.is-lit button > span { border-color: var(--mark); background: var(--mark-wash); }
+.map-port.is-lit svg { visibility: hidden; }
+.atlas-tools { display: grid; gap: var(--s4); overflow-wrap: anywhere; }
+.atlas-tools li + li { border-top: 1px solid var(--rule); padding-top: var(--s4); }
+.atlas-tools strong { display: block; font-size: var(--text-m); }
+.atlas-tools strong::first-letter { text-transform: uppercase; }
+.atlas-tools p { margin-top: var(--s1); color: var(--ink-2); }
 .map-name-hover { z-index: 2; padding: 0.25rem 0.625rem; font-size: var(--text-s); background: var(--raised); color: var(--ink); border: 1px solid var(--rule-2); border-radius: var(--radius-s); }
 .map-name.is-lit { color: var(--ink); font-weight: 650; z-index: 1; }
 .map-route, .map-leader { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; fill: none; stroke: var(--mark); stroke-width: 1.6; }
