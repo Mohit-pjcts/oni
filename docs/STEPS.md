@@ -1541,6 +1541,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A session keeps the rules it began with, so a new one never makes a running conversation be read again at full price.
 - Found while testing: all housekeeping, the memory pass included, was paused until 27 December because the *week* stood at 73%. The plan only
   names the 5-hour window. The weekly line is 90% now; the passes together are under 1% of Oni's use.
+- Live-verified on a separate Oni with an empty Vault: after "from now on end every definition with an example in brackets" the rule was there 125 s
+  later, and the next new conversation followed it.
 - `GET /lessons` lists them and `DELETE /lessons/{id}` drops one, on this Mac only. The page is unchanged.
 - Tokens: two research turns were over 90% of what Sonnet 5.6 had used. All 83 lookups in them were different, so that was work and not waste:
   the planned Haiku researcher and limit on lookups were dropped. What goes is waste only: no memory pass after a conversation that held nothing
@@ -1576,3 +1578,16 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   - Tried and dropped: counting other words for the same job as a repeat ("tell me", "report"). On 455 recorded tasks it found not one more.
   - No gain where one question was enough already (a single click, the macOS version). Cost of remembering: a small file on this Mac, no model.
 - A proof the model gives is now judged by the words it quotes, not by its own words around them. In the category job every second right answer had been sent back.
+
+## 101. Mac apps as fast as web pages (2026-12-23)
+
+- The native helper that reads web pages now reads other apps too. Compared on nine open apps, it lists what Cua lists without the menu bar, which Stage never
+  used: Calculator 270 to 13 ms, Finder 240 to 25 ms, WhatsApp 270 to 50 ms.
+- Cua still reads a window that takes over 2 s (it can look less deep), one with next to nothing in it, and a web page inside an app until it is woken.
+  Chats and save panels stay with Cua on purpose: a change there could only be checked by sending.
+- Opening an app or document took 4 s through Cua and takes 0.1 s with macOS's own `open`. A field is set by the helper. Weather is polled every 0.15 s.
+- Pages of System Settings are drawn by another process, and their buttons do not say which window they are in. The helper now goes up from the button to
+  the window, so the check that it is the agent's window holds and the press takes 10 ms, not 2.6 s.
+- Jobs, before and after: packing list 13.2 to 3.7 s, sum 1.4 to 0.5 s, weather 12.0 to 5.0 s. Every job right.
+- Not solved: macOS slows apps whose window cannot be seen, for example behind a full-screen app. System Settings then answers in 1 s, not 0.15 s.
+  An event, `taskpolicy` and asking for several elements at once did not change that.
