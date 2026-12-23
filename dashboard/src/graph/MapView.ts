@@ -218,6 +218,12 @@ export class MapView {
     const show = new Set<Name>(), xy = this.world!.xy, dots: number[] = [];
     if (zoom > 1.55) for (let i = 0; i < xy.length; i += 2) { const x = vx + xy[i] * s, y = vy + xy[i + 1] * s; if (x > 0 && y > 0 && x < W && y < H) dots.push(x, y); }
     const covers = (b: number[]) => { for (let i = 0; i < dots.length; i += 2) if (dots[i] > b[0] - 3 && dots[i] < b[2] + 3 && dots[i + 1] > b[1] && dots[i + 1] < b[3] + 2) return true; return false; };
+    // A territory button must never intercept a click on an active note pin.
+    const pins: Rect[] = [];
+    for (const i of this.lit) {
+      const [x, y] = this.project(i);
+      pins.push([x - 15, y - 15, x + 15, y + 15]);
+    }
     for (const { n, lit } of ranked) {
       if (show.size >= MAX_NAMES) break;
       const [wx, wy] = n.at();
@@ -247,7 +253,8 @@ export class MapView {
         const xs = [x], minY = Math.max(this.insets.top, top - 2 * n.h - 4);
         const maxY = Math.min(H - this.insets.bottom - n.h, bottom + n.h + 4);
         if (minY > maxY || n.w + 4 > edge) continue;
-        for (const [left, above, right, below] of taken) {
+        const obstacles = pins.length ? taken.concat(pins) : taken;
+        for (const [left, above, right, below] of obstacles) {
           if (right < x - n.w || left > x + n.w || below < minY || above > maxY + n.h) continue;
           xs.push(left - n.w / 2 - 1, right + n.w / 2 + 1);
           bands.push(below + 1, above - n.h - 1);
@@ -262,7 +269,7 @@ export class MapView {
             const distance = (cx - x) ** 2 + (ty - bands[0]) ** 2;
             if (distance >= best) continue;
             const box = boxAt(cx, ty);
-            if (free(box)) { best = distance; b = box; }
+            if (!obstacles.some((o) => clash(o, box))) { best = distance; b = box; }
           }
           if (best === 0) break;
         }

@@ -1454,3 +1454,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Added five invented folders to the browser fixture. At 1440 × 900 the 23-land case lost names both with and without Stage.
 - Measure labels on size changes and search the edges of nearby obstacles. Allow one extra row above or below the land while keeping the name over its anchor and preserving the tool targets.
 - TypeScript, served build and nine browser checks passed. All 23 names fit without overlap in both demo states. The real map still needs a separate check.
+
+## 91. Keep active map pins clickable (2026-12-23)
+
+- The full browser run caught a note click that never reached Obsidian navigation. Reproduced it separately. Territory buttons now also avoid the active pins, which sit outside the label layer.
+- All seven link and territory checks passed together, including the intercepted navigation and both 23-land views.
