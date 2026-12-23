@@ -1767,3 +1767,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - In a hidden page this is the only way where a search box has no button, because Enter does nothing there.
 - Mail and documents are left out. An address that a job began with and that failed is dropped, and may be learned anew.
 - A slow server gets 20 s after every opening, not only after the first. OpenRice needs up to 15 s for a search it has not seen lately.
+
+## 117. Slow pages are turned to less often, and refusals are explained (2026-12-23)
+
+- Turning a hidden window away and back several times a second apart kept Decathlon's page blank for 9 s and more. It now gets 1, 2 and 3 s after each turn:
+  readable after 3.2 s.
+- A refused step is now told to the model as final. Before, it tried the same button up to four times and the job ended there. The safety rules themselves
+  are unchanged, also where they are too broad (Enter in a search box is refused because of a cookie button elsewhere on the page).
+- A drop-down that is only opened and closed is pointed out to the model. Xe.com: 20 s and right, after a run that failed at 21 s. Still slow.
+- Discogs was the first site learned by itself in a new job.
+- Not solved: OpenRice. Its server needs up to 15 s for a new search, and after about ten test runs in 20 minutes it asked for a human check. No more test
+  runs there, and no site is tried more than once or twice in a round from now on.
