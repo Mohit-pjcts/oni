@@ -2075,7 +2075,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     logStep(desc, results, actMs);
     // a refusal is final: the quick model tried the same button up to four times and the job ended there (live, a cookie notice)
     const noWay = piloting && desc.startsWith("blocked");
-    prev.push(!noWay ? desc : desc + (searching && /^blocked: Enter would submit this web form/.test(desc)
+    // opening and closing a drop-down changes the screen every time, so nothing else stops this (live: 9 times, until the job ran out)
+    const toggles = piloting && desc.startsWith("click '") && !!chosen && /^AX(?:ComboBox|PopUpButton|MenuButton)$/.test(chosen.role) && prev.slice(-4).some((x) => x.startsWith(desc));
+    prev.push(toggles ? `${desc} (again: this only opens and closes it. Pick from it with choose, giving the option's name; if it holds the right one, go on)` : !noWay ? desc : desc + (searching && /^blocked: Enter would submit this web form/.test(desc)
       ? " (this will not change: open the site's own search address with open_url instead)" : " (this will not change: leave it and go on without it)"));
     if (piloting && (desc.startsWith("blocked") || desc.startsWith("typing "))) {
       // the pilot sees why in what was done so far, and decides anew; a goal the safety rules do not allow ends here
