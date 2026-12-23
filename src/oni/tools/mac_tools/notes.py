@@ -28,7 +28,7 @@ end run
 
 def notes_list() -> str:
     """List the titles of all notes in Notes.app."""
-    return run_osascript(_NOTES_LIST)
+    return run_osascript(_NOTES_LIST, empty_ok=True) or "There are no notes in Notes.app."
 
 
 def notes_create(title: str, body: str = "") -> str:

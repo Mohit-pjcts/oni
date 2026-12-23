@@ -1793,3 +1793,12 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Apple Calendar: the list says now that later dates of repeating events are missing (28 events repeat). Reading them needs macOS's own calendar interface, for
   which Oni may only add events so far; Mohit has to allow it. The same interface would end the waiting: Calendar takes 8 to 9 s for 343 events, because
   it answers a filter event by event, and reading whole columns or the repeat rules this way is no faster (8 s per column, tool limit 15 s).
+
+## 119. What Oni reads on the Mac is whole, or it says so (2026-12-23)
+
+- iMessages over 255 bytes were cut short without a word (300 characters came out as 44): the length is two bytes, and one was read. Checked against macOS's own
+  archiver with made-up texts of up to 70,000 characters. Not checked on the real history: that needs Full Disk Access, which this shell does not have.
+- A name was looked up in Contacts and the first match was read under the asked name. When several people match, they are named now and nothing is read.
+- A number had to be written exactly as in Messages. 23 of the 50 saved numbers have spaces, so those people had "no messages". Numbers are compared by their
+  digits, without the country code only when a single chat fits. Email addresses count too.
+- Contacts and Photos answered nothing at all when nothing was found, and cut at 10 and 30 without a word. Both say so now.

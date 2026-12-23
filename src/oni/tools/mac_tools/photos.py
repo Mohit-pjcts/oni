@@ -21,7 +21,7 @@ on run argv
         set output to ""
         set cnt to 0
         repeat with m in foundItems
-            if cnt >= 30 then exit repeat
+            if cnt > 30 then exit repeat -- one more than is shown, to know that there are more
             set output to output & (id of m) & "|" & (filename of m) & "|" & ((date of m) as string) & "\n"
             set cnt to cnt + 1
         end repeat
@@ -53,7 +53,11 @@ def photos_search(query: str) -> str:
     Args:
         query: Search text (e.g. "beach 2023", "dog", "Ingrid").
     """
-    return run_osascript(_PHOTOS_SEARCH, [query], empty_ok=True)
+    found = run_osascript(_PHOTOS_SEARCH, [query], empty_ok=True)
+    if not found:
+        return f"Photos found nothing for {query!r}. Its search knows people, places, things and dates: try one plain word."
+    rows = found.splitlines()
+    return "\n".join(rows[:30]) + ("\n(More than 30 match: search for something narrower.)" if len(rows) > 30 else "")
 
 
 def register_export(server, ctx) -> None:

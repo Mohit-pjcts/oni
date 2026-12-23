@@ -221,20 +221,9 @@ def _fake_attributed_body(text: str) -> bytes:
 
 
 def _fake_attributed_body_long(text: str) -> bytes:
-    """Long-string form (0x81 length-prefix byte) — for payloads >=128
-    bytes, e.g. non-ASCII text whose UTF-8 encoding exceeds 127 bytes.
-    Real chat.db blobs have one extra pad byte (\\x00) between the length
-    byte and the actual payload in this form — confirmed by inspecting a
-    real long-message blob live, not guessed at; reproduced here so this
-    fixture matches the real layout _extract_message_text parses."""
+    """Long-string form: 0x81 and the length in two bytes, the lowest first (as NSArchiver writes it)."""
     payload = text.encode("utf-8")
-    assert len(payload) < 256, "test helper only supports the 0x81 (1-byte length) form"
-    return (
-        b"\x04\x0bstreamtyped\x00NSAttributedString\x00NSString\x01\x95\x84\x01+\x81"
-        + bytes([len(payload)])
-        + b"\x00"
-        + payload
-    )
+    return b"\x04\x0bstreamtyped\x00NSAttributedString\x00NSString\x01\x95\x84\x01+\x81" + len(payload).to_bytes(2, "little") + payload
 
 
 def test_extract_message_text_prefers_plain_text_column() -> None:
@@ -339,7 +328,7 @@ def test_read_imessages_reports_unresolvable_contact_name(monkeypatch, tmp_path)
     monkeypatch.setattr(messages, "_CHAT_DB_PATH", db_path)
     monkeypatch.setattr(subprocess, "run", fake_run)
     result = mac_tools.read_imessages(contact="Nobody Real Xyzzy", limit=20)
-    assert "could not find a phone number or email" in result.lower()
+    assert "nobody in contacts" in result.lower()
 
 
 def test_compose_whatsapp_passes_open_url_argv_never_shell() -> None:
@@ -443,3 +432,36 @@ def test_a_reminder_for_a_day_is_not_overdue_on_that_day() -> None:
     day = datetime(2026, 12, 23)
     assert "overdue" not in reminders._due(day, datetime(2026, 12, 23, 18))
     assert "overdue" in reminders._due(day, datetime(2026, 12, 24))
+
+
+def test_a_long_message_is_read_whole_or_not_at_all() -> None:
+    for text in ("x" * 300, "好" * 150 + " NSString + end"):
+        blob = _fake_attributed_body_long(text)
+        assert messages._extract_message_text(None, blob + b"\x86\x84") == text
+        assert messages._extract_message_text(None, blob[:-9]) is None
+
+
+def test_a_number_is_the_same_however_it_is_written() -> None:
+    chats = ["+85291234567", "+15551234567", "chat8529123456700", "someone@example.com"]
+    for saved in ("+852 9123 4567", "9123 4567", "(852) 9123-4567", "0085291234567"):
+        assert messages._chats_of([saved], chats) == ["+85291234567"]
+    assert messages._chats_of(["Someone@Example.com"], chats) == ["someone@example.com"]
+    assert messages._chats_of(["4567"], chats) == [] and messages._chats_of(["+86 9123 4567"], chats) == []
+    assert messages._chats_of(["9123 4567"], ["+85291234567", "+4491234567"]) == []  # two could be meant: neither
+
+
+def test_messages_are_never_read_from_a_guessed_person() -> None:
+    two = "Sam Lee|mobile:+1 555 000 1111|\nSam Wong|mobile:+1 555 000 2222|sam@example.com\n"
+    with patch.object(contacts, "run_osascript", return_value=two):
+        assert "Sam Lee, Sam Wong" in messages._whom("Sam")
+        assert messages._whom("sam wong") == ("Sam Wong", ["+1 555 000 2222", "sam@example.com"])
+    with patch.object(contacts, "run_osascript", return_value="Error: not allowed"):
+        assert messages._whom("Sam") == "Error: not allowed"
+
+
+def test_a_search_says_when_it_found_nothing_or_not_everything() -> None:
+    with patch.object(contacts, "run_osascript", return_value=""), patch.object(photos, "run_osascript", return_value=""):
+        assert "Nobody in Contacts" in contacts.contacts_search("Zed") and "found nothing" in photos.photos_search("zebra")
+    with patch.object(contacts, "run_osascript", return_value="".join(f"P{n}|_$!<Mobile>!$_:{n}|\n" for n in range(11))):
+        said = contacts.contacts_search("P").splitlines()
+    assert said[0] == "P0|Mobile:0" and len(said) == 11 and "More than 10" in said[-1]

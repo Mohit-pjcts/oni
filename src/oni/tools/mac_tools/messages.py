@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from oni.tools.mac_tools.commands import open_with, run_osascript
-from oni.tools.mac_tools.contacts import contacts_search
+from oni.tools.mac_tools.contacts import people
 
 _IMESSAGE_SEND = """
 on run argv
@@ -52,6 +52,8 @@ def send_imessage(
 
 _CHAT_DB_PATH = Path.home() / "Library" / "Messages" / "chat.db"
 _MAX_IMESSAGE_RESULTS = 20
+_NO_ACCESS = ("Error: could not read the Messages history. macOS lets only programs with Full Disk Access read it: Mohit can allow it "
+              "for the program that runs Oni in System Settings > Privacy & Security > Full Disk Access.")
 
 # Apple's own SQLite epoch for `message.date`/`chat_message_join.message_date`
 # is nanoseconds since 2001-01-01, not the Unix epoch — confirmed live
@@ -70,94 +72,85 @@ def _looks_like_contact_identifier(value: str) -> bool:
     return bool(_PHONE_OR_EMAIL_RE.match(value.strip()))
 
 
-def _resolve_chat_identifier(contact: str) -> str | None:
-    """Returns a phone number/email suitable for `chat.chat_identifier`, or
-    None if `contact` isn't already one and Contacts.app has no match: the
-    first number of the first "Name|label:number;label:number" line."""
+def _whom(contact: str) -> tuple[str, list[str]] | str:
+    """Who is meant and where they can be reached, or an error. Never a guess between two people: the first match used to be
+    read under the asked name, which is somebody else's conversation."""
     contact = contact.strip()
     if _looks_like_contact_identifier(contact):
-        return contact
-    raw = contacts_search(contact)
-    first_line = next((line for line in raw.splitlines() if line.strip()), "")
-    if "|" not in first_line:
-        return None
-    _name, _, phones = first_line.partition("|")
-    first_phone = next((p for p in phones.split(";") if p), None)
-    if not first_phone or ":" not in first_phone:
-        return None
-    _label, _, number = first_phone.partition(":")
-    return number.strip() or None
+        return contact, [contact]
+    found = people(contact)
+    if isinstance(found, str):
+        return found
+    if len(found) > 1:
+        found = [p for p in found if p.name.casefold() == contact.casefold()] or found
+    if not found:
+        return f"Error: nobody in Contacts has a name with '{contact}' in it. Try a shorter part of the name, or the number."
+    if len(found) > 1:
+        return f"Error: more than one person matches '{contact}': {', '.join(p.name for p in found)}. Say which, by full name or number."
+    if not (reached := found[0].reached_at()):
+        return f"Error: Contacts has no phone number or email for {found[0].name}."
+    return found[0].name, reached
+
+
+def _same_line(saved: str, chat: str) -> int:
+    """2: the same address or number however it is written, 1: the same number but for the country code, 0: another one."""
+    if "@" in saved or "@" in chat:
+        return 2 * (saved.casefold() == chat.casefold())
+    a, b = (re.sub(r"\D", "", n).lstrip("0") for n in (saved, chat))
+    if not a or not chat.startswith(("+", *"0123456789")):
+        return 0
+    if a == b:
+        return 2
+    short, long = sorted((a, b), key=len)
+    return int(len(short) >= 8 and len(long) - len(short) <= 3 and long.endswith(short) and not (saved.startswith("+") and chat.startswith("+")))
+
+
+def _chats_of(reached: list[str], chats: list[str]) -> list[str]:
+    """The conversations with these numbers and addresses. A number saved without its country code counts only if one chat fits."""
+    found: list[str] = []
+    for saved in reached:
+        same = [c for c in chats if _same_line(saved, c) == 2]
+        near = {c for c in chats if _same_line(saved, c) == 1}
+        found += same or (near if len(near) == 1 else ())
+    return list(dict.fromkeys(found))
 
 
 def _extract_message_text(text: str | None, attributed_body: bytes | None) -> str | None:
-    """Modern macOS stores most real message text in `attributedBody` (an
-    NSKeyedArchiver "streamtyped"-encoded NSAttributedString), NOT the
-    plain `text` column - confirmed live: only ~28% of a real 30-day
-    sample had `text` populated at all, while `attributedBody` was present
-    on every one of them. `text` is preferred when present (fast, exact).
+    """A message's text, or None when there is none to be had. Never a part of it.
 
-    The fallback parses the archiver's own real binary layout on the RAW
-    bytes (never a lossy utf-8-decoded-with-replace string, which corrupts
-    the very length-prefix bytes being parsed) - reverse-engineered and
-    validated live against this Mac's own real chat.db, not guessed at
-    from a schema dump: find the LAST "NSString" class marker (there are
-    two, in order, for an NSMutableString - "NSMutableString" then
-    "NSString" as its declared superclass; taking the FIRST one instead
-    lands inside that class-hierarchy preamble rather than the real
-    payload, a real bug caught by testing against actual multi-class
-    blobs, not single-class ones alone). The `+` (0x2B) marker right after
-    it introduces the string payload, whose length is typedstream-encoded:
-    a byte <0x80 IS the length directly (short strings); 0x81/0x82 mean
-    "the following 1/2 bytes (big-endian) are the length" (longer strings,
-    e.g. non-ASCII text whose UTF-8 byte length exceeds 127). Verified
-    live at a 99.5%+ success rate across a random 2,000-message sample of
-    this Mac's real history (English and Chinese text, URLs, verification
-    codes) - still NOT guaranteed for every message (a small residual
-    failure rate remains, and Apple could change this format in any macOS
-    update with no notice), which is exactly the "undocumented, version-
-    fragile internal schema" risk the module docstring already names.
-    Returns None (never raises, never returns partial garbage) when
-    extraction doesn't yield anything usable."""
+    Most messages have no plain ``text``, only ``attributedBody``: an NSAttributedString in NSArchiver's old "typedstream" form.
+    The text follows the first "NSString" class marker and a ``+``. Its length is one byte below 0x80, or 0x81 and two bytes, or
+    0x82 and four, the lowest byte first (checked against NSArchiver itself, with texts of up to 70,000 characters). Reading one
+    byte of the two cut every message over 255 bytes short without a word: 300 characters came out as 44.
+    """
     if text:
         return text
     if not attributed_body:
         return None
-    idx = attributed_body.rfind(b"NSString")
-    if idx == -1:
+    marker = attributed_body.find(b"NSString")
+    plus = attributed_body.find(b"+", marker + 8, marker + 14)
+    if marker < 0 or plus < 0 or plus + 1 >= len(attributed_body):
         return None
-    tail = attributed_body[idx + 8 : idx + 8 + 6]
-    plus = tail.find(b"+")
-    if plus == -1:
+    first = attributed_body[plus + 1]
+    wide = {0x81: 2, 0x82: 4}.get(first, 0)
+    if first >= 0x80 and not wide:
         return None
-    pos = idx + 8 + plus + 1
-    if pos >= len(attributed_body):
+    start = plus + 2 + wide
+    length = int.from_bytes(attributed_body[plus + 2:start], "little") if wide else first
+    payload = attributed_body[start:start + length]
+    if len(payload) < length:
         return None
-    length_byte = attributed_body[pos]
-    if length_byte < 0x80:
-        length, start = length_byte, pos + 1
-    elif length_byte == 0x81:
-        if pos + 2 >= len(attributed_body):
-            return None
-        length, start = attributed_body[pos + 1], pos + 3
-    elif length_byte == 0x82:
-        if pos + 3 >= len(attributed_body):
-            return None
-        length, start = int.from_bytes(attributed_body[pos + 1 : pos + 3], "big"), pos + 4
-    else:
-        return None
-    payload = attributed_body[start : start + length]
     try:
-        cleaned = payload.decode("utf-8").strip()
+        return payload.decode("utf-8").strip() or None
     except UnicodeDecodeError:
         return None
-    return cleaned or None
 
 
 def read_imessages(contact: str, limit: int = _MAX_IMESSAGE_RESULTS) -> str:
     """Read recent iMessage/SMS history with one contact. Read-only,
     ungated (matches this project's standing rule that reads never need
-    confirmation). Resolves `contact` via Contacts.app first if it isn't
-    already a phone number or email.
+    confirmation). A name is looked up in Contacts.app; when several
+    people match, they are named and nothing is read.
 
     Some messages may show as "[could not be read]" — this project's own
     accepted limitation of reading Messages' internal database directly
@@ -172,45 +165,43 @@ def read_imessages(contact: str, limit: int = _MAX_IMESSAGE_RESULTS) -> str:
     if not _CHAT_DB_PATH.is_file():
         return "Error: no Messages history found on this Mac (chat.db does not exist)."
 
-    identifier = _resolve_chat_identifier(contact)
-    if identifier is None:
-        return f"Error: could not find a phone number or email for '{contact}' in Contacts."
+    whom = _whom(contact)
+    if isinstance(whom, str):
+        return whom
+    name, reached = whom
 
     try:
         conn = sqlite3.connect(f"file:{_CHAT_DB_PATH}?mode=ro", uri=True)
     except sqlite3.Error as exc:
-        return f"Error: could not open Messages history: {exc}"
+        return f"{_NO_ACCESS} ({exc})"
 
     try:
+        chats = _chats_of(reached, [c for (c,) in conn.execute("SELECT DISTINCT chat_identifier FROM chat") if c])
         rows = conn.execute(
-            """
+            f"""
             SELECT message.date, message.is_from_me, message.text, message.attributedBody
             FROM message
             JOIN chat_message_join ON message.ROWID = chat_message_join.message_id
             JOIN chat ON chat.ROWID = chat_message_join.chat_id
-            WHERE chat.chat_identifier = ?
+            WHERE chat.chat_identifier IN ({",".join("?" * len(chats))})
             ORDER BY message.date DESC
             LIMIT ?
             """,
-            (identifier, max(1, min(limit, 100))),
+            (*chats, max(1, min(limit, 100))),
         ).fetchall()
     except sqlite3.OperationalError as exc:
-        return (
-            "Error: could not read Messages history — this needs Full Disk "
-            "Access (System Settings > Privacy & Security > Full Disk Access) "
-            f"for whatever process is running this backend. ({exc})"
-        )
+        return f"{_NO_ACCESS} ({exc})"
     finally:
         conn.close()
 
     if not rows:
-        return f"No messages found with '{contact}' ({identifier})."
+        return f"No messages found with {name} ({', '.join(reached)}). Group chats are not searched."
 
     lines = []
     for date_raw, is_from_me, text, attributed_body in reversed(rows):
         when = datetime.fromtimestamp(date_raw / 1_000_000_000 + _APPLE_EPOCH_OFFSET_SECONDS)
-        who = "You" if is_from_me else contact
-        content = _extract_message_text(text, attributed_body) or "[could not be read]"
+        who = "You" if is_from_me else name
+        content = (_extract_message_text(text, attributed_body) or "[could not be read]").replace("\ufffc", "[attachment]")
         lines.append(f"[{when:%Y-%m-%d %H:%M}] {who}: {content}")
     return "\n".join(lines)
 
