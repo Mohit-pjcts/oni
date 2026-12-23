@@ -1615,3 +1615,16 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A window belongs to a chat (`stage/src/windows.ts`) and closes when the chat is done with it.
 - Backstage may no longer bring an app forward unless Mohit said so in the chat. The price: what an app takes only in front (some of Outlook's buttons, Save
   panels, a window never shown yet behind a full-screen app) is reported back and not done.
+
+## 104. Hidden windows, live (2026-12-23)
+
+- The first real job in the new window failed. macOS lists no accessibility element for a window made behind a full-screen app, and Stage then
+  went on in Mohit's own window. The helper now finds the element by its number (elements are numbered as they are made, so a new window is near the
+  last one), in 60 ms once and 5 ms after that. A web job never moves to another window of the browser any more.
+- Three things still brought Brave forward, each measured alone: the script that wakes a sleeping page (removed from Backstage), any script that makes
+  a window or tab (the extension does that), and one of Stage's own unit tests, which used the real front (now a fake, and refused in tests).
+  Reading and reordering windows by script are silent.
+- Hidden pages: loaded into a new tab they are described after 0.4 s; over another page after 0.5 to 1.7 s. Asking again after 0.5 s, as Stage did, stopped the
+  load. The practice job (open a category, count the books) with Brave fully hidden: 11.9 s before, 3.9 s after. In view it takes 2.8 s.
+- Signed-in sites, hidden, one run each: GitHub 8.2 s, YouTube 7.7 s, Gmail 3.9 s, Instagram 12.3 s. All right.
+- Not solved: on Instagram's home page the model once clicked a name in the message list, which opened that chat, though the goal said not to.

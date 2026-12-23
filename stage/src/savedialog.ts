@@ -196,13 +196,14 @@ export const macFront: Front = {
     } catch { return undefined; }
   },
   async bring(app) {
+    if (process.env.NODE_ENV === "test") throw new Error("a test must not touch the real screen: give it a fake front"); // (one did, live)
     Bun.spawnSync(["open", "-a", app]);
     const t0 = performance.now();
     while (performance.now() - t0 < 900 && (await macFront.current()) !== app) await new Promise((r) => setTimeout(r, 60));
     await new Promise((r) => setTimeout(r, 150)); // in front, and ready to take a click
   },
   async restore(app) {
-    if (!app) return;
+    if (!app || process.env.NODE_ENV === "test") return;
     Bun.spawnSync(["open", "-a", app]);
   },
 };

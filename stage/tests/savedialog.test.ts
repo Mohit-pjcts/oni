@@ -702,7 +702,7 @@ class Opaque extends FakePanel {
 
 test("loop: a window that cannot be read after an action because the app opened a panel is a finished step, not a lost window", async () => {
   const p = new Opaque(tmpHome());
-  const task = await runTask(ctxFor(p, helperWith([{ action: "hotkey", text: "cmd+shift+g" }])), newTask("click the Attach File button, then click the menu item Browse this Mac"));
+  const task = await runTask({ ...ctxFor(p, helperWith([{ action: "hotkey", text: "cmd+shift+g" }])), saveDeps: { front: fakeFront().front } }, newTask("click the Attach File button, then click the menu item Browse this Mac"));
   expect(task.status).toBe("done");
   expect(task.answer).toContain("panel");
 });

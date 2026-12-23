@@ -189,7 +189,7 @@ export async function defaultBrowser(apps: AppInfo[]): Promise<string> {
   return "Safari";
 }
 async function activate(name: string) {
-  if (!name) return;
+  if (!name || process.env.NODE_ENV === "test") return;
   await Bun.spawn(["osascript", "-e", `tell application ${JSON.stringify(name)} to activate`], { stdout: "ignore", stderr: "ignore" }).exited;
 }
 const CHROMIUM = /chrome|brave|edge|arc|chromium|vivaldi|opera/i;
