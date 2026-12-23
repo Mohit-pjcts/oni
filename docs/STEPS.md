@@ -1628,3 +1628,16 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   load. The practice job (open a category, count the books) with Brave fully hidden: 11.9 s before, 3.9 s after. In view it takes 2.8 s.
 - Signed-in sites, hidden, one run each: GitHub 8.2 s, YouTube 7.7 s, Gmail 3.9 s, Instagram 12.3 s. All right.
 - Not solved: on Instagram's home page the model once clicked a name in the message list, which opened that chat, though the goal said not to.
+
+## 105. A clicked page out of view, and whose tab it is (2026-12-23)
+
+- Asked in chat to open a site, Oni ran `open` in the shell, which brings Brave forward. The first `open` of a web page in a turn is now answered with
+  "use backstage"; the same command a second time runs, for when Mohit did ask to see the page. It is a detour, not a safety gate.
+- A window out of view: a page reached by a click is not described for 19 s or more. Duplicating the tab, switching away and back, and asking the browser again
+  were each measured and do nothing. Its address in a new tab is readable 0.2 s later, so that is what Stage does. Cost: that tab has no "back".
+  Practice job in a new hidden window, three runs each: 22.8-24.2 s before, 3.8-5.4 s after. Signed-in sites, one run each: GitHub 8.9 s,
+  YouTube 7.1 s, Gmail 3.7 s, Instagram 15.5 s, all right. Step 104's 3.9 s was measured in a window that had been in view once.
+- A link clicked in another app can open in Oni's window, and gets one of Oni's tabs as its opener, so the opener does not tell whose it is. Tabs are taken over
+  only during a job, and only those are closed, one by one: Brave asks before it closes a window with several.
+- `leave_open` was used for "open X and tell me Y", and such windows stayed for good. It is now described as being for pages he asked to keep.
+- "On site.com, ..." went to a Google search first; it now opens the site.
