@@ -123,3 +123,17 @@ test("a proof is judged by what it quotes, not by the words around the quote", (
   expect(evidenceShown('"Poetry 19 results." shown on the Travel category page', "Travel category page 11 shown")).toBe(false);
   expect(evidenceShown('the "Travel" heading at the very top', "Travel 11 results")).toBe(false);
 });
+
+test("after a step from memory that failed, the steps after it are not done either", () => {
+  const form = screen("forms.test", "AXPopUpButton:Author", "AXButton:Search"), goal = "choose the author 'Ada' and search";
+  learn(goal, [[form, [{ do: "choose", ref: 1, name: "Author", text: "Ada" }]], [form, [{ do: "click", ref: 2, name: "Search" }]]]);
+  const again = (left: boolean) => {
+    const t = routes.start("Safari", goal)!, first = t.next(form.els, form.seen);
+    expect(first).toEqual([{ do: "choose", ref: 1, name: "Author", text: "Ada" }]);
+    t.did(first!, form.els, form.seen);
+    if (left) t.leave();
+    return t.next(form.els, form.seen);
+  };
+  expect(again(false)).toEqual([{ do: "click", ref: 2, name: "Search" }]);
+  expect(again(true)).toBeUndefined();
+});

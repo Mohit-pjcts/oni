@@ -756,6 +756,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     update("thinking");
     pilotTurns++;
     let turn: PilotTurn;
+    // a step from memory that failed: what came after it last time does not follow (live: Search was pressed without the choice before it)
+    if (/FAILED|no longer on the screen|^\(did not |^blocked:/.test(prev[prev.length - 1] ?? "")) trail?.leave();
     const known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
     if (known) early.take();
     if (known) turn = { status: "continue", steps: known, answer: "", evidence: "", costUsd: 0, ms: 0, model: "memory" };
@@ -1558,9 +1560,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         prev.push(acted);
         if (r.ok) planPos++; else { plan = []; planPos = 0; }
         // some sites load a new page at a choice: the next step belongs to that one, not to the page on its way out
+        // (it begins up to 0.3 s after the choice)
+        let going = false;
         if (r.ok) for (const t3 = performance.now(); performance.now() - t3 < 4000 && !signal.aborted; ) {
-          await sleep(150);
-          if (!pageLoading(await driver.observe(agent, win))) break;
+          await sleep(90);
+          const n = await driver.observe(agent, win);
+          if (!n.elements.some((e) => e.role === "AXWebArea")) break; // the next page, not shown yet
+          if (pageLoading(n)) going = true;
+          else if (going || performance.now() - t3 > 400) break;
         }
         continue;
       }

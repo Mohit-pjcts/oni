@@ -131,6 +131,8 @@ export class Trail {
     if (look && look.host === host && look.steps.every((s) => replayable(s, this.route!))) this.routes.missed(this.route!); // it should have fitted
     return undefined;
   }
+  /** something went otherwise than last time: the model decides from here on */
+  leave() { this.replaying = false; }
   /** may `next` know this screen's steps? Asked before the page has settled, and changes nothing */
   mayKnow(els: AxElement[]): boolean {
     if (!this.replaying) return false;
