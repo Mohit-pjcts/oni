@@ -413,7 +413,7 @@ export class CliDriver implements Driver {
     let r = await go(t);
     // a page that is still being put together swaps its elements for new ones: the same control on a fresh read, once
     if (!r.ok && !r.uncertain && el.snap !== undefined && /no longer what was read|element not found/.test(r.error ?? "")) {
-      const now = matchSeen((await (BROWSER.test(w.app) ? this.observeFast(agent, w) : this.observeApp(agent, w)))?.elements ?? [], el);
+      const now = matchSeen((await this.observe(agent, w)).elements, el);
       const again = now?.token ? this.seen.get(now.token) : undefined;
       if (again) r = await go(this.target(again));
     }

@@ -11,6 +11,7 @@ import type { AppInfo, Driver, WindowRef } from "./contracts.ts";
 const CHROMIUM = /chrome|brave|edge|chromium|vivaldi/i;
 export const hasOwnWindow = (app: string) => app === "Safari" || CHROMIUM.test(app);
 const MINUTE = 60_000;
+const VERSION: string = JSON.parse(readFileSync(join(import.meta.dir, "..", "extension", "manifest.json"), "utf8")).version;
 /** how long a window stays: after the chat's turn ended (a follow-up may need it), after a job that did not work out (a login
  * the user has to do), and when nobody says that the chat is done (a job by voice, or Oni went away) */
 export const STAYS = { done: 2 * MINUTE, failed: 15 * MINUTE, unknown: 10 * MINUTE };
@@ -35,6 +36,7 @@ export class Extensions {
       const name = ["Brave", "Google Chrome", "Microsoft Edge", "Vivaldi"].find((b) => m.hello.includes(b)) ?? "Chromium";
       const app = name === "Brave" ? "Brave Browser" : name;
       this.sockets.set(app, socket);
+      if (m.version && m.version !== VERSION) void this.ask(app, "update", {}).catch(() => undefined);
       return app;
     }
     this.waiting.get(m.id)?.(m);
@@ -151,6 +153,13 @@ export class OniWindows {
     }
     void this.shut(own).catch(() => undefined);
     throw new Error(`${app} opened no window that can be read`);
+  }
+
+  /** a page in one of these windows stays without content: load it once more. false: not one of these windows */
+  async wake(windowId: number): Promise<boolean> {
+    const own = this.all.find((w) => w.windowId === windowId && this.extensions.has(w.app));
+    if (own) await this.extensions.ask(own.app, "wake", { win: own.win }).catch(() => undefined);
+    return !!own;
   }
 
   /** a job of this chat ended: its windows stay until the chat is done, or the user keeps them */

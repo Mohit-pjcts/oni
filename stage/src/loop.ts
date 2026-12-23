@@ -82,6 +82,10 @@ export interface TaskCtx {
   allowForeground?: boolean;
   /** the chat's own browser window (src/windows.ts): addresses open there, and never in the user's tabs */
   ownWindow?: (urls: string) => Promise<WindowRef>;
+  /** load the page in the chat's own window once more (false: this window is not one of them) */
+  wakeOwn?: (windowId: number) => Promise<boolean>;
+  /** `win` is that window already: an earlier job of the chat made it */
+  isOwn?: boolean;
   maxSteps?: number;
   onUpdate?: (t: Task) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -504,6 +508,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return undefined;
   };
 
+  let ownId = ctx.wakeOwn && ctx.isOwn ? win.windowId : 0; // the chat's own browser window
   let pageAt = -Infinity; // when the page now shown came up: its last parts arrive for a few seconds more
   /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
   const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean) => {
@@ -541,8 +546,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const changed = !acted || (now !== printBefore && !late(now));
       if (until && changed && arrived(now) && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
-        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > 500) {
+        // a page in Oni's own window comes by itself in up to 1.7 s; asking for it sooner stops it from loading (measured)
+        const own = !!ctx.wakeOwn && win.windowId === ownId;
+        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (own ? 2500 : 500)) {
           woken = true;
+          if (own && (await ctx.wakeOwn!(win.windowId))) continue;
           const title = (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
           await driver.wakePage(task.app, title ?? n.window.title).catch(() => false);
         }
@@ -1090,7 +1098,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       try {
         // opening can wait several seconds for the page: "stop" doesn't wait for it
         const stopped = new Promise<"stopped">((res) => (signal.aborted ? res("stopped") : signal.addEventListener("abort", () => res("stopped"), { once: true })));
-        const r = await Promise.race([ctx.ownWindow && !live ? ctx.ownWindow(url).then((w) => ({ win: w, tookFront: false })) : openUrl(driver, agent, { name: task.app, bundle_id: task.bundleId, running: true }, url, plan![planPos]!.target === "new window"), stopped]);
+        const r = await Promise.race([ctx.ownWindow && !live ? ctx.ownWindow(url).then((w) => { ownId = w.windowId; return { win: w, tookFront: false }; }) : openUrl(driver, agent, { name: task.app, bundle_id: task.bundleId, running: true }, url, plan![planPos]!.target === "new window"), stopped]);
         if (r === "stopped") return finish("stopped", "stopped by the user");
         win = r.win;
         task.windowId = win.windowId;
