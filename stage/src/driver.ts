@@ -5,7 +5,7 @@ import type {
   ActionResult, AppInfo, AxElement, Channel, Driver, DriverErrorCode, AgentName, Observation, Rect, WindowRaw, WindowRef,
 } from "./contracts.ts";
 
-import { FastLane, unusableLabel, type FastResult, type FastTarget } from "./fastlane.ts";
+import { FastLane, unusableLabel, type FastRead, type FastResult, type FastTarget } from "./fastlane.ts";
 
 const BIN = Bun.which("cua-driver") ?? `${process.env.HOME}/.local/bin/cua-driver`;
 
@@ -98,8 +98,58 @@ export function fastToAction(r: FastResult, cli: string): ActionResult | undefin
   return { ok: false, effect: "uncertain", route: "fast_lane", channel: "ax", ms: Math.round(r.ms), cli, error: { code, detail: `uncertain: ${r.error ?? "?"}; look at the window before trying again` } };
 }
 
+/** browsers, whose windows the fast lane reads. Safari gives out its pages to anyone; the others only once Cua has asked */
+const BROWSER = /safari|chrome|brave|arc|edge|firefox|vivaldi|opera/i;
+const SAFARI = /safari/i;
+
+/** the window with the title of the page it shows now: the one it was opened with is the page before a click */
+export function titled(w: WindowRef, elements: AxElement[]): WindowRef {
+  const title = clean(elements.find((e) => e.role === "AXWindow")?.label ?? "").replace(/ [-\u2013\u2014] (Brave|Google Chrome|Chromium|Microsoft\W+Edge|Arc|Vivaldi|Opera|Mozilla Firefox|Firefox)( [-\u2013\u2014] .*)?$/, "");
+  return title && title !== w.title ? { ...w, title } : w;
+}
+
+/** a window the fast lane read, in the form Cua gives: the elements that can be used, and all the text as its tree */
+export function fromFastRead(r: FastRead): { elements: AxElement[]; markdown: string } {
+  const elements: AxElement[] = [], lines: string[] = [];
+  r.elements.forEach((e, i) => {
+    const value = e.v ?? e.h; // an empty field shows its prompt
+    const flat = (s: string) => s.replace(/\s*\n\s*/g, " ");
+    lines.push(`${"  ".repeat(e.d)}- ${e.x ? "" : `[${i}] `}${e.r}${e.t ? ` "${flat(e.t)}"` : ""}${value ? ` = "${flat(value)}"` : ""}${e.n ? ` (${flat(e.n)})` : ""}`);
+    if (e.x) return;
+    elements.push({
+      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role: e.r, label: e.t ?? e.n ?? e.v, value,
+      frame: e.f ? { x: e.f[0], y: e.f[1], w: e.f[2], h: e.f[3] } : undefined, actions: e.a,
+    });
+  });
+  return { elements, markdown: lines.join("\n") };
+}
+
+/** what an element was when it was read, and in which window */
+interface Seen { pid: number; role: string; label?: string; frame?: Rect; windowId: number; winFrame?: Rect; winTitle?: string; actions?: string[]; snap?: number; ref?: number; nth?: number; page?: boolean }
+
+/**
+ * the same element on a read by Cua: the same role and name, nearest to where it was; when it has no place, the same one
+ * in reading order. undefined = it is not there, or it cannot be told apart
+ */
+export function matchSeen(els: AxElement[], was: Pick<Seen, "role" | "label" | "frame" | "nth">): AxElement | undefined {
+  const same = els.filter((e) => e.token && e.role === was.role && clean(e.label ?? "") === clean(was.label ?? ""));
+  if (!was.frame) return same.length === 1 ? same[0] : was.nth === undefined ? undefined : same[was.nth];
+  const off = (e: AxElement) => e.frame ? Math.max(Math.abs(e.frame.x - was.frame!.x), Math.abs(e.frame.y - was.frame!.y)) : Infinity;
+  const best = same.sort((a, b) => off(a) - off(b))[0];
+  return best && off(best) <= 4 ? best : undefined;
+}
+
+/** what the fast lane puts into a control: text (as such, or key by key), one key, or the entry of a drop-down */
+type FastInput = "type" | "keys" | "key" | "choose";
+
 /** an action done on screen, for the overlay (a flash in the agent's colour where it pressed or typed) */
 export interface ActionNote { agent: AgentName; frame: Rect; kind: "press" | "type"; via: "fast" | "cua" }
+
+/** longer text is pasted: a page gets 2 ms per key */
+const MAX_KEYS = 200;
+
+/** answers of Cua's that mean it sent nothing */
+const REFUSED = new Set<string>(["refused", "outside_window", "keyboard_ambiguity", "background_unavailable", "minimized_or_hidden", "stale_element_token"]);
 
 /** app and window names can carry invisible direction marks ("\u200eWhatsApp"): the name the user types has none */
 const clean = (s: string) => String(s ?? "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
@@ -111,7 +161,9 @@ export class CliDriver implements Driver {
   /** uncertain: fast-lane actions that may or may not have happened (not redone through Cua) */
   readonly counts = { fast: 0, cua: 0, fellBack: 0, uncertain: 0 };
   /** what each element token pointed at when it was read, and in which window: lets the fast lane find the same element */
-  private seen = new Map<string, { pid: number; role: string; label?: string; frame?: Rect; windowId: number; winFrame?: Rect; winTitle?: string; actions?: string[] }>();
+  private seen = new Map<string, Seen>();
+  /** when Cua last read a window of a browser that gives out its pages only once Cua has asked: by pid */
+  private woken = new Map<number, number>();
   onAction?: (n: ActionNote) => void;
   /** Cua's own gliding cursors (also played for fast-lane actions, see glide); off only when the overlay draws the agents' cursors instead (one cursor per agent, not two) */
   cuaCursors = true;
@@ -195,6 +247,85 @@ export class CliDriver implements Driver {
   }
 
   async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation> {
+    if (BROWSER.test(w.app) && !opts?.maxDepth) {
+      const o = await this.observeFast(agent, w);
+      if (o) return o;
+    }
+    return this.observeCua(agent, w, opts);
+  }
+
+  /** a browser window, read by the fast lane; undefined = read it through Cua */
+  private async observeFast(agent: AgentName, w: WindowRef): Promise<Observation | undefined> {
+    const safari = SAFARI.test(w.app);
+    if (!this.fast.on || (!safari && !this.woken.has(w.pid))) return undefined;
+    const r = await this.fast.read(w.pid, w.windowId);
+    if (!r?.elements.length) return undefined;
+    const { elements, markdown } = fromFastRead(r);
+    // no page in the window: the browser has stopped giving it out (Cua asks for it again), or it is only just loading
+    const page = elements.find((e) => e.role === "AXWebArea");
+    if (!safari && !(page && elements.some((e) => e.parent === page.index)) && Date.now() - this.woken.get(w.pid)! > 3000) return undefined;
+    this.remember(w, elements, r.snap);
+    return { agent, window: titled(w, elements), elements, truncated: r.truncated, ms: r.ms, markdown };
+  }
+
+  /** what each token meant, and in which window: the fast lane only acts on an element of THIS window */
+  private remember(w: WindowRef, elements: AxElement[], snap?: number): void {
+    const winEl = elements.find((e) => e.role === "AXWindow" && e.frame);
+    const win = { pid: w.pid, windowId: w.windowId, winFrame: winEl?.frame, winTitle: winEl ? clean(winEl.label ?? "") : undefined };
+    const count = new Map<string, number>();
+    const page = new Set<number>(); // what is in the web page (parents come before their children)
+    for (const e of elements) {
+      if (e.role === "AXWebArea" || (e.parent !== undefined && page.has(e.parent))) page.add(e.index);
+      if (!e.token) continue;
+      const key = `${e.role}:${clean(e.label ?? "")}`, nth = count.get(key) ?? 0;
+      count.set(key, nth + 1);
+      this.seen.set(e.token, { role: e.role, label: e.label, frame: e.frame, actions: e.actions, nth, page: page.has(e.index), ...win, ...(snap === undefined ? {} : { snap, ref: e.index }) });
+    }
+    if (this.seen.size > 20000) this.seen = new Map([...this.seen].slice(-8000));
+  }
+
+  /**
+   * Cua's token for an element: its own as it is; one the fast lane read is looked up in a read by Cua. That read is slow
+   * on a page, so only what the fast lane can't do itself comes here. undefined = the element is no longer there.
+   */
+  private async cuaToken(agent: AgentName, w: WindowRef, token: string): Promise<string | undefined> {
+    const was = this.seen.get(token);
+    if (!token.startsWith("fast:")) return token;
+    return was && matchSeen((await this.observeCua(agent, w)).elements, was)?.token;
+  }
+
+  private gone(what: string): ActionResult {
+    return { ok: false, channel: "ax", ms: 0, cli: what, error: { code: "stale_element_token", detail: "the element is no longer in the window" } };
+  }
+
+  /** give the keyboard focus to an element the fast lane read: keys sent to the window without a token then go there */
+  private async focused(w: WindowRef, token: string | undefined): Promise<boolean> {
+    const el = token?.startsWith("fast:") ? this.seen.get(token) : undefined;
+    return !!el && el.windowId === w.windowId && (await this.fast.focus(this.target(el))).ok;
+  }
+
+  private target(el: Seen): FastTarget {
+    return {
+      pid: el.pid, frame: el.frame ?? { x: 0, y: 0, w: 0, h: 0 }, role: el.role, label: el.label, windowId: el.windowId, winFrame: el.winFrame, winTitle: el.winTitle,
+      ...(el.snap === undefined ? {} : { snap: el.snap, ref: el.ref }),
+    };
+  }
+
+  /**
+   * a keyboard call of Cua's on an element: on one the fast lane read, focus it and send the keys without a token. Refused
+   * (nothing was sent), or the focus did not take: with Cua's own token.
+   */
+  private async keys(agent: AgentName, w: WindowRef, tool: string, args: any, token?: string, timeoutMs?: number): Promise<ActionResult> {
+    if (await this.focused(w, token)) {
+      const r = toResult(await this.call(agent, tool, args, timeoutMs));
+      if (r.ok || !REFUSED.has(r.error?.code ?? "")) return r;
+    }
+    const own = token && (await this.cuaToken(agent, w, token));
+    if (token && !own) return this.gone(tool);
+    return toResult(await this.call(agent, tool, own ? { ...args, element_token: own } : args, timeoutMs));
+  }
+
+  private async observeCua(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation> {
     const args: any = { pid: w.pid, window_id: w.windowId, session: agent, include_screenshot: false, timeout_ms: opts?.timeoutMs ?? 3000 };
     if (opts?.maxDepth) args.max_depth = opts.maxDepth;
     const rc = await this.call(agent, "get_window_state", args, (opts?.timeoutMs ?? 3000) + 15000);
@@ -205,13 +336,10 @@ export class CliDriver implements Driver {
       role: e.role, label: e.label ?? undefined, value: e.value == null ? undefined : String(e.value),
       frame: e.frame ? { x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h } : undefined, actions: e.actions ?? [],
     }));
-    // the window the elements were read from: the fast lane only acts on an element of THIS window
-    const winEl = elements.find((e) => e.role === "AXWindow" && e.frame);
-    const win = { windowId: w.windowId, winFrame: winEl?.frame, winTitle: winEl ? clean(winEl.label ?? "") : undefined };
-    for (const e of elements) if (e.token) this.seen.set(e.token, { pid: w.pid, role: e.role, label: e.label, frame: e.frame, actions: e.actions, ...win });
-    if (this.seen.size > 20000) this.seen = new Map([...this.seen].slice(-5000));
+    this.remember(w, elements);
+    if (elements.length) this.woken.set(w.pid, Date.now());
     return {
-      agent, window: w, elements, truncated: !!j.truncated,
+      agent, window: BROWSER.test(w.app) ? titled(w, elements) : w, elements, truncated: !!j.truncated,
       degraded: j.degraded_reason ? String(j.degraded_reason).split(":")[0] : undefined, ms: Math.round(rc.ms),
       markdown: typeof j.tree_markdown === "string" ? j.tree_markdown : undefined,
     };
@@ -221,27 +349,42 @@ export class CliDriver implements Driver {
    * Cua's own agent cursor (the look the first, all-Cua prototypes had) glides to the control before a fast-lane
    * action, so it looks like a Cua one: the fast lane has no cursor of its own. `move_cursor` in its default
    * window scope moves only the visual overlay, never the real pointer (checked: the hardware pointer did not move).
-   * It waits out the ~150 ms glide (set in ensureSession), which is still ~3x faster than a Cua click. A failure
-   * here only costs the visual, never the action. STAGE_CURSORS=overlay turns this off (server.ts).
+   * The action does not wait for it (0.2 s each time, for looks only): one glide at a time, always to the newest place.
+   * A failure here only costs the visual, never the action. STAGE_CURSORS=overlay turns this off (server.ts).
    */
-  private async glide(agent: AgentName, f: Rect): Promise<void> {
-    try {
-      await this.call(agent, "move_cursor", { session: agent, x: f.x + f.w / 2, y: f.y + f.h / 2 }, 3000);
-    } catch { /* the visual only */ }
+  private glide(agent: AgentName, f: Rect): void {
+    const busy = this.gliding.has(agent);
+    this.gliding.set(agent, f);
+    if (busy) return;
+    void (async () => {
+      for (let to: Rect | undefined = f, last: Rect | undefined; to !== last; to = this.gliding.get(agent)) {
+        last = to;
+        await this.call(agent, "move_cursor", { session: agent, x: to!.x + to!.w / 2, y: to!.y + to!.h / 2 }, 3000).catch(() => undefined);
+      }
+      this.gliding.delete(agent);
+    })();
   }
+  private gliding = new Map<AgentName, Rect>();
 
   /**
    * try the fast lane; undefined = do it through Cua (the fast lane is off, or did nothing because it couldn't do it
    * safely). An uncertain result comes back as is (not ok, effect "uncertain"): it must not be repeated through Cua.
    */
-  private async tryFast(agent: AgentName, w: WindowRef, token: string, kind: "press" | "type", text?: string): Promise<ActionResult | undefined> {
+  private async tryFast(agent: AgentName, w: WindowRef, token: string, kind: "press" | FastInput, text?: string): Promise<ActionResult | undefined> {
     const el = this.seen.get(token);
     // an element read from another window than the one this action is for: let Cua resolve the token
-    if (!this.fast.on || !el?.frame || el.windowId !== w.windowId || unusableLabel(el.label)) return undefined;
-    const t: FastTarget = { pid: el.pid, frame: el.frame, role: el.role, label: el.label, windowId: el.windowId, winFrame: el.winFrame, winTitle: el.winTitle };
-    if (this.cuaCursors) await this.glide(agent, el.frame);
-    const r = kind === "press" ? await this.fast.press(t) : await this.fast.type(t, text ?? "");
-    const cli = `fastlane ${kind} ${el.role} "${el.label ?? ""}"${kind === "type" ? ` "${(text ?? "").slice(0, 40)}"` : ""}`;
+    if (!this.fast.on || !el || el.windowId !== w.windowId || (el.snap === undefined && (!el.frame || unusableLabel(el.label)))) return undefined;
+    const t = this.target(el);
+    if (this.cuaCursors && el.frame) this.glide(agent, el.frame);
+    const go = (to: FastTarget) => kind === "press" ? this.fast.press(to) : kind === "key" ? this.fast.key(to, text as "return") : this.fast[kind](to, text ?? "");
+    let r = await go(t);
+    // a page that is still being put together swaps its elements for new ones: the same control on a fresh read, once
+    if (!r.ok && !r.uncertain && el.snap !== undefined && /no longer what was read|element not found/.test(r.error ?? "")) {
+      const now = matchSeen((await this.observeFast(agent, w))?.elements ?? [], el);
+      const again = now?.token ? this.seen.get(now.token) : undefined;
+      if (again) r = await go(this.target(again));
+    }
+    const cli = `fastlane ${kind} ${el.role} "${el.label ?? ""}"${kind !== "press" ? ` "${(text ?? "").slice(0, 40)}"` : ""}`;
     const result = fastToAction(r, cli);
     if (!result) {
       this.counts.fellBack++;
@@ -254,7 +397,7 @@ export class CliDriver implements Driver {
       return result;
     }
     this.counts.fast++;
-    this.onAction?.({ agent, frame: el.frame, kind, via: "fast" });
+    if (el.frame) this.onAction?.({ agent, frame: el.frame, kind: kind === "type" || kind === "keys" ? "type" : "press", via: "fast" });
     return result;
   }
 
@@ -273,7 +416,9 @@ export class CliDriver implements Driver {
     // nothing happens), and bringing the app forward closes the menu; AXPick works in the background (live, 24 Oct 2026)
     const entry = this.seen.get(token)?.role === "AXMenuItem" && !!acts?.includes("AXPick");
     const fast = foreground || row || entry ? undefined : await this.tryFast(agent, w, token, "press");
-    const args: any = { pid: w.pid, window_id: w.windowId, element_token: token, session: agent };
+    const own = fast ? token : await this.cuaToken(agent, w, token);
+    if (!own) return this.gone("click");
+    const args: any = { pid: w.pid, window_id: w.windowId, element_token: own, session: agent };
     if (row) args.action = "open";
     else if (entry) args.action = "pick";
     if (foreground) args.delivery_mode = "foreground";
@@ -288,9 +433,8 @@ export class CliDriver implements Driver {
   /** a key chord. Foreground fronts the window for a moment (native menu key-equivalents ignore a background chord) */
   async hotkey(agent: AgentName, w: WindowRef, keys: string[], token?: string, foreground = false): Promise<ActionResult> {
     const args: any = { pid: w.pid, window_id: w.windowId, keys, session: agent };
-    if (token) args.element_token = token;
     if (foreground) args.delivery_mode = "foreground";
-    const r = toResult(await this.call(agent, "hotkey", args));
+    const r = await this.keys(agent, w, "hotkey", args, token);
     if (foreground) r.channel = "foreground";
     return r;
   }
@@ -315,7 +459,8 @@ export class CliDriver implements Driver {
 
   async typeText(agent: AgentName, w: WindowRef, token: string, text: string, foreground = false): Promise<ActionResult> {
     if (!foreground) {
-      const fast = await this.tryFast(agent, w, token, "type", text);
+      const web = this.seen.get(token)?.page && !text.includes("\n") && text.length <= MAX_KEYS;
+      const fast = await this.tryFast(agent, w, token, web ? "keys" : "type", text);
       if (fast) return fast;
     }
     this.noteCua(agent, token, "type");
@@ -325,9 +470,9 @@ export class CliDriver implements Driver {
       const r = await this.paste(agent, w, token, text);
       if (r.ok) return r;
     }
-    const args: any = { pid: w.pid, window_id: w.windowId, element_token: token, text, session: agent };
+    const args: any = { pid: w.pid, window_id: w.windowId, text, session: agent };
     if (foreground) args.delivery_mode = "foreground";
-    const r = toResult(await this.call(agent, "type_text", args, 30000));
+    const r = await this.keys(agent, w, "type_text", args, token, 30000);
     if (foreground) r.channel = "foreground";
     return r;
   }
@@ -358,36 +503,52 @@ export class CliDriver implements Driver {
     if (check.json?.text !== text) { await restore(); return fail("the clipboard does not hold the text"); }
     // foreground: the Save panel's window takes the chord only when the app is in front (no token: the field has the focus already)
     const args: any = { pid: w.pid, window_id: w.windowId, keys: ["cmd", "v"], session: agent };
-    if (token) args.element_token = token;
     if (foreground) args.delivery_mode = "foreground";
-    const rc = await this.call(agent, "hotkey", args).finally(restore);
-    const r = toResult(rc);
+    const r = await this.keys(agent, w, "hotkey", args, token).finally(restore);
     return { ...r, route: "paste", ms: Math.round(performance.now() - t0), cli: `paste ${text.length} chars (clipboard, Cmd+V)` };
   }
 
   async pressKey(agent: AgentName, w: WindowRef, key: "escape" | "tab" | "return", token?: string, foreground = false): Promise<ActionResult> {
     const args: any = { pid: w.pid, window_id: w.windowId, key, session: agent };
-    if (token) args.element_token = token;
+    if (token && !foreground && this.seen.get(token)?.page && token.startsWith("fast:")) {
+      const fast = await this.tryFast(agent, w, token, "key", key);
+      if (fast) return fast;
+    }
     const f = token ? this.seen.get(token)?.frame : undefined;
     if (f) this.onAction?.({ agent, frame: f, kind: "press", via: "cua" });
     if (foreground) args.delivery_mode = "foreground";
-    const r = toResult(await this.call(agent, "press_key", args));
+    const r = await this.keys(agent, w, "press_key", args, token);
     if (foreground) r.channel = "foreground";
     return r;
   }
 
   async scroll(agent: AgentName, w: WindowRef, direction: "up" | "down", token?: string): Promise<ActionResult> {
     const args: any = { pid: w.pid, window_id: w.windowId, direction, by: "page", amount: 1, session: agent };
-    if (token) args.element_token = token;
+    const own = token && (await this.cuaToken(agent, w, token));
+    if (own) args.element_token = own;
     return toResult(await this.call(agent, "scroll", args));
   }
 
   async confirm(agent: AgentName, w: WindowRef, token: string): Promise<ActionResult> {
-    return toResult(await this.call(agent, "click", { pid: w.pid, window_id: w.windowId, element_token: token, action: "confirm", session: agent }));
+    const el = this.seen.get(token);
+    if (el?.snap !== undefined && el.windowId === w.windowId) {
+      const fast = fastToAction(await this.fast.confirm(this.target(el)), `fastlane confirm ${el.role}`);
+      if (fast) return fast;
+    }
+    const own = await this.cuaToken(agent, w, token);
+    if (!own) return this.gone("confirm");
+    return toResult(await this.call(agent, "click", { pid: w.pid, window_id: w.windowId, element_token: own, action: "confirm", session: agent }));
   }
 
   async setValue(agent: AgentName, w: WindowRef, token: string, value: string): Promise<ActionResult> {
-    return toResult(await this.call(agent, "set_value", { pid: w.pid, window_id: w.windowId, element_token: token, value, session: agent }));
+    const el = this.seen.get(token);
+    if (el?.role === "AXPopUpButton" && el.page && el.snap !== undefined) {
+      const fast = await this.tryFast(agent, w, token, "choose", value);
+      if (fast) return fast;
+    }
+    const own = await this.cuaToken(agent, w, token);
+    if (!own) return this.gone("set_value");
+    return toResult(await this.call(agent, "set_value", { pid: w.pid, window_id: w.windowId, element_token: own, value, session: agent }));
   }
 
   async endSession(agent: AgentName): Promise<void> {

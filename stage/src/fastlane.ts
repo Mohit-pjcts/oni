@@ -1,5 +1,6 @@
 // Stage's fast lane: clicks and text inserts for the Backstage agents, sent straight through the accessibility API by a
-// small native helper (native/FastLane.swift), instead of through Cua Driver's single input lane.
+// small native helper (native/FastLane.swift), instead of through Cua Driver's single input lane. It reads browser windows
+// too (a page in Safari: 0.2 s instead of 2-3 s).
 // Measured: 2-4 ms per action instead of ~0.6 s, and agents in different apps really act at the same time.
 // Anything the fast lane can't do safely comes back as not ok (nothing was done), and the driver uses Cua for it.
 // "uncertain" means the action MAY have happened (no answer in time, or AX error -25205): the caller must re-observe
@@ -18,9 +19,19 @@ export interface FastTarget {
   pid: number; frame: Rect; role: string; label?: string;
   /** the agent's window: its CGWindowID, plus its frame and title (the check used when the id can't be read) */
   windowId: number; winFrame?: Rect; winTitle?: string;
+  /** the element itself, when the helper read the window: which read, and its position in it */
+  snap?: number; ref?: number;
 }
 /** ok = done; !ok && !uncertain = nothing was done (safe to use Cua); uncertain = it may have happened */
 export interface FastResult { ok: boolean; ms: number; how?: string; error?: string; uncertain?: boolean }
+
+/** one element of a window the helper read (FastLane.swift has the meaning of each letter) */
+export interface FastRow { r: string; t?: string; n?: string; v?: string; h?: string; f?: [number, number, number, number]; a: string[]; p?: number; d: number; x?: boolean }
+export interface FastRead { snap: number; elements: FastRow[]; truncated: boolean; ms: number }
+type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose";
+export const KEY_CODES = { return: 36, tab: 48, escape: 53 } as const;
+/** a read stops here and hands over what it has; a page of 4,000 elements takes under a second */
+export const READ_BUDGET_MS = 2500;
 
 /** the helper never starts an action later than this after the request was sent (it checks right before acting) */
 export const ACT_DEADLINE_MS = 1500;
@@ -34,11 +45,12 @@ export function unusableLabel(label: string | undefined): boolean {
 }
 
 /** the JSON request sent to the helper (exported for tests) */
-export function requestLine(id: number, op: "press" | "type", t: FastTarget, text?: string, now = Date.now()) {
+export function requestLine(id: number, op: FastOp, t: FastTarget, text?: string, now = Date.now()) {
   const w = t.winFrame;
   return {
     id, op, pid: t.pid, x: t.frame.x, y: t.frame.y, w: t.frame.w, h: t.frame.h, role: t.role, label: t.label ?? "", text,
     windowId: t.windowId, winTitle: t.winTitle, ...(w ? { wx: w.x, wy: w.y, ww: w.w, wh: w.h } : {}),
+    ...(t.snap !== undefined ? { snap: t.snap, ref: t.ref } : {}),
     deadline: now + ACT_DEADLINE_MS,
   };
 }
@@ -47,6 +59,7 @@ export class FastLane {
   private proc?: Subprocess<"pipe", "pipe", "ignore">;
   private next = 1;
   private waiting = new Map<number, (r: FastResult) => void>();
+  private reading = new Map<number, (r: any) => void>();
   private state: "starting" | "on" | "off" = "starting";
   private ready: Promise<void>;
   reason = "";
@@ -66,6 +79,8 @@ export class FastLane {
     // requests already sent may have been acted on before the helper stopped
     for (const r of this.waiting.values()) r({ ok: false, ms: 0, error: "fast lane stopped", uncertain: true });
     this.waiting.clear();
+    for (const r of this.reading.values()) r(undefined);
+    this.reading.clear();
     console.log(`[fast lane] off: ${why} (clicks and typing go through Cua)`);
   }
 
@@ -105,18 +120,35 @@ export class FastLane {
         let j: any;
         try { j = JSON.parse(line); } catch { continue; }
         if (first) { first = false; hello(j); continue; }
+        const read = this.reading.get(j.id);
+        if (read) { read(j); continue; }
         const done = this.waiting.get(j.id);
         if (done) { this.waiting.delete(j.id); done({ ok: !!j.ok, ms: j.ms ?? 0, how: j.how, error: j.error, uncertain: !!j.uncertain }); }
       }
     }
   }
 
-  private request(op: "press" | "type", t: FastTarget, text?: string): Promise<FastResult> {
+  /** everything in a window but mere boxes; undefined = read it through Cua */
+  async read(pid: number, windowId: number): Promise<FastRead | undefined> {
+    if (!this.on || !this.proc || !windowId) return undefined;
+    const id = this.next++;
+    const t0 = performance.now();
+    const answer = new Promise<any>((resolve) => this.reading.set(id, resolve));
+    this.proc.stdin.write(JSON.stringify({ id, op: "read", pid, windowId, budget: READ_BUDGET_MS }) + "\n");
+    this.proc.stdin.flush();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const j = await Promise.race([answer, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), READ_BUDGET_MS + 1500); })]);
+    clearTimeout(timer);
+    this.reading.delete(id);
+    return j?.ok ? { snap: j.snap, elements: j.elements ?? [], truncated: !!j.truncated, ms: Math.round(performance.now() - t0) } : undefined;
+  }
+
+  private request(op: FastOp, t: FastTarget, text?: string, code?: number): Promise<FastResult> {
     if (!this.on || !this.proc) return Promise.resolve({ ok: false, ms: 0, error: "fast lane off" });
-    if (unusableLabel(t.label)) return Promise.resolve({ ok: false, ms: 0, error: "no usable label to verify the element by" });
+    if (t.snap === undefined && unusableLabel(t.label)) return Promise.resolve({ ok: false, ms: 0, error: "no usable label to verify the element by" });
     if (!t.windowId && !(t.winFrame && t.winTitle !== undefined)) return Promise.resolve({ ok: false, ms: 0, error: "no window to check the element against" });
     const id = this.next++;
-    const msg = requestLine(id, op, t, text);
+    const msg = { ...requestLine(id, op, t, text), ...(code === undefined ? {} : { code }) };
     return new Promise<FastResult>((resolve) => {
       const timer = setTimeout(() => {
         // the helper may still be acting: say so (the caller must look before redoing it), and log what it did late
@@ -135,4 +167,12 @@ export class FastLane {
 
   press(t: FastTarget) { return this.request("press", t); }
   type(t: FastTarget, text: string) { return this.request("type", t, text); }
+  /** the app's keyboard focus, to an element the helper read: keys sent to the app then arrive there */
+  focus(t: FastTarget) { return this.request("focus", t); }
+  confirm(t: FastTarget) { return this.request("confirm", t); }
+  /** text into a field of a web page, as key presses */
+  keys(t: FastTarget, text: string) { return this.request("keys", t, text); }
+  key(t: FastTarget, key: keyof typeof KEY_CODES) { return this.request("key", t, undefined, KEY_CODES[key]); }
+  /** an entry of a drop-down in a web page */
+  choose(t: FastTarget, name: string) { return this.request("choose", t, name); }
 }

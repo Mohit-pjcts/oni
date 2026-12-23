@@ -2,13 +2,21 @@
 //
 // Why: Cua Driver runs every action through one input lane in its daemon (measured: ~0.6 s per click, and two apps
 // at the same time take as long as one after the other). The same AXPress sent directly takes 2-4 ms, and two apps
-// can be worked at the same time. Cua stays in charge of everything else (reading windows, web typing, keys, pixel
-// clicks, launching, the foreground fallback), and of these two actions whenever the fast lane can't do them.
+// can be worked at the same time. It also reads browser windows: Cua asks for every detail of every element on its own,
+// and for the whole menu bar (2-3 s for a page in Safari, and a long page is cut off); here all details of an element
+// come in one call (0.2 s). Cua stays in charge of everything else (other apps' windows, keys, pixel clicks,
+// launching, the foreground fallback), and of these whenever the fast lane can't do them.
 //
 // Protocol: one JSON request per line on stdin, one JSON reply per line on stdout (requests run concurrently).
 //   {"id":1,"op":"press","pid":123,"x":10,"y":20,"w":40,"h":30,"role":"AXButton","label":"7",
 //    "windowId":4567,"winTitle":"Calculator","wx":0,"wy":0,"ww":300,"wh":400,"deadline":1759500000123}
 //   {"id":2,"op":"type", ...same..., "text":"hello"}
+//   {"id":3,"op":"read","pid":123,"windowId":4567,"budget":2500}
+//   -> {"id":3,"ok":true,"snap":9,"truncated":false,"elements":[{"r":role,"t":title,"n":description,"v":value,"h":prompt,
+//      "f":[x,y,w,h],"a":actions,"p":parent,"d":depth}, ...]}: what Cua would list, in its order. They are kept for a
+//      while, so that "snap" + "ref" (the position in the list) in a later press, focus or confirm mean exactly that
+//      element. "x":true marks one that is only there to be read (switched off, or it can do nothing).
+//   {"id":4,"op":"focus"|"confirm"|"keys"|"key"|"choose","pid":123,"windowId":4567,"snap":9,"ref":31,"role":..,"label":..}
 //   -> {"id":1,"ok":true,"ms":3.1,"how":"hit-test"}  or  {"id":1,"ok":false,"error":"..."}
 //      or {"id":1,"ok":false,"uncertain":true,"error":"..."}: the action MAY have happened (never redo it blindly)
 // On start it prints {"ready":true,"trusted":true|false}. Not trusted = no Accessibility permission: use Cua.
@@ -103,13 +111,16 @@ struct Target {
 
 /// Windows found on another Space, by CGWindowID. An app lists only the windows of the Space in view.
 var foundElsewhere: [CGWindowID: AXUIElement] = [:]
+/// guards foundElsewhere and snapshots: requests run at the same time
+let storeLock = NSLock()
+func stored<T>(_ body: () -> T) -> T { storeLock.lock(); defer { storeLock.unlock() }; return body() }
 
 /** The agent's window when it is on another Space (or behind a full-screen app). macOS leaves it out of the app's window list
  * and out of hit-testing, but answers for the element itself, so it is found by trying the app's first element numbers. */
 func elsewhere(_ t: Target) -> AXUIElement? {
   guard t.windowId != 0 else { return nil } // only an exact id proves it is that window
-  if let w = foundElsewhere[t.windowId], t.isTargetWindow(w) { return w }
-  foundElsewhere[t.windowId] = nil
+  if let w = stored({ foundElsewhere[t.windowId] }), t.isTargetWindow(w) { return w }
+  stored { foundElsewhere[t.windowId] = nil }
   let start = CFAbsoluteTimeGetCurrent()
   var token = Data(count: 20) // pid, 0, "coco", element number
   token.replaceSubrange(0..<4, with: withUnsafeBytes(of: t.pid) { Data($0) })
@@ -119,7 +130,140 @@ func elsewhere(_ t: Target) -> AXUIElement? {
     token.replaceSubrange(12..<20, with: withUnsafeBytes(of: n) { Data($0) })
     guard let e = _AXUIElementCreateWithRemoteToken(token as CFData)?.takeRetainedValue() else { continue }
     AXUIElementSetMessagingTimeout(e, 0.2)
-    if attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) { foundElsewhere[t.windowId] = e; return e }
+    if attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) { stored { foundElsewhere[t.windowId] = e }; return e }
+  }
+  return nil
+}
+
+/// the agent's window
+func window(_ t: Target, _ app: AXUIElement) -> AXUIElement? {
+  ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: { t.isTargetWindow($0) }) ?? elsewhere(t)
+}
+
+// ---- reading a window ---------------------------------------------------------------------------------------------
+
+/// What was read last, so that a later action can name an element instead of describing it.
+var snapshots: [(id: Int, elements: [AXUIElement])] = []
+var lastSnapshot = 0
+let keepSnapshots = 12
+
+/// the details of an element, all in one call
+let details = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute,
+               kAXChildrenAttribute, kAXPlaceholderValueAttribute, kAXEnabledAttribute] as CFArray
+/// boxes that only hold other elements. Cua leaves them out, and gives their children to the element above
+let boxes: Set<String> = ["AXGroup", "AXSplitGroup", "AXScrollArea", "AXUnknown"]
+
+let fields: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+/// a value as text; nil for one that is missing (an AXValue holding an error), empty, or no text
+func words(_ x: AnyObject) -> String? {
+  if CFGetTypeID(x) == AXValueGetTypeID() { return nil }
+  guard let s = (x as? String) ?? (x as? NSNumber)?.stringValue ?? (x as? NSAttributedString)?.string else { return nil }
+  let t = s.trimmingCharacters(in: .whitespacesAndNewlines) // (this counts a no-break space too)
+  return t.isEmpty ? nil : t
+}
+
+/// what an element is called: the same words, in the same order of preference, as in Cua's list
+func called(_ a: [AnyObject]) -> String? { words(a[1]) ?? words(a[2]) ?? words(a[3]) }
+
+func readDetails(_ e: AXUIElement) -> [AnyObject]? {
+  var v: CFArray?
+  guard AXUIElementCopyMultipleAttributeValues(e, details, AXCopyMultipleAttributeOptions(), &v) == .success,
+        let a = v as? [AnyObject], a.count == CFArrayGetCount(details) else { return nil }
+  return a
+}
+
+/// everything in a window but mere boxes, parents before their children
+func read(_ win: AXUIElement, budget: Double) -> (rows: [[String: Any]], elements: [AXUIElement], truncated: Bool) {
+  var rows: [[String: Any]] = [], elements: [AXUIElement] = [], truncated = false
+  let end = CFAbsoluteTimeGetCurrent() + budget / 1000
+  func walk(_ e: AXUIElement, _ parent: Int, _ depth: Int, _ level: Int) {
+    if level > 120 || CFAbsoluteTimeGetCurrent() > end { truncated = true; return }
+    guard let a = readDetails(e) else { return }
+    let role = words(a[0]) ?? ""
+    var me = parent, below = depth
+    let off = (a[8] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && !$0.boolValue } ?? false
+    if !boxes.contains(role) {
+      var names: CFArray?
+      AXUIElementCopyActionNames(e, &names)
+      let actions = (names as? [String]) ?? []
+      let usable = !off && !actions.isEmpty || role == kAXWindowRole
+      let texts = [("t", words(a[1])), ("n", words(a[2])), ("v", words(a[3])), ("h", words(a[7]))].filter { $0.1 != nil }
+      if usable || !texts.isEmpty {
+        var row: [String: Any] = ["r": role, "d": depth, "a": actions]
+        if parent >= 0 { row["p"] = parent }
+        if !usable { row["x"] = true }
+        for (key, text) in texts { row[key] = text }
+        var pt = CGPoint.zero, sz = CGSize.zero
+        if CFGetTypeID(a[4]) == AXValueGetTypeID(), CFGetTypeID(a[5]) == AXValueGetTypeID(),
+           AXValueGetValue(a[4] as! AXValue, .cgPoint, &pt), AXValueGetValue(a[5] as! AXValue, .cgSize, &sz), sz.width > 0, sz.height > 0 {
+          row["f"] = [pt.x, pt.y, sz.width, sz.height].map { ($0 as CGFloat).rounded() }
+        }
+        if usable { me = rows.count }
+        below = depth + 1
+        rows.append(row); elements.append(e)
+      }
+    }
+    for c in (a[6] as? [AXUIElement]) ?? [] { walk(c, me, below, level + 1) }
+  }
+  walk(win, -1, 0, 0)
+  return (rows, elements, truncated)
+}
+
+/// The element a request names by "snap" and "ref", if it is still what was read: the same role and name, in the same
+/// window. Where it is does not matter, since the action goes to the element and not to a place on the screen. (A field
+/// with no name of its own is called by its text, which changes as it is filled in.)
+func held(_ r: [String: Any], _ t: Target) -> AXUIElement? {
+  guard let snap = (r["snap"] as? NSNumber)?.intValue, let ref = (r["ref"] as? NSNumber)?.intValue,
+        let all = stored({ snapshots.first(where: { $0.id == snap })?.elements }), all.indices.contains(ref) else { return nil }
+  let e = all[ref]
+  AXUIElementSetMessagingTimeout(e, 0.5)
+  guard let a = readDetails(e), words(a[0]) == t.role, t.inTargetWindow(e),
+        norm(called(a) ?? "") == norm(t.label) || (fields.contains(t.role) && words(a[1]) == nil && words(a[2]) == nil) else { return nil }
+  return e
+}
+
+// ---- keys, to a page in a browser ----------------------------------------------------------------------------------
+
+func isSafari(_ pid: pid_t) -> Bool { NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.hasPrefix("com.apple.Safari") ?? false }
+
+/// Safari's pages take keys sent to it wherever its window is. The other browsers put a window that can't be seen to
+/// sleep: keys wait there, and arrive whenever it is next shown. So those only while they are the app in front.
+func keysArrive(_ t: Target) -> Bool {
+  let app = AXUIElementCreateApplication(t.pid)
+  var id: CGWindowID = 0
+  guard let w = attr(app, kAXFocusedWindowAttribute), _AXUIElementGetWindow(w as! AXUIElement, &id) == .success, id == t.windowId else { return false }
+  return isSafari(t.pid) || (attr(app, kAXFrontmostAttribute) as? Bool ?? false)
+}
+
+/// The element gets the keyboard focus, by a press: setting the focus of an element in a page brings Safari to the front.
+func takeFocus(_ e: AXUIElement, _ t: Target) -> Bool {
+  let has = { () -> Bool in attr(e, kAXFocusedAttribute) as? Bool ?? false }
+  var id: CGWindowID = 0
+  guard let w = attr(AXUIElementCreateApplication(t.pid), kAXFocusedWindowAttribute), _AXUIElementGetWindow(w as! AXUIElement, &id) == .success, id == t.windowId else { return false }
+  if has() { return true }
+  guard fields.contains(t.role) else { return false } // (pressing anything else would do more than focus it)
+  AXUIElementPerformAction(e, kAXPressAction as CFString)
+  for _ in 0..<25 { if has() { return true }; usleep(10_000) }
+  return false
+}
+
+let keySource = CGEventSource(stateID: .privateState)
+/// one key down and up, to an app and not to whatever is in front: a key by its code, or a character whatever the keyboard
+func strike(_ code: CGKeyCode, _ character: String?, _ pid: pid_t) {
+  for down in [true, false] {
+    guard let k = CGEvent(keyboardEventSource: keySource, virtualKey: code, keyDown: down) else { return }
+    k.flags = []
+    if let c = character { let u = Array(c.utf16); k.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
+    k.postToPid(pid)
+  }
+}
+
+/// the entry with this name in a drop-down
+func option(_ e: AXUIElement, _ want: String, _ level: Int = 0) -> AXUIElement? {
+  for c in (attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+    if let a = readDetails(c), words(a[0]) == kAXMenuItemRole, norm(called(a) ?? "") == want { return c }
+    if level < 4, let found = option(c, want, level + 1) { return found }
   }
   return nil
 }
@@ -140,7 +284,7 @@ func locate(_ t: Target) -> (AXUIElement, String)? {
   }
   // covered by another window, the hit-test landed on a sibling, or the element is taller than what is visible (a
   // long document's text area): search the agent's window only, descending only into elements that overlap the target
-  guard let win = ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: { t.isTargetWindow($0) }) ?? elsewhere(t) else { return nil }
+  guard let win = window(t, app) else { return nil }
   let start = CFAbsoluteTimeGetCurrent()
   var budget = 5000
   func search(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
@@ -186,23 +330,111 @@ func handle(_ r: [String: Any]) {
   let deadline = (r["deadline"] as? NSNumber)?.doubleValue ?? Double.infinity
   let late = { nowMs() > deadline }
   if late() { return done(false, ["error": "deadline passed before start: skipped"]) }
+  if op == "read" {
+    guard let pid = (r["pid"] as? NSNumber)?.int32Value, let id = (r["windowId"] as? NSNumber)?.uint32Value, id != 0 else { return done(false, ["error": "bad request"]) }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 1.0)
+    let t = Target(pid: pid, rect: .zero, role: "", label: "", windowId: id, winFrame: nil, winTitle: nil)
+    guard let win = window(t, app) else { return done(false, ["error": "window not found"]) }
+    let got = read(win, budget: num("budget") > 0 ? num("budget") : 2500)
+    let snap: Int = stored {
+      lastSnapshot += 1
+      snapshots.append((lastSnapshot, got.elements))
+      if snapshots.count > keepSnapshots { snapshots.removeFirst() }
+      return lastSnapshot
+    }
+    return done(true, ["snap": snap, "elements": got.rows, "truncated": got.truncated])
+  }
   guard let pid = (r["pid"] as? NSNumber)?.int32Value, let role = r["role"] as? String else { return done(false, ["error": "bad request"]) }
   let label = r["label"] as? String ?? ""
-  if unusableLabel(label) { return done(false, ["error": "no usable label to verify the element by"]) }
   let windowId = (r["windowId"] as? NSNumber)?.uint32Value ?? 0
   let winFrame: CGRect? = num("ww") > 0 && num("wh") > 0 ? CGRect(x: num("wx"), y: num("wy"), width: num("ww"), height: num("wh")) : nil
   let winTitle = r["winTitle"] as? String
   if windowId == 0 && (winFrame == nil || winTitle == nil) { return done(false, ["error": "no window to check the element against"]) }
   let t = Target(pid: pid, rect: CGRect(x: num("x"), y: num("y"), width: num("w"), height: num("h")), role: role, label: label,
                  windowId: windowId, winFrame: winFrame, winTitle: winTitle)
-  guard t.rect.width > 0, t.rect.height > 0 else { return done(false, ["error": "no frame"]) }
-  guard let (e, how) = locate(t) else { return done(false, ["error": "element not found in the agent's window where the agent saw it"]) }
+  let same = held(r, t)
+  if same == nil {
+    if op != "press" && op != "type" { return done(false, ["error": "the element is no longer what was read"]) }
+    if unusableLabel(label) { return done(false, ["error": "no usable label to verify the element by"]) }
+    guard t.rect.width > 0, t.rect.height > 0 else { return done(false, ["error": "no frame"]) }
+  }
+  guard let (e, how) = same.map({ ($0, "held") }) ?? locate(t) else { return done(false, ["error": "element not found in the agent's window where the agent saw it"]) }
   AXUIElementSetMessagingTimeout(e, 0.5) // bounds how long the action itself can block
 
   switch op {
-  case "press":
+  case "focus":
+    // keys sent afterwards go to whatever has the app's focus: only "done" when that is this very element
     if late() { return done(false, ["error": "deadline passed: skipped"]) }
-    let err = AXUIElementPerformAction(e, kAXPressAction as CFString)
+    return takeFocus(e, t) ? done(true, ["how": how]) : done(false, ["error": "the field did not take the focus"])
+  case "keys":
+    // a field in a web page takes text as key presses, nothing else is sure to reach the page's own code
+    let text = r["text"] as? String ?? ""
+    if attr(e, kAXSubroleAttribute) as? String == "AXSecureTextField" { return done(false, ["error": "a password field"]) }
+    guard keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
+    guard takeFocus(e, t) else { return done(false, ["error": "the field did not take the focus"]) }
+    let before = attr(e, kAXValueAttribute) as? String
+    if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    for c in text { strike(0, String(c), t.pid); usleep(2000) }
+    guard let was = before else { return done(true, ["how": how]) } // nothing to read back
+    for _ in 0..<70 {
+      if let now = attr(e, kAXValueAttribute) as? String, now != was, norm(now).contains(norm(text)) { return done(true, ["how": how]) }
+      usleep(10_000)
+    }
+    return done(false, ["uncertain": true, "how": how, "error": "the field does not show the text: it may still arrive"])
+  case "key":
+    guard let code = (r["code"] as? NSNumber)?.uint16Value else { return done(false, ["error": "no key"]) }
+    guard keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
+    guard takeFocus(e, t) else { return done(false, ["error": "the field did not take the focus"]) }
+    if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    strike(code, nil, t.pid)
+    return done(true, ["how": how])
+  case "choose":
+    // an entry of a page's drop-down: pressed directly when the browser lists the entries of a closed one, else opened first
+    let want = norm(r["text"] as? String ?? "")
+    let chosen = { () -> Bool in norm(words(attr(e, kAXValueAttribute) ?? "" as CFString) ?? "") == want }
+    if want.isEmpty { return done(false, ["error": "nothing to choose"]) }
+    // an open drop-down keeps the whole browser waiting, and a chosen entry does not close it: Escape does, and the choice stays
+    let close = { () -> Bool in
+      for i in 0..<100 {
+        guard attr(e, kAXExpandedAttribute) as? Bool ?? false else { return true }
+        if i % 50 == 0 { strike(53, nil, t.pid) }
+        usleep(10_000)
+      }
+      return false
+    }
+    if chosen() { return close() ? done(true, ["how": "already chosen"]) : done(false, ["error": "the drop-down is open and does not close"]) }
+    var entry = option(e, want)
+    if entry == nil {
+      guard keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
+      if late() { return done(false, ["error": "deadline passed: skipped"]) }
+      guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { return done(false, ["error": "it did not open"]) }
+      if isSafari(t.pid) {
+        // Safari opens a Mac menu and does not list its entries: typing a name goes to that entry, Return takes it
+        for _ in 0..<50 { if attr(e, kAXExpandedAttribute) as? Bool ?? false { break }; usleep(10_000) }
+        usleep(100_000)
+        for c in r["text"] as? String ?? "" { strike(0, String(c), t.pid); usleep(3000) }
+        usleep(150_000)
+        strike(36, nil, t.pid)
+        for _ in 0..<60 { if chosen() { break }; usleep(10_000) }
+        let closed = close()
+        if chosen(), closed { return done(true, ["how": how]) }
+        return done(false, ["uncertain": true, "how": how, "error": closed ? "the drop-down does not show the choice" : "the drop-down is still open"])
+      }
+      for _ in 0..<60 { usleep(10_000); entry = option(e, want); if entry != nil { break } }
+      guard entry != nil else {
+        _ = close() // as it was
+        return done(false, ["error": "no such entry"])
+      }
+    }
+    AXUIElementPerformAction(entry!, kAXPressAction as CFString)
+    for _ in 0..<60 { if chosen() { break }; usleep(10_000) }
+    let closed = close()
+    if chosen(), closed { return done(true, ["how": how]) }
+    return done(false, ["uncertain": true, "how": how, "error": closed ? "the drop-down does not show the choice" : "the drop-down is still open"])
+  case "press", "confirm":
+    if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    let err = AXUIElementPerformAction(e, (op == "press" ? kAXPressAction : kAXConfirmAction) as CFString)
     if err == .success { return done(true, ["how": how]) }
     // -25205 (cannot complete) is also what a timed-out call returns: the press may or may not have happened
     if err == .cannotComplete { return done(false, ["uncertain": true, "how": how, "error": "AXPress could not complete (-25205): it may have happened"]) }
