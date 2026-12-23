@@ -1448,3 +1448,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Live-verified: words sent to the real Stage appeared one by one and left; a real Calculator job showed its nine clicks and its answer
   (15 s). Not tried: a live microphone, and Stop on a real job.
 - Names on the map, real data: 17 to 20 of 23 at 1440 px, 19 to 23 at 1728 px. At 1440 px three still find no room.
+
+## 90. Fit crowded Atlas labels (2026-12-23)
+
+- Added five invented folders to the browser fixture. At 1440 × 900 the 23-land case lost names both with and without Stage.
+- Measure labels on size changes and search the edges of nearby obstacles. Allow one extra row above or below the land while keeping the name over its anchor and preserving the tool targets.
+- TypeScript, served build and nine browser checks passed. All 23 names fit without overlap in both demo states. The real map still needs a separate check.

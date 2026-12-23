@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { useStack, visit } from "./stack";
+import type { VaultGraphData } from "../src/api";
+import { useStack } from "./stack";
 import type { SpaceInfo } from "../src/lib/stream";
 
 for (const scenario of ["normal", "stage"]) describe(`Atlas overview with ${scenario} activity`, () => {
   const { chrome, stack } = useStack(scenario);
-  it("shows every home Space and keeps the border controls clear", async () => {
-    const { page } = await visit(chrome(), stack().url, { width: 1440, height: 900 });
+  it.each(["standard", "dense"])("shows all lands and keeps controls clear on the %s map", async (size) => {
+    const page = await chrome().newPage({ viewport: { width: 1440, height: 900 } });
     try {
+      if (size === "dense") await page.route("**/vault/graph", async (route) => {
+        const response = await route.fetch();
+        const graph: VaultGraphData = await response.json();
+        graph.version += "-dense";
+        for (const folder of ["Winter Workshops", "Community Garden", "Reading Group", "Travel Notebook", "Weekend Projects"]) {
+          const hub = graph.nodes.length;
+          for (let i = 0; i < 6; i++) {
+            graph.nodes.push({ id: `${folder}/${i}.md`, title: String(i), folder, degree: i ? 1 : 5 });
+            if (i) graph.links.push([hub, hub + i]);
+          }
+        }
+        await route.fulfill({ response, json: graph });
+      });
+      await page.goto(stack().url);
       await page.locator(".map-stage.is-ready .map-territory.is-on").first().waitFor();
       await page.evaluate(async () => { await document.fonts.ready; });
       if (scenario === "stage") await page.locator('.stage-strip[data-phase="acting"]').waitFor();
@@ -28,6 +43,7 @@ for (const scenario of ["normal", "stage"]) describe(`Atlas overview with ${scen
           a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
         return { hidden: names.length - visible.length, labels: visible.map((el) => el.textContent), overlap, tools: tools.length };
       });
+      if (size === "dense") expect(map.labels.length + map.hidden).toBe(23);
       expect(map.labels).toEqual(expect.arrayContaining(homes));
       expect(map.hidden).toBe(0);
       expect(map.overlap).toBe(false);

@@ -44,6 +44,7 @@ export class MapView {
   private whole = 1;
   /** True until someone takes the camera: a resize then keeps the whole map in view. */
   private resting = true;
+  private labelSizes: ResizeObserver | null = null;
   private ro: ResizeObserver | null = null;
   private cleanup: (() => void)[] = [];
   private calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -150,6 +151,18 @@ export class MapView {
 
   private makeNames() {
     const ports = new Map<string, HTMLElement>();
+    // Measure only when labels change size (including font load), never during a flight.
+    this.labelSizes?.disconnect();
+    const labels = new Map<Element, Name>();
+    this.labelSizes = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const n = labels.get(entry.target), size = entry.borderBoxSize[0];
+        if (!n || !size) continue;
+        n.w = Math.ceil(size.inlineSize) + 2;
+        n.h = Math.ceil(size.blockSize) + 1;
+      }
+      this.request();
+    });
     for (const n of this.names) n.el?.remove();
     this.names = [];
     const w = this.world!, xy = w.xy, rem = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;  // names grow with the text size
@@ -174,6 +187,7 @@ export class MapView {
       // Above its northernmost note, clear of the dots.
       const name = add("button", "map-territory", t.label, (t.label.length * 11.6 + 14) * rem, 24 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
       const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
+      labels.set(el, name); this.labelSizes.observe(el);
       el.type = "button";
       if (t.space) { el.setAttribute("aria-label", `Show ${t.space} only`); el.addEventListener("click", () => this.onTerritory?.(t)); }
       else el.disabled = true;
@@ -228,24 +242,32 @@ export class MapView {
         const inside = (land.x1 - land.x0) * s > n.w * 0.8 && bottom - top > n.h * 2.4;
         // Prefer the original anchor, then nearby bands and short sideways shifts.
         const bands = [inside ? mid : y, inside ? y : bottom + 4, inside ? bottom + 4 : mid, top, bottom - n.h];
-        // A narrow gap may start just beyond an icon or end right before a neighbour.
-        // Snap to those edges instead of sampling arbitrary vertical offsets.
+        // Try the edges of nearby obstacles, leaving at most one extra row
+        // between a label and its land. Keep the anchor within the label width.
+        const xs = [x], minY = Math.max(this.insets.top, top - 2 * n.h - 4);
+        const maxY = Math.min(H - this.insets.bottom - n.h, bottom + n.h + 4);
+        if (minY > maxY || n.w + 4 > edge) continue;
         for (const [left, above, right, below] of taken) {
-          if (right < x - n.w || left > x + n.w) continue;
-          if (below >= y && below <= bottom + 5) bands.push(below + 1);
-          if (above >= top && above <= bottom + n.h) bands.push(above - n.h - 1);
+          if (right < x - n.w || left > x + n.w || below < minY || above > maxY + n.h) continue;
+          xs.push(left - n.w / 2 - 1, right + n.w / 2 + 1);
+          bands.push(below + 1, above - n.h - 1);
         }
-        let placed = false;
-        for (const dx of [0, -0.18, 0.18, -0.33, 0.33, -0.48, 0.48]) {
-          const cx = clamp(x + dx * n.w, n.w / 2 + 2, edge - n.w / 2 - 2);
-          if (Math.abs(cx - x) > 0.5 * n.w) continue;
-          const fit = bands.find((ty) => ty >= this.insets.top && ty + n.h <= H - this.insets.bottom && free(boxAt(cx, ty)));
-          if (fit !== undefined) {
-            x = cx; y = fit; b = boxAt(cx, fit); placed = true;
-            break;
+        bands.push(top - n.h - 1, minY, maxY);
+        let best = Infinity;
+        for (const candidate of xs) {
+          const cx = clamp(candidate, n.w / 2 + 2, edge - n.w / 2 - 2);
+          if (Math.abs(cx - x) > n.w / 2) continue;
+          for (const ty of bands) {
+            if (ty < minY || ty > maxY) continue;
+            const distance = (cx - x) ** 2 + (ty - bands[0]) ** 2;
+            if (distance >= best) continue;
+            const box = boxAt(cx, ty);
+            if (free(box)) { best = distance; b = box; }
           }
+          if (best === 0) break;
         }
-        if (!placed) continue;
+        if (best === Infinity) continue;
+        x = (b[0] + b[2]) / 2; y = b[1];
       } else if (!free(b)) {
         if (!lit) continue;
         y = vy + wy * s - n.h - 13; b = boxAt(x, y);
@@ -419,7 +441,7 @@ export class MapView {
   destroy(): void {
     this.gone = true;
     if (this.raf) cancelAnimationFrame(this.raf);
-    this.ro?.disconnect(); this.cleanup.forEach((f) => f());
+    this.labelSizes?.disconnect(); this.ro?.disconnect(); this.cleanup.forEach((f) => f());
     this.names.forEach((n) => n.el?.remove()); this.hoverName.remove();
     this.gl.destroy();
   }
