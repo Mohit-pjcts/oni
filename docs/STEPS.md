@@ -1778,3 +1778,13 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Discogs was the first site learned by itself in a new job.
 - Not solved: OpenRice. Its server needs up to 15 s for a new search, and after about ten test runs in 20 minutes it asked for a human check. No more test
   runs there, and no site is tried more than once or twice in a round from now on.
+
+## 118. Failures say what is wrong and what helps (2026-12-23)
+
+- Stage's prepaid API credit ran out. The job ended with a raw 400 after a second useless call; it now says so, and where credit is added. A job that ends
+  because the model cannot be reached no longer makes Stage drop the search address or the remembered steps it used.
+- Google's expired sign-in came back as `invalid_grant`. The morning brief tried the next Gmail tool (3 s) and learned nothing from it. The tools now say that
+  Gmail or the calendar is signed out, that its other tools fail as well, and which command signs in again.
+- The brief says which source it could not read. Before, a missing inbox looked like an empty one.
+- Looked at and left alone: Oni's own turns of 22 and 23 December react after 2 to 3 s and simple ones end after 2 to 8 s. The one vault search of 120 s fell into a
+  network failure at 12:37 while the old code asked Hugging Face, which step 111 removed.

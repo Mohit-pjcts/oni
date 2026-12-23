@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,20 @@ def _need(var: str, what: str) -> str:
     return path
 
 
+_SIGNED_OUT = re.compile(r"invalid_grant|token (?:is|has been) (?:invalid|expired|revoked)|no refresh token", re.IGNORECASE)
+_SIGN_IN_AGAIN = {"gmail": ("Gmail", "Gmail-MCP-Server"), "calendar": ("Google Calendar", "google-calendar-mcp")}
+
+
+def explained(server: str, error: str) -> str:
+    """A failed call's error. An expired sign-in comes back as "invalid_grant", from which the model neither saw that every other
+    tool of that server fails as well nor what Mohit can do about it."""
+    if not _SIGNED_OUT.search(error):
+        return error
+    name, folder = _SIGN_IN_AGAIN[server]
+    return (f"{name} is signed out: Google no longer accepts the saved sign-in. Every {name} tool fails until Mohit signs in again, so do "
+            f"not try another one. Tell him: run `npm run auth` in the {folder} folder in Terminal and sign in to Google in the browser.")
+
+
 def _text(result: Any) -> str:
     parts = [getattr(c, "text", "") for c in getattr(result, "content", [])]
     return "\n".join(p for p in parts if p)
@@ -82,14 +97,14 @@ class McpBridge:
                 await session.initialize()
                 result = await session.call_tool(tool, args)
                 text = _text(result)
-                return f"Error: {text or tool + ' failed'}" if getattr(result, "is_error", False) else text
+                return f"Error: {explained(server, text or tool + ' failed')}" if getattr(result, "is_error", False) else text
 
         try:
             return await asyncio.wait_for(go(), timeout=CALL_TIMEOUT_S)
         except TimeoutError:
             return f"Error: {tool} timed out after {CALL_TIMEOUT_S:.0f}s; the {server} server may be unresponsive."
         except Exception as exc:  # noqa: BLE001 - tool errors are data, not exceptions
-            return f"Error: {tool} failed: {type(exc).__name__}: {exc}"
+            return f"Error: {explained(server, f'{tool} failed: {type(exc).__name__}: {exc}')}"
 
 
 def _clamp(n: int) -> int:

@@ -98,3 +98,13 @@ def test_email_reads_taint_and_writes_always_ask():
 
 def test_scratch_helper_creates_directory():
     assert gt._scratch().endswith("/scratch")
+
+
+def test_an_expired_sign_in_is_said_in_words_and_nothing_else_is_touched():
+    from oni.tools.google_tools import explained
+
+    for server, raw, name in (("gmail", "invalid_grant", "Gmail-MCP-Server"),
+                              ("calendar", "MCP error -32600: Authentication token is invalid or expired. Please re-run", "google-calendar-mcp")):
+        said = explained(server, raw)
+        assert name in said and "npm run auth" in said and "do not try another" in said
+    assert explained("gmail", "Requested entity was not found.") == "Requested entity was not found."
