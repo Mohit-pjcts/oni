@@ -91,6 +91,17 @@ def test_show_tab_passes_the_query_as_argv_and_only_drives_known_browsers() -> N
     assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'One Piece" & quit']
 
 
+def test_double_click_video_stays_inside_a_known_browsers_page() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.double_click_video("a.tv", 0.5, 0.4, app="Terminal").startswith("Error")
+        assert mac_tools.double_click_video("a.tv", 0.5, 0.05).startswith("Error")  # the toolbar
+        assert mac_tools.double_click_video(" ", 0.5, 0.4).startswith("Error") and calls == []
+        mac_tools.double_click_video('a.tv" & quit', 0.5, 0.4)
+
+    assert calls[0][:4] == ["osascript", "-l", "JavaScript", "-e"]
+    assert calls[0][5:] == ["Brave Browser", 'a.tv" & quit', "0.5", "0.4"]
+
+
 def test_music_play_song_passes_song_and_artist_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.music_play_song(song="Dream Brother", artist="Jeff Buckley")

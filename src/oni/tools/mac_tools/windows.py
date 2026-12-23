@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from oni.tools.mac_tools.commands import run_osascript
+import subprocess
+
+from oni.tools.mac_tools.commands import TIMED_OUT, run, run_osascript
 
 # Window 1 is the front one. Every argument arrives as argv, and an app that is not running is not started just to be closed.
 _CLOSE_WINDOW = """on run argv
@@ -75,6 +77,59 @@ def show_tab(query: str = "", app: str = "Brave Browser") -> str:
     if app not in TAB_BROWSERS:
         return f"Error: tabs can only be searched in {' or '.join(TAB_BROWSERS)}."
     return run_osascript(_SHOW_TAB, [app, query.strip()])
+
+
+# A video player in another site's frame shows no controls to Stage and only goes full screen for a real click, so this
+# double-clicks the front tab. A click could also press a button on Oni's own page, so local and Oni pages are refused.
+_DOUBLE_CLICK_VIDEO = """function run(argv) {
+    ObjC.import('CoreGraphics');
+    var app = Application(argv[0]);
+    if (!app.running()) return argv[0] + ' is not running.';
+    app.activate();
+    delay(0.6);
+    var win = app.windows[0], tab = win.activeTab, url = tab.url(), title = tab.title();
+    var host = (url.match(/^https?:\\/\\/([^\\/?#:@]+)(?::\\d+)?(?:[\\/?#]|$)/i) || [])[1];
+    if (!host || /^(localhost|[\\d.]+|.*\\.local|.*\\.localhost|.*\\.ts\\.net)$/i.test(host) || /\\boni\\b/i.test(title))
+        return 'Error: not clicking on this page: ' + url;
+    if (url.indexOf(argv[1]) < 0) return 'Error: the front tab is not that page, it is ' + url;
+    if (!$.CGPreflightPostEventAccess()) return 'Error: macOS does not let Oni click (Accessibility permission).';
+    var r = win.bounds();
+    var point = {x: r.x + r.width * Number(argv[2]), y: r.y + r.height * Number(argv[3])};
+    function send(type, count) {
+        var e = $.CGEventCreateMouseEvent($(), type, point, 0);
+        $.CGEventSetIntegerValueField(e, 1, count);
+        $.CGEventPost(0, e);
+        delay(0.05);
+    }
+    send(5, 0);
+    delay(0.3);
+    send(1, 1); send(2, 1); send(1, 2); send(2, 2);
+    return 'Double-clicked the video on ' + title + '. Take a screenshot to see whether it is full screen.';
+}"""
+
+
+def double_click_video(page: str, x: float, y: float, app: str = "Brave Browser") -> str:
+    """Double-click a video in the front browser tab to make it full screen (or to leave full screen). For a player whose
+    controls backstage cannot reach. Bring the tab to the front with show_tab first, and check with a screenshot after.
+
+    Args:
+        page: Part of the front tab's address, e.g. "youtube.com/watch". Nothing is clicked if it is another page.
+        x: Where the middle of the video is, as a fraction of the window's width in a screenshot (0 to 1).
+        y: The same as a fraction of the window's height (0 to 1).
+        app: "Brave Browser" or "Google Chrome".
+    """
+    if app not in TAB_BROWSERS:
+        return f"Error: videos can only be clicked in {' or '.join(TAB_BROWSERS)}."
+    # Below the toolbar and inside the window only, so the click cannot land on the browser's own buttons.
+    if not page.strip() or not (0 < x < 1 and 0.12 < y < 1):
+        return "Error: give part of the page's address, and a point inside the page (0 < x < 1, 0.12 < y < 1)."
+    try:
+        result = run(["osascript", "-l", "JavaScript", "-e", _DOUBLE_CLICK_VIDEO, app, page.strip(), str(x), str(y)])
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT
+    if result.returncode != 0:
+        return f"Error: {result.stderr.strip() or 'osascript failed'}"
+    return result.stdout.strip()
 
 
 def close_window(app: str, title: str = "") -> str:
