@@ -13,6 +13,8 @@ export interface MapTheme { land: string[]; contour: number; contourAlpha: numbe
 interface Insets { top: number; right: number; bottom: number; left: number }
 interface View { x: number; y: number; s: number }
 const PORT_RANK = 2000;
+type Rect = [number, number, number, number];
+const clash = (a: Rect, b: Rect) => b[0] < a[2] && b[2] > a[0] && b[1] < a[3] && b[3] > a[1];
 interface Name {
   /** Made when the name is first shown: a Vault of thousands would otherwise put thousands of hidden words in the page. */
   el: HTMLElement | null; make: () => HTMLElement; w: number; h: number; at: () => [number, number]; rank: number; when: (zoom: number) => boolean; on: boolean; below: number;
@@ -170,7 +172,7 @@ export class MapView {
         land.x0 = Math.min(land.x0, xy[2 * i]); land.x1 = Math.max(land.x1, xy[2 * i]); land.y0 = Math.min(land.y0, xy[2 * i + 1]); land.y1 = Math.max(land.y1, xy[2 * i + 1]);
       }
       // Above its northernmost note, clear of the dots.
-      const name = add("button", "map-territory", t.label, t.label.length * 11.6 * rem + 14, 22 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
+      const name = add("button", "map-territory", t.label, (t.label.length * 11.6 + 14) * rem, 24 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
       const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
       el.type = "button";
       if (t.space) { el.setAttribute("aria-label", `Show ${t.space} only`); el.addEventListener("click", () => this.onTerritory?.(t)); }
@@ -192,7 +194,9 @@ export class MapView {
 
   private placeNames(): void {
     const { x: vx, y: vy, s } = this.view, W = this.screen.width, H = this.screen.height, zoom = s / this.whole;
-    const taken: [number, number, number, number][] = [];
+    const taken: Rect[] = [];
+    const captions: { name: Name; icon: Rect; full: Rect }[] = [];
+    const edge = W - this.insets.right + (this.insets.right > 60 ? 42 : 0);
     const order = new Map([...this.lit].map((i, k) => [i, k] as const)), nodeOf = this.nodeOf, turn = (n: Name) => { const i = nodeOf.get(n); return i === undefined ? Infinity : order.get(i) ?? Infinity; };
     // Off-screen names are dropped before the sort: on a big Vault that is nearly all of them.
     const near = (n: Name) => { const [x, y] = n.at(); return n.land || (vx + x * s > -40 && vx + x * s < W + 40 && vy + y * s > -40 && vy + y * s < H + 40); };
@@ -205,36 +209,59 @@ export class MapView {
       const [wx, wy] = n.at();
       let x = vx + wx * s;
       let y = vy + wy * s + n.below;
-      const land = n.land, inside = !!land && (land.x1 - land.x0) * s > n.w * 0.8 && (land.y1 - land.y0) * s > n.h * 2.4;
-      if (inside) y = vy + ((land!.y0 + land!.y1) / 2) * s - n.h / 2;
-      if (x < -40 || y < this.insets.top - 8 || x > W + 40 || y > H + 20) continue;
+      const land = n.land;
+      if (x < -40 || x > W + 40 || (!land && (y < this.insets.top - 8 || y > H + 20))) continue;
+      const boxAt = (cx: number, top: number): Rect => [cx - n.w / 2, top, cx + n.w / 2, top + n.h];
+      const free = (box: Rect) => !taken.some((o) => clash(o, box));
+      let b = boxAt(x, y);
       if (n.rank === PORT_RANK) {
-        const edge = W - this.insets.right + (this.insets.right > 60 ? 42 : 0);
-        if (x < 0 || x > edge || y > H - this.insets.bottom || y < this.insets.top - 8) continue;
-        x = clamp(x, n.w / 2 + 2, edge - n.w / 2 - 2);
-      }
-      // A cropped map may show partial land, but never a partial keyboard target.
-      if (land && (x < n.w / 2 || x > W - n.w / 2)) continue;
-      const boxAt = (top: number): [number, number, number, number] => [x - n.w / 2, top, x + n.w / 2, top + n.h];
-      const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
-      let b = boxAt(y);
-      if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
-      if (n.rank === PORT_RANK && taken.some((o) => clash(o, b))) {
-        // Keep the icon on its anchor even where neighbouring captions would overlap.
-        b = [x - 24, y, x + 24, y + 48];
-        n.el?.classList.add("is-compact");
-      } else n.el?.classList.remove("is-compact");
-      if (taken.some((o) => clash(o, b))) {
-        if (!lit || n.rank === PORT_RANK) continue;
-        y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak
-        if (taken.some((o) => clash(o, b))) continue;
+        // Only the touch target is fixed. Decide on the caption once the land has names.
+        const half = n.h * 0.375;
+        if (x < 0 || x > edge || y < this.insets.top || y + 2 * half > H - this.insets.bottom + 8) continue;
+        x = clamp(x, half + 2, edge - half - 2);
+        b = [x - half, y, x + half, y + 2 * half];
+        if (!free(b)) continue;
+        captions.push({ name: n, icon: b, full: boxAt(x, y) });
+      } else if (land) {
+        const top = vy + land.y0 * s, bottom = vy + land.y1 * s;
+        const mid = (top + bottom - n.h) / 2;
+        const inside = (land.x1 - land.x0) * s > n.w * 0.8 && bottom - top > n.h * 2.4;
+        // Prefer the original anchor, then nearby bands and short sideways shifts.
+        const bands = [inside ? mid : y, inside ? y : bottom + 4, inside ? bottom + 4 : mid, top, bottom - n.h];
+        // A narrow gap may start just beyond an icon or end right before a neighbour.
+        // Snap to those edges instead of sampling arbitrary vertical offsets.
+        for (const [left, above, right, below] of taken) {
+          if (right < x - n.w || left > x + n.w) continue;
+          if (below >= y && below <= bottom + 5) bands.push(below + 1);
+          if (above >= top && above <= bottom + n.h) bands.push(above - n.h - 1);
+        }
+        let placed = false;
+        for (const dx of [0, -0.18, 0.18, -0.33, 0.33, -0.48, 0.48]) {
+          const cx = clamp(x + dx * n.w, n.w / 2 + 2, edge - n.w / 2 - 2);
+          if (Math.abs(cx - x) > 0.5 * n.w) continue;
+          const fit = bands.find((ty) => ty >= this.insets.top && ty + n.h <= H - this.insets.bottom && free(boxAt(cx, ty)));
+          if (fit !== undefined) {
+            x = cx; y = fit; b = boxAt(cx, fit); placed = true;
+            break;
+          }
+        }
+        if (!placed) continue;
+      } else if (!free(b)) {
+        if (!lit) continue;
+        y = vy + wy * s - n.h - 13; b = boxAt(x, y);
+        if (!free(b)) continue;
       }
       if (!lit && n.rank < 100 && covers(b)) continue;  // a name never hides another note
-      if (n.rank === PORT_RANK && (y < this.insets.top || y + n.h > H - this.insets.bottom + 8)) continue;
       taken.push(b); show.add(n);
       n.el ??= n.make();
       n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
       n.el.classList.toggle("is-lit", lit);
+    }
+    for (const { name, icon, full } of captions) {
+      const compact = full[0] < 2 || full[2] > edge || full[3] > H - this.insets.bottom + 8 ||
+        taken.some((o) => o !== icon && clash(o, full));
+      name.el?.classList.toggle("is-compact", compact);
+      if (!compact) taken.push(full);
     }
     for (const n of this.names) if (n.on !== show.has(n)) { n.on = !n.on; n.el?.classList.toggle("is-on", n.on); }
     if (this.hover >= 0) {

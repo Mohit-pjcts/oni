@@ -1433,3 +1433,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   enabled. The dedicated demo test measured identical strip heights during listening, first action and
   third step at 1440×900 and 390×844 and checked the reduced-motion setting. All three targeted browser
   tests passed, including Stop and Atlas keyboard navigation.
+
+## 88. Keep Space names visible around Atlas tools (2026-12-23)
+
+- Large captions displaced land names. Reserve the tool's touch area first, fit the land labels
+  near their original anchors and along nearby free edges, then add tool captions only where they fit.
+- Two browser cases reproduced the regression before the change. Both now match the demo's home
+  Spaces against visible labels at 1440×900 and check all territories and control overlaps with and
+  without Stage. Eight targeted browser tests and TypeScript passed. One existing lint warning remains.
