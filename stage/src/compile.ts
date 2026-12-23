@@ -565,6 +565,8 @@ export function deepLink(url: string, goal: string): string {
   try { host = new URL(url).hostname; } catch { return url; }
   // an address that already goes somewhere specific is left alone
   try { if (new URL(url).pathname.replace(/\/+$/, "")) return url; } catch { /* keep */ }
+  // "open my profile, do not open any chat" is not about the inbox (live): what the goal rules out does not count
+  goal = goal.replace(new RegExp(`${NEGATION.source}.*?(?=[,.;:!?\\n]|\\b(?:but|then)\\b|$)`, "gi"), " ");
   for (const [h, about, to] of DEEP_LINKS) if (h.test(host) && about.test(goal)) return to;
   return url;
 }

@@ -1,7 +1,7 @@
 // A negated LIST ("do NOT press Enter, Return, send or the microphone") must stay negated across its commas. Live: Stage read
 // it as an order to send and pressed Send in a real WhatsApp chat on a task that said to leave the text unsent.
 import { describe, expect, test } from "bun:test";
-import { negatedAt, sendIntent } from "../src/compile.ts";
+import { deepLink, negatedAt, sendIntent } from "../src/compile.ts";
 
 describe("negation across a list", () => {
   test.each([
@@ -26,4 +26,12 @@ describe("negation across a list", () => {
     const h = "Do not wait, send hi";
     expect(negatedAt(h, h.indexOf("send"))).toBe(false);
   });
+});
+
+test("a section of a site that the goal rules out is not where it starts", () => {
+  const site = "https://www.instagram.com", inbox = `${site}/direct/inbox/`;
+  expect(deepLink(site, "open my own profile and report how many posts it has. Do not open any chat")).toBe(site);
+  expect(deepLink(site, "open my profile without opening messages or chats")).toBe(site);
+  expect(deepLink(site, "open the chat with Sam and read it. Do not send a message")).toBe(inbox);
+  expect(deepLink(site, "Don't post anything. Open my inbox")).toBe(inbox);
 });
