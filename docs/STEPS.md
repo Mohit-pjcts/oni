@@ -1739,3 +1739,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - The Hong Kong Observatory's page was described with 45 of its 1,672 elements for 20 s. When the model waits twice in a row, the page is shown anew.
 - Between 19 and 21 December the memory pass failed about 800 times, once a minute, because Claude's login had expired. Nothing to change: since
   22 December an expired login counts as an outage and background work waits (checked with the same message).
+
+## 114. A slow page is loaded once (2026-12-23)
+
+- A page that took more than about 2 s was reloaded by Stage and then opened again, each time from the beginning. The Observatory's server alone needs 2.5 s to
+  answer. Now the extension says when the page is in, nothing reads or reloads it meanwhile, and within 15 s of opening it is only shown anew, never opened twice.
+- The first version of this still opened the address again after 0.7 s and made the Observatory worse (over 45 s); the 15 s rule came from that run.
+- One run each: Observatory 17.9 s before, 12.0 s and then 5.2 s after; Booking.com 8.8 and 3.8 s.
+- The browser test "switches Space" failed once on GitHub without any change to the page: it pressed Enter before the palette had listed the Space. It waits now.
