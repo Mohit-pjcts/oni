@@ -127,8 +127,13 @@ structured data, so the main agent never sees the raw text.
 
 **Lesson**:
 A rule about how to work that Oni wrote itself, from a correction by Mohit or a repeated mistake. At most
-twelve are part of its instructions. Facts about Mohit are not lessons; they go to the Vault.
+forty are part of its instructions. Facts about Mohit are not lessons; they go to the Vault.
 _Avoid_: memory, preference
+
+**Route**:
+The steps that worked for one kind of goal in one app or on one site, which Stage does again without asking a model
+as long as every control is still where it was.
+_Avoid_: recipe, macro, plan (a plan is what the model makes)
 
 **Media Library**:
 `~/Documents/OniMedia/` — generated images, audio, video and trained models, each with a

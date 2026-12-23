@@ -329,7 +329,7 @@ back* (never tool or web output), skips any session that became tainted, and may
 |---|---|---|
 | Session context | The last few messages, verbatim | Until rollover (about 20k tokens) |
 | Working Log | Per-Space "Now" plus a dated log | Rewritten at each rollover; the log is permanent |
-| Lessons | Up to twelve rules Oni wrote for itself, from your corrections and its own mistakes (`lessons.py`) | Until replaced, dropped or no longer needed |
+| Lessons | Up to forty rules Oni wrote for itself, from your corrections and its own mistakes (`lessons.py`) | Until replaced, dropped or no longer needed |
 | Vault | Facts, decisions, people, projects, courses | Permanent, yours, in git |
 
 To recover something said earlier, Oni calls `search_conversations` (term search across the Stream, optionally within
@@ -360,7 +360,14 @@ suppress notifications unless requested. The final iPhone purchase tap always as
 
 A standing automation permission applies to exact email recipients. Untrusted content suspends that permission.
 The dashboard can restore it or trust the source. Vault reads and general screen reads stay trusted.
-Chat tools read outside messages. Only you may approve changes to Trusted Sources or Oni's code.
+Chat tools read outside messages. Only you may approve changes to Trusted Sources.
+
+### Oni changing its own code
+
+Ask for a fix or a new ability and Oni can write it (`own_code.py`). It edits a copy, runs every test, and goes live when no
+answer is being written. If it does not come up well, the change is reverted and the old code started again. You get a
+message either way, and nothing is pushed. It waits for your click when the change touches what keeps Oni in bounds, or when
+text from outside was in the conversation. It cannot add packages. See [ADR 0015](adr/0015-oni-changes-its-own-code.md).
 
 ### What the sandbox protects
 
@@ -420,6 +427,10 @@ Stage is a separate TypeScript service (the computer-use engine, in [`stage/`](.
   via `iphone_confirm`.
 - **Forms**: `form_open/read/fill/press/login` fill web forms (answers come from the Vault; personal details are never
   invented; submit only when asked).
+
+Stage remembers how a job was done. The same kind of goal, also with other values, is then done without planning it again, as long as
+every control is on the screen as before; from the first difference the model carries on. The model still judges the result.
+What sends, buys or deletes is never repeated from memory, nor is a choice that depends on the day ("the first post").
 
 Stage's own safety rules: no irreversible click the command did not ask for, no typing into password or card fields,
 messages only when asked, and all screen text treated as data. If a Backstage run stalls, Oni must
@@ -597,6 +608,8 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | `<space_files>/Oni/` | A Space's output (media in `Oni/media/`). For example `~/Documents/Courses/MATH9100/Oni/`. |
 | `~/.oni/scratch/` | Working folder for turns with no Space. |
 | `~/.oni/*.sqlite` | Runtime state (table below). All use WAL mode. |
+| `~/.oni/own-code/` | Copies of Oni's code that it is changing. Gone once a change is live. |
+| `~/Library/Application Support/Stage/routes.json` | How jobs were done before. Without quoted words and numbers; delete it to start afresh. |
 | `~/.oni/backup/` | Database snapshots taken before risky cleanups. |
 
 **The SQLite stores**
@@ -700,6 +713,8 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0010** | The phone prefers the Mac, falls back to the on-device API-billed Oni | A phone that cannot reach a sleeping Mac should still answer |
 | **0011** | Spaces replace threads | Choosing a conversation before asking is overhead, and unrelated requests should not share one context window |
 | **0012** | macOS holds every shell command; the gate only decides what to ask | No reading of a command's text can tell what it will do |
+| **0014** | Oni writes a short list of its own rules | It learns from corrections at almost no cost, and outside text cannot plant a rule |
+| **0015** | Oni changes its own code in a tested copy | It can fix itself, and a change that does not come up is taken back |
 
 [PLAN.md](PLAN.md) carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
 trusted; email normally asks; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage

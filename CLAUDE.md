@@ -33,7 +33,7 @@ trailer from the session reminder.
   launcher and, later, Codex. Oni owns the transcript (`oni.threads`).
 - **Permissions**. Chat, Stage, shell, apps and capped work run freely. Email and guest notifications ask.
   Outside text suspends standing email permissions. Protect Oni's own controls, code, logins and Trusted Sources.
-  The final iPhone payment tap asks. See ADR 0013.
+  The final iPhone payment tap asks. See ADR 0013. Oni may change its own code through `oni.own_code` (ADR 0015).
 
 - **Spend:** RunPod never asks but is hard-capped at $20/month (`oni.tools.runpod`
   ledger fails closed). ElevenLabs uses plan credits only, never overage.

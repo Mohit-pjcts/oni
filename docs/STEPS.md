@@ -1553,3 +1553,24 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - They are Oni's own lines only. Claude's and Codex's real limits still apply, and ElevenLabs still never goes into overage. RunPod is the one that
   can cost money, so switching that one off asks first; spending is still counted, so the cap holds again the moment it is back on.
 - A file (`caps.json`) that both processes read each time. Only a clear `false` is off: a missing or broken file means every cap is on.
+
+## 100. Oni learns from every chat, changes its own code, and Stage remembers how (2026-12-23)
+
+- Mohit asked for all of it: learning also where outside text came in, changing its own code, more than twelve rules, and (as an idea to
+  criticise) kept plans for Backstage, at a cost close to nothing.
+- *Learning after outside text.* The memory pass now reads those conversations too, but only Mohit's own words. Oni's replies are left out, since they
+  can repeat what a page said. It used to skip them altogether.
+- *Rules.* Forty instead of twelve. A site that never opens is no longer one of them: the web reader is told when it tries the site, which costs
+  nothing before that. Such a site is tried again after a week.
+- *Own code.* `own_code_start` and `own_code_finish`, see ADR 0015. Tried on a separate Oni: a real change was tested in 15 s and live 9 s later, a
+  change with a failing test was refused, and one that kept the server from starting was taken back and the old code came up.
+  Found on the way: the tests that start a sandbox hung inside Oni's sandbox, because macOS allows none in another; there they run as on CI.
+- *Kept plans* (`stage/src/routes.ts`). In the job records, 58 of 447 real tasks repeat an earlier one word for word apart from numbers, and 214 share half
+  their words with one. The steps are kept per app, site and kind of goal, with quoted words and numbers as slots.
+  - Against the idea: a page changes, and a blind replay presses the wrong thing. So a step runs only if exactly as many controls with that name and
+    role are there as before; what is not named in the goal needs to have worked twice; "first", "latest" and the like are never replayed; nor is
+    what sends, buys or deletes. The model still judges the result, so one question per job stays.
+  - Measured on practice jobs, planned each time and then remembered: form 3.7 to 2.2 s, dropdown 4.1 to 2.4 s, price 4.2 to 2.9 s, category 4.2 to 2.4 s,
+    two todos 4.8 to 3.0 s. 45 of 45 right. A model question fewer is also about $0.0004 less a job.
+  - No gain where one question was enough already (a single click, the macOS version). Cost of remembering: a small file on this Mac, no model.
+- A proof the model gives is now judged by the words it quotes, not by its own words around them. One right answer in two had been sent back.
