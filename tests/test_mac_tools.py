@@ -83,6 +83,14 @@ def test_close_window_passes_app_and_title_as_argv_and_takes_no_path() -> None:
     assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'YouTube" & quit']
 
 
+def test_show_tab_passes_the_query_as_argv_and_only_drives_known_browsers() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.show_tab(app="Terminal").startswith("Error") and calls == []
+        mac_tools.show_tab(query=' One Piece" & quit ')
+
+    assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'One Piece" & quit']
+
+
 def test_music_play_song_passes_song_and_artist_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.music_play_song(song="Dream Brother", artist="Jeff Buckley")

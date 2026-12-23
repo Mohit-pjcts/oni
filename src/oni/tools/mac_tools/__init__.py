@@ -37,12 +37,13 @@ from oni.tools.mac_tools.music import (
 from oni.tools.mac_tools.notes import notes_create, notes_list, notes_read
 from oni.tools.mac_tools.photos import photos_search
 from oni.tools.mac_tools.reminders import reminders_create, reminders_list
-from oni.tools.mac_tools.windows import close_window
+from oni.tools.mac_tools.windows import close_window, show_tab
 
 # In the order the model sees them.
 TOOLS = [
     open_app,
     close_window,
+    show_tab,
     music_play,
     music_pause,
     music_next_track,
