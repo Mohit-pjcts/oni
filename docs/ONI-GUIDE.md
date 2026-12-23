@@ -184,7 +184,7 @@ which is the whole point: you never carry a huge window.
   at most about 800 tokens: where the work stands, open questions, files, next steps) and **Log** (one dated line per
   session, newest first). Haiku writes the words; plain code writes the note, so a model can never touch anything else.
   It is written at rollover, after two idle hours (a ten-minute ticker checks), and on archive, and it defers while the
-  subscription is more than 70% used.
+  5-hour window is more than 70% used, or the week more than 90%.
 - **The next session** starts from a preamble: Space brief, home note, working folder, Working Log "Now", and the last
   four exchanges. Older detail comes back through `search_conversations` and the Vault.
 
@@ -323,12 +323,13 @@ Needs `uv sync --extra semantic`; without it, search falls back to BM25 only.
 back* (never tool or web output), skips any session that became tainted, and may call only `search_vault` and
 `vault_writeback`. It saves any durable decision Oni let slip.
 
-### Three layers of "memory"
+### Four layers of "memory"
 
 | Layer | Holds | Lifetime |
 |---|---|---|
 | Session context | The last few messages, verbatim | Until rollover (about 20k tokens) |
 | Working Log | Per-Space "Now" plus a dated log | Rewritten at each rollover; the log is permanent |
+| Lessons | Up to twelve rules Oni wrote for itself, from your corrections and its own mistakes (`lessons.py`) | Until replaced, dropped or no longer needed |
 | Vault | Facts, decisions, people, projects, courses | Permanent, yours, in git |
 
 To recover something said earlier, Oni calls `search_conversations` (term search across the Stream, optionally within
@@ -523,7 +524,7 @@ the code.
 
 ## 13. Work done without you
 
-Except for scheduled tasks, which are ordinary messages, everything here runs on **Haiku** on the subscription, **yields** when the subscription is busy (above 70% used, the job is
+Except for scheduled tasks, which are ordinary messages, everything here runs on **Haiku** on the subscription, **yields** when the subscription is busy (above 70% of the 5 hours or 90% of the week, the job is
 deferred and retried hourly, not skipped), and is visible in the dashboard. While Claude is at its limit or signed out,
 automations, the brief and scheduled tasks run on Codex; the memory pass and the Working Logs wait.
 
@@ -531,7 +532,8 @@ automations, the brief and scheduled tasks run on Codex; the memory pass and the
 |---|---|---|
 | **Scheduled tasks** | Sends Oni your request at the time you gave ("call Tobias at 1:00"), once or repeating | Every 30 seconds, plain code looks for due tasks |
 | **Working Log** | Summarises a Space session into the note | Rollover, 2 idle hours, archive |
-| **Write-back sweep** | Saves durable facts Oni missed | After a conversation goes quiet |
+| **Write-back sweep** | Saves durable facts Oni missed, and a rule when you corrected how it works | After a conversation goes quiet |
+| **Lessons** | Turns repeated tool mistakes into rules, and ends rules no longer needed | Daily, plain code, **no model** |
 | **Daily brief** | A short, read-only, cited digest delivered to *your own* phone | Daily at a set hour (HKT), opt-in, quiet hours |
 | **Alerts** | Tells you when your Apple Calendar materially changes: new, changed, removed, or starting soon | Periodic check, plain code, **no model**, quiet hours hold and release |
 | **Automations** | A goal prompt run daily or on demand | Schedule, or "Run now" |
@@ -576,7 +578,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 |---|---|
 | RunPod `$20/month`, 2 pods, 6 hours per pod | `spend.py`, `tools/runpod_tools.py` |
 | ElevenLabs credits only, floor of 3,000 for Talk | `voice.py` (`ONI_VOICE_MIN_CREDITS`) |
-| Background work pauses above 70% of a Claude window | `usage.py` |
+| Background work pauses above 70% of Claude's 5-hour window, or 90% of the week | `usage.py` |
 | 40 model turns per message | `engine/claude.py` |
 | 3 waiting Claude processes (one of them on a guess), 10 minutes each | `engine/live.py` |
 | 3 concurrent turns overall | `stream.py` |

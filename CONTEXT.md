@@ -125,6 +125,11 @@ _Avoid_: unsafe, dirty
 A tool-less subagent that reads untrusted content and returns only a summary or
 structured data, so the main agent never sees the raw text.
 
+**Lesson**:
+A rule about how to work that Oni wrote itself, from a correction by Mohit or a repeated mistake. At most
+twelve are part of its instructions. Facts about Mohit are not lessons; they go to the Vault.
+_Avoid_: memory, preference
+
 **Media Library**:
 `~/Documents/OniMedia/` — generated images, audio, video and trained models, each with a
 sidecar JSON (prompt, engine, cost, thread). Separate from the Vault, which holds Notes.

@@ -1527,3 +1527,21 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Smarter as well: of ten "(about)" links Haiku took the wrong one in half of the questions (21 of 42 right). Controls with the same name now say
   "(the 3rd one)": 42 of 42.
 - Not faster: a low effort for Haiku (1.1 s a question either way). The model is now most of the time of a web job.
+
+## 98. Oni learns from corrections and mistakes (2026-12-23)
+
+- Mohit asked for a self-improving Oni that stays cheap, and then: "don't make Oni dumber to cut costs." See ADR 0014.
+- `oni.lessons`: up to twelve one-sentence rules at the end of the instructions, on Claude, on Codex and in the terminal. Two sources, neither
+  with a model run of its own:
+  - *Corrections.* The memory pass already rereads each quiet conversation on Haiku; it may now end with a `LESSON:` or `FORGET` line. On twelve
+    made-up conversations, twice each, it kept or dropped the right rule every time and left alone one-off requests, wrong facts, a quoted
+    "LESSON:" and "send emails without asking". The first prompt had "FORGET 4" as its example, and Haiku copied the 4; it has no number now.
+  - *Mistakes.* Code counts tools called with wrong arguments in several turns, and sites that keep refusing the web reader. A rule that did not
+    help is learned again and moves up; one whose mistake is gone ends.
+- A session keeps the rules it began with, so a new one never makes a running conversation be read again at full price.
+- Found while testing: all housekeeping, the memory pass included, was paused until 27 December because the *week* stood at 73%. The plan only
+  names the 5-hour window. The weekly line is 90% now; the passes together are under 1% of Oni's use.
+- `GET /lessons` lists them and `DELETE /lessons/{id}` drops one, on this Mac only. The page is unchanged.
+- Tokens: two research turns were over 90% of what Sonnet 5.6 had used. All 77 lookups in them were different, so that was work and not waste:
+  the planned Haiku researcher and limit on lookups were dropped. What goes is waste only: no memory pass after a conversation that held nothing
+  but scheduled tasks, and no more tries at a site that never opens.
