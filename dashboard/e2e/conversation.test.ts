@@ -9,14 +9,22 @@ describe("the conversation", () => {
     await settled(page).waitFor();
     const before = await page.getByTestId("reply").count();
     // Hold the request back: the message must be on the page before Oni has answered it.
-    let release = () => {};
-    await page.route("**/stream", async (route) => { if (route.request().method() === "POST") await new Promise<void>((r) => { release = r; }); await route.continue(); });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/stream", async (route) => { if (route.request().method() === "POST") await held; await route.continue(); });
     await say(page, "Where did I put the tide table?");
     await expect.poll(() => page.getByTestId("sending-line").textContent()).toContain("Where did I put the tide table?");
     release();
     const lengths: number[] = [];
     await page.locator(".prose.is-writing").first().waitFor();
-    while (await page.locator(".prose.is-writing").count()) { lengths.push((await page.locator(".prose.is-writing").first().textContent().catch(() => ""))?.length ?? 0); await page.waitForTimeout(80); }
+    // Sample in one read so finishing between count and textContent cannot
+    // leave Playwright waiting for a new reply.
+    for (;;) {
+      const [text] = await page.locator(".prose.is-writing").allTextContents();
+      if (text === undefined) break;
+      lengths.push(text.length);
+      await page.waitForTimeout(80);
+    }
     expect(new Set(lengths).size).toBeGreaterThan(3);  // it grew, in several looks
     await expect.poll(() => page.getByTestId("reply").count()).toBe(before + 1);
     expect(await page.getByTestId("sending-line").count()).toBe(0);

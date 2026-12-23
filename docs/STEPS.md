@@ -1471,3 +1471,8 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - The layout pass left the old visual hierarchy and generic ring icons intact. Drew individual tool illustrations and an Oni mark in local SVG. Active tools keep their artwork with numbered badges. Reused the same visual language in navigation, page headings and replies.
 - Separated water from paper, put each question on the right, changed both themes, and gave the board lanes distinct tints. On phones the cropped chart now opens from a single preview control. Added a browser check for opening it, inspecting a tool and returning to chat.
 - Compared Chat, Board and Calendar to the previous dashboard in both themes at 1440 × 900 and 390 × 844. All 24 demo screenshots loaded in a local comparison viewer. No personal data or live rollout.
+
+## 94. Remove races in the streaming browser check (2026-12-23)
+
+- The simulated stream timed out twice. Create its hold before posting and sample each partial answer in one read so completion cannot leave a second lookup waiting. The original assertions and timeouts remain.
+- All 40 browser checks passed together and the streaming check passed again alone. All 91 unit tests, TypeScript and the served build passed. Lint retains three existing warnings.
