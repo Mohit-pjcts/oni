@@ -21,7 +21,8 @@ def _capture_subprocess_calls(answers: dict[str, str] | None = None):
     calls = []
 
     def fake_run(argv, **kwargs):
-        calls.append(argv)
+        if argv[0] != "/usr/bin/pgrep":  # "is the app running?": yes
+            calls.append(argv)
         return SimpleNamespace(returncode=0, stdout=(answers or {}).get(argv[2] if len(argv) > 2 else "", ""), stderr="")
 
     with patch.object(subprocess, "run", fake_run):
@@ -42,6 +43,24 @@ def test_run_osascript_passes_args_as_separate_argv_not_interpolated() -> None:
     # verbatim, never concatenated into the script text itself.
     assert malicious_title in argv[3:]
     assert malicious_title not in argv[2]
+
+
+def test_an_app_that_is_not_running_is_started_hidden_before_its_script_runs_once() -> None:
+    calls, running = [], []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv[0].rsplit("/", 1)[-1])
+        if argv[0] == "/usr/bin/open":
+            assert argv[1:] == ["-g", "-j", "-a", "Calendar"]  # behind everything and hidden
+            running.append(True)
+        return SimpleNamespace(returncode=0 if running or "pgrep" not in argv[0] else 1, stdout="", stderr="")
+
+    with patch.object(subprocess, "run", fake_run):
+        calendar.calendar_list_events()
+        assert calls == ["pgrep", "open", "pgrep", "osascript"]
+        calls.clear()
+        calendar.calendar_list_events()
+    assert calls == ["pgrep", "osascript"]
 
 
 def test_open_app_takes_a_name_and_no_path() -> None:

@@ -1724,3 +1724,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A vault search at 12:37 took 120 s; the others take about 1 s. The likely cause: at every start the library asks Hugging Face about both search models,
   though they are on this Mac, and that search came while a connection hung. The log held 281 such requests; the hang itself is not in it.
 - Both are loaded from disk now, and downloaded only when missing. Same vectors and scores, loading takes 0.16 s instead of 4.6 s, and nothing goes out.
+
+## 112. The Mac calendar was missing from the morning brief (2026-12-23)
+
+- Reading Apple Calendar failed at 09:00 with "Application isn't running (-600)", and again whenever tried since: macOS did not start the app for the script.
+- The app a script talks to is now started first, hidden and behind everything. Not as a second try after the error: that could create an event twice.
+- Reading it takes 2 to 5 s, which is Calendar itself. Its scripting also does not list later dates of a repeating event; reading through EventKit would
+  do both better, but needs Mohit to allow calendar access for a helper once.
