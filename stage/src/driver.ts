@@ -140,7 +140,7 @@ export function matchSeen(els: AxElement[], was: Pick<Seen, "role" | "label" | "
 }
 
 /** what the fast lane puts into a control: text (as such, or key by key), one key, or the entry of a drop-down */
-type FastInput = "type" | "keys" | "key" | "choose" | "set";
+type FastInput = "type" | "keys" | "key" | "choose" | "set" | "fill";
 
 /** an action done on screen, for the overlay (a flash in the agent's colour where it pressed or typed) */
 export interface ActionNote { agent: AgentName; frame: Rect; kind: "press" | "type"; via: "fast" | "cua" }
@@ -506,6 +506,8 @@ export class CliDriver implements Driver {
       const web = this.seen.get(token)?.page && !text.includes("\n") && text.length <= MAX_KEYS;
       const fast = await this.tryFast(agent, w, token, web ? "keys" : "type", text, web && replace);
       if (fast) return fast;
+      const put = web && this.ownWindows.has(w.windowId) ? await this.tryFast(agent, w, token, "fill", text, replace) : undefined;
+      if (put) return put;
     }
     this.noteCua(agent, token, "type");
     // long or multi-line text is PASTED: typed as key presses it took 55 s for an itinerary, and in apps where Enter
@@ -557,6 +559,7 @@ export class CliDriver implements Driver {
     if (token && !foreground && this.seen.get(token)?.page && token.startsWith("fast:")) {
       const fast = await this.tryFast(agent, w, token, "key", key);
       if (fast) return fast;
+      if (key === "return" && this.ownWindows.has(w.windowId) && this.seen.get(token)?.actions?.includes("AXConfirm")) return this.confirm(agent, w, token);
     }
     const f = token ? this.seen.get(token)?.frame : undefined;
     if (f) this.onAction?.({ agent, frame: f, kind: "press", via: "cua" });

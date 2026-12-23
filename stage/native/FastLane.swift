@@ -522,6 +522,15 @@ func handle(_ r: [String: Any]) {
     // only "done" if the field really changed (some fields accept the write and ignore it)
     if let a = after, a != before, text.isEmpty || a.contains(text) { return done(true, ["how": how]) }
     return done(false, ["error": "the field did not change"])
+  case "fill":
+    // a field of a page nobody sees: keys would wait until it is shown. Chromium hands a value set this way to the page as input
+    let text = r["text"] as? String ?? ""
+    guard fields.contains(role), attr(e, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return done(false, ["error": "not a text field"]) }
+    let old = attr(e, kAXValueAttribute) as? String ?? "", want = r["replace"] as? Bool == true ? text : old + text
+    if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    guard AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, want as CFString) == .success else { return done(false, ["error": "the field takes no value"]) }
+    for _ in 0..<50 { if norm(attr(e, kAXValueAttribute) as? String ?? "") == norm(want) { return done(true, ["how": how]) }; usleep(10_000) }
+    return done(false, ["error": "the field does not show the text"])
   case "set":
     // the same whether it is done once or twice, so a failure is never "uncertain": Cua may simply do it again
     let text = r["text"] as? String ?? ""

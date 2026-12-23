@@ -30,7 +30,7 @@ export interface FastResult { ok: boolean; ms: number; how?: string; error?: str
 /** one element of a window the helper read (FastLane.swift has the meaning of each letter) */
 export interface FastRow { r: string; t?: string; n?: string; v?: string; h?: string; f?: [number, number, number, number]; a: string[]; p?: number; d: number; x?: boolean }
 export interface FastRead { snap: number; elements: FastRow[]; truncated: boolean; ms: number }
-type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose" | "set" | "link";
+type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose" | "set" | "link" | "fill";
 export const KEY_CODES = { return: 36, tab: 48, escape: 53 } as const;
 /** a read stops here and hands over what it has; a page of 4,000 elements takes under a second */
 export const READ_BUDGET_MS = 2500;
@@ -175,6 +175,8 @@ export class FastLane {
   confirm(t: FastTarget) { return this.request("confirm", t); }
   /** text into a field of a web page, as key presses */
   keys(t: FastTarget, text: string) { return this.request("keys", t, text); }
+  /** the same without keys, for a page out of view */
+  fill(t: FastTarget, text: string) { return this.request("fill", t, text); }
   key(t: FastTarget, key: keyof typeof KEY_CODES) { return this.request("key", t, undefined, KEY_CODES[key]); }
   /** the whole text of a native field, in place of what it held */
   set(t: FastTarget, text: string) { return this.request("set", t, text); }
