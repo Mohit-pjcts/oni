@@ -1758,3 +1758,12 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   when the remembered job had typed the words.
 - One run each, before today's search work and after: Gutenberg 8.8 and 3.3 s, IMDb 13.8 and 3.6 s, PyPI 13.6 and 7.3 s. OpenRice works at times only: its
   search box shows its prompt as text, and one run ended on an address the model had misspelt, which never answered.
+
+## 116. Stage learns how sites are searched (2026-12-23)
+
+- A job "On SITE search for X" that works leaves the address of the results behind (`src/searches.ts`, `searches.json`): the site and the address with a mark in
+  place of the words, never the words or anything else that followed the "?". The next search there opens it at once. IKEA: 15.0 s the first time, 5.9 s
+  for another product after it. Costs nothing: it is read off the address bar of jobs that are done anyway.
+- In a hidden page this is the only way where a search box has no button, because Enter does nothing there.
+- Mail and documents are left out. An address that a job began with and that failed is dropped, and may be learned anew.
+- A slow server gets 20 s after every opening, not only after the first. OpenRice needs up to 15 s for a search it has not seen lately.

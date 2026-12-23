@@ -182,7 +182,7 @@ export class OniWindows {
       const t = performance.now(), ms = () => Math.round(performance.now() - t);
       await this.extensions.ask(own.app, "turn", { win: own.win });
       // opened only now: opening it once more would start the load from the beginning (live: a site that takes 3 s took 12)
-      const recent = performance.now() - (this.opened.get(windowId) ?? -Infinity) < 15_000;
+      const recent = performance.now() - (this.opened.get(windowId) ?? -Infinity) < 20_000;
       while (ms() < (recent ? 900 : 700)) {
         if (await shown()) { console.log(`[page] shown after turning to it again (${ms()} ms)`); return true; }
         await Bun.sleep(60);
@@ -192,7 +192,10 @@ export class OniWindows {
     } catch { /* an older extension: by its address */ }
     try {
       const url = await this.tell(own.app, `get URL of active tab of window id ${own.win}`);
-      if (/^https?:/.test(url)) await this.extensions.ask(own.app, "go", { win: own.win, url });
+      if (/^https?:/.test(url)) {
+        this.opened.set(windowId, performance.now()); // it gets its 20 s as well: a slow server was cut off every 3 s (live)
+        await this.extensions.ask(own.app, "go", { win: own.win, url });
+      }
     } catch { /* the page is read as it is */ }
     return true;
   }
