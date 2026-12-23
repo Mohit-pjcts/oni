@@ -1731,3 +1731,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - The app a script talks to is now started first, hidden and behind everything. Not as a second try after the error: that could create an event twice.
 - Reading it takes 2 to 5 s, which is Calendar itself. Its scripting also does not list later dates of a repeating event; reading through EventKit would
   do both better, but needs Mohit to allow calendar access for a helper once.
+
+## 113. Search boxes of several lines, and pages described in part (2026-12-23)
+
+- DuckDuckGo's search box is a text area that shows "Search privately". It was taken for a text someone wrote, which is never touched. A web page's text
+  area that is named a search (and not a message box) counts as a search field now. Notes and message boxes are protected as before.
+- The Hong Kong Observatory's page was described with 45 of its 1,672 elements for 20 s. When the model waits twice in a row, the page is shown anew.
+- Between 19 and 21 December the memory pass failed about 800 times, once a minute, because Claude's login had expired. Nothing to change: since
+  22 December an expired login counts as an outage and background work waits (checked with the same message).

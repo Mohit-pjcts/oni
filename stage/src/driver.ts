@@ -1,6 +1,7 @@
 // CliDriver: every action is one `cua-driver call <tool> '<json>'` subprocess.
 // Why a subprocess per call: ~0.02 s overhead, every call is its own daemon connection (so two agents observe in
 // parallel), it survives daemon restarts, and every logged call can be pasted into a terminal and replayed.
+import { MESSAGE_FIELD } from "./compile.ts";
 import type {
   ActionResult, AppInfo, AxElement, Channel, Driver, DriverErrorCode, AgentName, Observation, Rect, WindowRaw, WindowRef,
 } from "./contracts.ts";
@@ -115,12 +116,15 @@ export function fromFastRead(r: FastRead): { elements: AxElement[]; markdown: st
   r.elements.forEach((e, i) => {
     if (e.r === "AXWebArea" || (e.p !== undefined && page.has(e.p))) page.add(i);
     const number = e.r === "AXIncrementor" && page.has(i); // a field for a number: text goes into it like into any other
+    // a search box of several lines (Google, DuckDuckGo) is a search box, not a text that someone wrote
+    const search = e.r === "AXTextArea" && page.has(i) && (e.t ?? "").length <= 60 && /\bsearch\b/i.test(e.t ?? "") && !MESSAGE_FIELD.test(e.t ?? "");
+    const role = number ? "AXTextField" : search ? "AXSearchField" : e.r;
     const value = e.v ?? e.h; // an empty field shows its prompt
     const flat = (s: string) => s.replace(/\s*\n\s*/g, " ");
     lines.push(`${"  ".repeat(e.d)}- ${e.x ? "" : `[${i}] `}${e.r}${e.t ? ` "${flat(e.t)}"` : ""}${value ? ` = "${flat(value)}"` : ""}${e.n ? ` (${flat(e.n)})` : ""}`);
     if (e.x) return;
     elements.push({
-      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role: number ? "AXTextField" : e.r, ...(number ? { native: e.r } : {}), label: e.t ?? e.n ?? (number ? undefined : e.v), value,
+      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role, ...(role === e.r ? {} : { native: e.r }), label: e.t ?? e.n ?? (number ? undefined : e.v), value,
       frame: e.f ? { x: e.f[0], y: e.f[1], w: e.f[2], h: e.f[3] } : undefined, actions: e.a,
     });
   });
@@ -331,7 +335,7 @@ export class CliDriver implements Driver {
   private async cuaToken(agent: AgentName, w: WindowRef, token: string): Promise<string | undefined> {
     const was = this.seen.get(token);
     if (!token.startsWith("fast:")) return token;
-    return was && matchSeen((await this.observeCua(agent, w)).elements, was)?.token;
+    return was && matchSeen((await this.observeCua(agent, w)).elements, { ...was, role: was.native ?? was.role })?.token;
   }
 
   private gone(what: string): ActionResult {

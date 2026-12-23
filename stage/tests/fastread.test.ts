@@ -75,3 +75,13 @@ test("controls with the same name say which one they are; the name the plan uses
   expect(controlFor({ do: "click", ref: 3, name: "(about) (the 2nd one)" }, seen.refs, seen.names)).toBe(3);
   expect(seen.names.get(3)).toBe("(about)");
 });
+
+test("a page's search box of several lines is a search field; a message box or a note is not", () => {
+  const row = (r: string, t: string, p: number | undefined, d: number) => ({ r, t, p, d, a: [] }) as unknown as FastRow;
+  const { elements } = fromFastRead({ snap: 1, truncated: false, ms: 1, elements: [
+    row("AXWindow", "Page", undefined, 0), row("AXTextArea", "Search notes", 0, 1), row("AXWebArea", "Page", 0, 1),
+    row("AXTextArea", "Search with DuckDuckGo", 2, 2), row("AXTextArea", "Search or type a message", 2, 2), row("AXTextArea", "Your review", 2, 2), row("AXIncrementor", "Amount", 2, 2),
+  ] });
+  expect(elements.map((e) => e.role)).toEqual(["AXWindow", "AXTextArea", "AXWebArea", "AXSearchField", "AXTextArea", "AXTextArea", "AXTextField"]);
+  expect(elements[3]!.native).toBe("AXTextArea");
+});

@@ -349,6 +349,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   };
   /** is there a page in the window by now? */
   const described = async () => (await driver.observe(agent, win)).elements.some((e) => e.role === "AXWebArea");
+  let waitedAt = -1; // the turn in which the model last asked to wait
   let byAddress = false; // the last click was made by opening the link's address (src/links.ts)
   const blankSites = ctx.blankSites ?? new BlankSites();
   /** a click on a link left the page out of view without a description: this site's links are opened by address from now on */
@@ -1094,7 +1095,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         continue;
       }
     }
-    if (piloting && plan![planPos]?.action === "wait") { planPos++; await reacted(obs, 900); continue; }
+    if (piloting && plan![planPos]?.action === "wait") {
+      planPos++;
+      // a page out of view can stay described in part only (live: 45 of 1,672 elements for 20 s): waited for once in vain, it is shown anew
+      if (waitedAt === pilotTurns - 1 && ctx.wakeOwn && win.windowId === ownId) await ctx.wakeOwn(win.windowId, described);
+      waitedAt = pilotTurns;
+      await reacted(obs, 900);
+      continue;
+    }
     if (piloting) printBefore = fingerprint(obs, task.goal);
     // a planned open_url needs no decision: the code opens the address without the keyboard
     if (planActive() && plan![planPos]?.action === "open_url" && !(BROWSERS.test(task.app) || URL_APPS.test(task.app))) {
@@ -1778,7 +1786,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           if (signal.aborted) return finish("stopped", "stopped by the user"); // writing takes seconds
         }
         if (!text) { desc = "blocked: nothing to type"; break; }
-        if (secretText(text) || placeholderText(text) || (placeholder && norm(text) === norm(purpose)))
+        if (secretText(text) || placeholderText(text) || (placeholder && norm(text) === norm(purpose) && !norm(task.goal).includes(norm(text))))
           return finish("not_achieved", "blocked: secret or field prompt");
         const typed = text;
         // what to say does not go where the person is chosen (live: "Hi." went into Instagram's "To:")
