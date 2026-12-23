@@ -22,6 +22,9 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` 
 /** long text keeps both ends: what comes right before a control often says whose it is ("… by Marilyn Monroe" [325] "(about)") */
 const middle = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 150)} … ${s.slice(-140)}` : s);
 
+/** 1st, 2nd, 3rd, 11th */
+const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
 /**
  * The window as numbered text. In a browser only the PAGE is shown (plus what the browser itself is asking): the tab strip
  * and toolbar say nothing about the job, and live, 26 open tabs filled the whole list so the page's own button was never seen.
@@ -34,7 +37,7 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
   const names = new Map<number, string>(); // what each control was called in the outline: the history uses the same words
   const rows = namesOfRows(els);
   const shown = controlsOf(els, goal);
-  const lines: { s: string; keep: number }[] = [];
+  const lines: { s: string; keep: number; called?: string; mark?: string }[] = [];
   const goalWords = new Set(words(goal));
   let run: string[] = [];
   let last = "";
@@ -88,10 +91,15 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
         : value && value !== name ? ` = "${cut(value, 80)}"` : "";
     refs.set(e.index, e);
     names.set(e.index, cut(name || "no label", 80));
-    lines.push({ s: `[${e.index}] ${ROLE_WORDS[e.role] ?? e.role.replace(/^AX/, "").toLowerCase()} "${cut(name || "no label", 140)}"${state}`, keep: field ? 3 : 0 });
+    lines.push({ s: `[${e.index}] ${ROLE_WORDS[e.role] ?? e.role.replace(/^AX/, "").toLowerCase()} "${cut(name || "no label", 140)}"${state}`, keep: field ? 3 : 0, called: `${e.role} ${name}` });
     last = name;
   }
   flush();
+  // controls with the same name say which of them they are: of ten "(about)" links the model took the wrong one for "the
+  // third quote" in half of its answers, and none with this (replayed 42 times each, 23 Dec 2026)
+  const many = new Map<string, typeof lines>();
+  for (const l of lines) if (l.called) many.set(l.called, [...(many.get(l.called) ?? []), l]);
+  for (const same of many.values()) if (same.length > 1) same.forEach((l, i) => { l.mark = ` (the ${nth(i + 1)} one)`; });
   let size = lines.reduce((a, l) => a + l.s.length + 1, 0);
   if (size > max) {
     // a word of the goal counts by how rare it is here: on a page about X every line says X, and the one that says
@@ -112,12 +120,12 @@ export function outline(obs: Observation, goal: string, max = OUTLINE_MAX): { te
     lines.forEach((l, i) => {
       if (gone.has(i)) { skipped++; return; }
       if (skipped) { out.push(`… (${skipped} lines left out)`); skipped = 0; }
-      out.push(l.s);
+      out.push(l.s + (l.mark ?? ""));
     });
     if (skipped) out.push(`… (${skipped} lines left out)`);
     return { text: out.join("\n"), refs, names };
   }
-  return { text: lines.map((l) => l.s).join("\n"), refs, names };
+  return { text: lines.map((l) => l.s + (l.mark ?? "")).join("\n"), refs, names };
 }
 
 const SYSTEM =
@@ -214,6 +222,15 @@ export function searchAddress(els: AxElement[], words: string): string | undefin
   // only the plain web search of Google, never its mail or documents
   if (!host || !words.trim() || /^(mail|docs|drive|calendar|photos|accounts|music|studio)\./.test(host)) return undefined;
   return SEARCHES.find(([re]) => re.test(host))?.[1](encodeURIComponent(words.trim()), host);
+}
+/** what opening such an address did, in the words of the plan it stands for: told only "open …", the model searched again */
+export function searchDone(url: string): string {
+  let u: URL;
+  try { u = new URL(url); } catch { return ""; }
+  const host = u.hostname.toLowerCase();
+  const words = ["search", "search_query", "q", "k"].map((k) => u.searchParams.get(k)).find(Boolean);
+  if (!words || SEARCHES.find(([re]) => re.test(host))?.[1](encodeURIComponent(words), host) !== url) return "";
+  return ` (this typed "${words}" in the site's search box and pressed Enter: the search is done)`;
 }
 /** "type X in the site's search box, press Enter" becomes "open the site's search for X" */
 export function searchByAddress(steps: PilotStep[], els: AxElement[]): PilotStep[] {

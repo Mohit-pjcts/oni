@@ -104,7 +104,7 @@ async function waitForWindow(driver: Driver, appName: string, pred: (w: WindowRe
   while (Date.now() - t0 < ms) {
     const ws = (await windowsOf(driver, appName)).filter(pred);
     if (ws.length) return ws[0]!;
-    await Bun.sleep(400);
+    await Bun.sleep(120);
   }
   return null;
 }
@@ -146,6 +146,12 @@ export async function screenLocked(): Promise<boolean> {
 export async function frontApp(): Promise<string> {
   const p = Bun.spawn(["osascript", "-e", 'tell application "System Events" to get name of first process whose frontmost is true'], { stdout: "pipe", stderr: "ignore" });
   return (await new Response(p.stdout).text()).trim();
+}
+/** whether an app is the one in front: 16 ms, where the name of the front app takes 180 ms */
+export async function isInFront(app: AppInfo): Promise<boolean> {
+  const run = async (args: string[]) => new Response(Bun.spawn(["/usr/bin/lsappinfo", ...args], { stdout: "pipe", stderr: "ignore" }).stdout).text();
+  const id = (await run(["info", "-only", "bundleid", (await run(["front"])).trim()])).match(/bundleID="([^"]+)"/i)?.[1];
+  return id ? id.toLowerCase() === app.bundle_id.toLowerCase() : (await frontApp()) === app.name;
 }
 /** seconds since the user last touched the keyboard, mouse or trackpad (0 when it cannot be read: assume they are there) */
 export async function userIdle(): Promise<number> {
@@ -267,6 +273,10 @@ export function checkUrl(raw: string, appName: string): { ok: true; url: string 
   return { ok: true, url: url.href };
 }
 
+/** the quick way to open a page brings a Chromium browser to the front for a moment (the other way takes 5 s). Only when the
+ * user has not touched the Mac for this long, so that it never takes a key they are typing; their app is put back after */
+const HANDS_OFF_S = 4;
+
 /**
  * open one or more URLs (space-separated) in a browser WITHOUT the keyboard (keys are often refused in background
  * browsers). newWindow: Chromium browsers get a fresh window with all URLs as tabs. If the browser grabs the front,
@@ -282,24 +292,24 @@ export async function openUrl(driver: Driver, agent: AgentName, app: AppInfo, ur
   }
   if (!urls.length) throw new Error("no address to open");
   const full = urls[0]!;
-  const before = new Map((await windowsOf(driver, app.name)).map((w) => [w.windowId, w.title] as const));
-  const wasFront = await frontApp();
+  const [had, wasFront] = await Promise.all([windowsOf(driver, app.name), frontApp()]);
+  const before = new Map(had.map((w) => [w.windowId, w.title] as const));
   let quick = false;
   if (newWindow && CHROMIUM.test(app.name)) await driver.launchApp(agent, app.bundle_id, [], { newInstance: true, args: ["--new-window", ...urls] });
-  else if (driver.openQuick && urls.every((u) => /^https?:/i.test(u)) && (!CHROMIUM.test(app.name) || wasFront === app.name || (await userIdle()) > 60)) { await driver.openQuick(app.bundle_id, urls); quick = true; }
+  else if (driver.openQuick && urls.every((u) => /^https?:/i.test(u)) && (!CHROMIUM.test(app.name) || wasFront === app.name || (await userIdle()) > HANDS_OFF_S)) { await driver.openQuick(app.bundle_id, urls); quick = true; }
   else await driver.launchApp(agent, app.bundle_id, urls);
   // a new window, or an existing one whose title changed (the URL opened in a tab there), or, for a folder, a window
   // already showing it (Finder just brings an existing window forward: no new window, no title change)
   const folder = full.startsWith("/") ? full.replace(/\/+$/, "").split("/").pop() : undefined;
   // an app's own link (maps://, stocks://) opens in its existing window, often without a title change: don't wait long
   const appLink = /^(maps|stocks):/i.test(full);
-  const w = await waitForWindow(driver, app.name, (x) => !before.has(x.windowId) || before.get(x.windowId) !== x.title || (!!folder && x.title === folder), appLink || quick ? 1500 : 6000); // (a quick open shows its tab at once; only a page with the same title as the last one waits this out)
-  let all = await windowsOf(driver, app.name);
+  const w = await waitForWindow(driver, app.name, (x) => !before.has(x.windowId) || before.get(x.windowId) !== x.title || (!!folder && x.title === folder), appLink || quick || (had.length > 0 && !newWindow) ? 1500 : 6000); // (its tab shows at once; only a page with the same title as the last one waits this out)
+  let [all, took] = await Promise.all([windowsOf(driver, app.name), wasFront && wasFront !== app.name ? isInFront(app) : false]);
   if (!all.length && (await restoreMinimized(app.name))) all = await windowsOf(driver, app.name); // it opened in a minimised window
   const pick = w ?? (folder ? all.find((x) => x.title === folder) : undefined) ?? all[0];
   if (!pick) throw new Error(`${app.name} did not open ${full} in any window it could read (is it minimised?)`);
   let tookFront = false;
-  if (wasFront && wasFront !== app.name && (await frontApp()) === app.name) {
+  if (took) {
     tookFront = true;
     await activate(wasFront); // the browser stole the front: give it back
   }

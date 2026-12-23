@@ -183,18 +183,23 @@ export interface Front {
   restore(app: string | undefined): Promise<void>;
 }
 
+/** the app's name in what `lsappinfo info -only name` prints: `"LSDisplayName"="Finder"`, or since macOS 27 `"Finder" ASN:…` */
+export const frontName = (info: string): string | undefined => info.match(/"LSDisplayName"="([^"]+)"/)?.[1] ?? info.match(/^\s*"([^"]+)" ASN:/)?.[1];
+
 export const macFront: Front = {
   async current() {
     try {
       const asn = Bun.spawnSync(["lsappinfo", "front"]).stdout.toString().trim();
       if (!asn) return undefined;
       const info = Bun.spawnSync(["lsappinfo", "info", "-only", "name", asn]).stdout.toString();
-      return info.match(/"LSDisplayName"="([^"]+)"/)?.[1];
+      return frontName(info);
     } catch { return undefined; }
   },
   async bring(app) {
     Bun.spawnSync(["open", "-a", app]);
-    await new Promise((r) => setTimeout(r, 900));
+    const t0 = performance.now();
+    while (performance.now() - t0 < 900 && (await macFront.current()) !== app) await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150)); // in front, and ready to take a click
   },
   async restore(app) {
     if (!app) return;

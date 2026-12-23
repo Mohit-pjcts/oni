@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
@@ -396,9 +396,13 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           if (r && !blockedBy(r)) task.counts.actions++;
         }
       } else update("waiting for the page to load");
-      await sleep(attempt === 2 ? 2000 : 1000);
-      const again = await driver.observe(agent, win, slowOpts);
-      title = (await liveTitle()) ?? title;
+      const end = performance.now() + (attempt === 2 ? 2000 : 1000);
+      let again = o;
+      do {
+        await sleep(150);
+        again = await driver.observe(agent, win, slowOpts);
+        title = (await liveTitle()) ?? title;
+      } while (performance.now() < end && !signal.aborted && !(again.elements.length && matches(again, title)));
       if (again.elements.length) o = { ...again, window: { ...again.window, title: title ?? again.window.title } };
     }
     return o;
@@ -495,6 +499,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const web = BROWSERS.test(task.app);
     const t = performance.now();
     let print = fingerprint(o, task.goal);
+    let since = t; // how long it has looked like this
     let woken = false;
     // an address was opened: only another title means its page is here (live: a menu closing on the old page passed for it)
     const titled = (x: string | undefined) => x?.slice(x.lastIndexOf("#") + 1);
@@ -504,11 +509,13 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // the read just taken already shows the next page, and the browser has stopped loading: another read says the same (0.7 s)
     if (web && acted && print !== printBefore && arrived(print) && pageReady(o) && !pageLoading(o)) return o;
     while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
-      await sleep(web ? 200 : 120);
+      await sleep(web ? 100 : 120);
       const n = await driver.observe(agent, win, slowOpts);
       if (!n.elements.length) continue;
       const now = fingerprint(n, task.goal);
-      const same = now === print;
+      if (now !== print) since = performance.now();
+      // a page still loading can stand still for a moment between two parts of it: the same twice is not enough
+      const same = now === print && (!web || !pageLoading(n) || performance.now() - since > 300);
       if (process.env.STAGE_LIVE_LOG) console.log(`  settle +${Math.round(performance.now() - t)} read ${n.ms} ms, ${n.elements.length} elements, same ${same}, changed ${now !== printBefore}, loading ${pageLoading(n)}, ready ${pageReady(n)}`);
       print = now; o = n;
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
@@ -529,6 +536,16 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (same && (!acted || (now !== printBefore && arrived(now)) || performance.now() - t > patience)) break;
     }
     return o;
+  };
+  /** wait until a page shows something else, or `ms` have gone by; an app's window is slower to read, so there it is just the time */
+  const reacted = async (o: Awaited<ReturnType<Driver["observe"]>>, ms: number) => {
+    if (!BROWSERS.test(task.app)) return sleep(ms);
+    const was = fingerprint(o, task.goal), end = performance.now() + ms;
+    while (performance.now() < end && !signal.aborted) {
+      await sleep(120);
+      const n = await driver.observe(agent, win, slowOpts);
+      if (n.elements.length && fingerprint(n, task.goal) !== was) return;
+    }
   };
   // live mode: nothing said so far is left to do (it starts by listening), something was done since the last look, and what
   // the pilot last had to say
@@ -735,7 +752,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   // a dropdown opened while its app is in the background is shut by bringing the app forward afterwards, and its entries
   // then ignore a press (Outlook's Attach File menu, live 24 Oct 2026); opened while the app is already in front it stays
   // open and an entry can be picked. So a goal with a dropdown brings its app forward FIRST (counted, put back at the end)
-  if (allowForeground && wantsMenu(task.goal)) {
+  // (Safari opens and picks one from behind: FastLane.swift, "choose")
+  if (allowForeground && wantsMenu(task.goal) && !/safari/i.test(task.app)) {
     const front = ctx.saveDeps?.front ?? macFront;
     const was = await front.current();
     if (was !== task.app) {
@@ -846,6 +864,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const hits = clicksMade.filter((c) => c.ok && labelInGoal(task.goal, c.label));
       const last = clicksMade[clicksMade.length - 1];
       const named = new Set(hits.map((c) => compact(c.label.split(",")[0]!)));
+      // a browser: the page that the last click opens may still be on its way (its Reload button turning into Stop is a
+      // change too): look until it is there
+      if (last?.ok && labelInGoal(task.goal, last.label) && named.size >= clickWanted && !clickSettled && printBefore !== undefined && BROWSERS.test(task.app)) {
+        clickSettled = true;
+        update("waiting for the page");
+        await settle(obs, true);
+        continue;
+      }
       if (last && last.ok && labelInGoal(task.goal, last.label) && named.size >= clickWanted && sig !== last.sigBefore) {
         const what = [...new Set(hits.map((c) => `'${c.label.split(",")[0]!.trim()}'`))].join(", then ");
         log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "verify", detail: `clicks made → achieved: clicked ${what}, and the window changed (checked in code)`, costUsd: 0, ms: 0 });
@@ -933,7 +959,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         continue;
       }
     }
-    if (piloting && plan![planPos]?.action === "wait") { planPos++; await sleep(900); continue; }
+    if (piloting && plan![planPos]?.action === "wait") { planPos++; await reacted(obs, 900); continue; }
     if (piloting) printBefore = fingerprint(obs, task.goal);
     // a planned open_url needs no decision: the code opens the address without the keyboard
     if (planActive() && plan![planPos]?.action === "open_url" && !(BROWSERS.test(task.app) || URL_APPS.test(task.app))) {
@@ -1052,7 +1078,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         acted = `open ${url} FAILED: ${String(e?.message ?? e).slice(0, 120)}`;
       }
       log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: p.items, decision: codeDecision("open_url"), acted, results: [], ms: { observe: obs.ms, decide: 0, act: Math.round(performance.now() - t1) } });
-      prev.push(acted);
+      prev.push(acted.includes("FAILED") ? acted : acted + searchDone(url));
       planPos++;
       if (task.app === "Maps" && /daddr=/.test(url)) {
         // a background Maps window takes 3-11 s to show a new route, and shows the OLD route's time meanwhile: wait for
