@@ -150,7 +150,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
         const hub = agents.nodes.find((n) => n.id === id);
         if (!hub) return [];
         const tools = agents.nodes.filter((n) => n.kind === "tool" && n.group === hub.group);
-        return [{ host, id, label, group: hub.group, tools: tools.length ? tools : [hub] }];
+        return [{ host, id, label, tools: tools.length ? tools : [hub] }];
       }));
       measure(); sync(); view.settle();
       stage.current?.classList.add("is-ready"); setBare(!next.noteIds.length);

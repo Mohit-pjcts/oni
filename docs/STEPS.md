@@ -1471,3 +1471,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Based this on the dense map and Calendar fixes, excluding the illustrated redesign. Increased monochrome tool glyphs from 22 to 28 px at default size and strengthened contrast without reducing the 48 px targets.
 - Phone chat starts without mounting the map. The header opens it on demand and closing it releases the renderer. Desktop retains the map alongside chat.
 - In the 390 × 844 Chrome demo the gap above chat fell from 101 px to zero and startup vault graph requests fell from one to zero. Opening the map still loaded the graph. TypeScript, served build and 14 focused browser checks passed, including the dense map, Stage, note links and sizes.
+
+## 94. Map tools are words, not icons (2026-12-23)
+
+- Mohit dislikes the icons and asked for performance and visibility, not decoration. Each tool is now one large button with its name;
+  no name is dropped for lack of room any more. Spaces have bold names on a solid backing, folders quieter ones.
+- Measured on the real data: the page was already quick (chat in 0.17 s, a page change under 0.03 s, 0.3% idle processor time), so no
+  speed is claimed for the desktop. A phone gains 101 px of conversation and no longer loads the map until it is opened.
+- The illustrated redesign (`atlas-illustrated`) was turned down and is not merged.

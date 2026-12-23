@@ -185,7 +185,7 @@ export class MapView {
         land.x0 = Math.min(land.x0, xy[2 * i]); land.x1 = Math.max(land.x1, xy[2 * i]); land.y0 = Math.min(land.y0, xy[2 * i + 1]); land.y1 = Math.max(land.y1, xy[2 * i + 1]);
       }
       // Above its northernmost note, clear of the dots.
-      const name = add("button", "map-territory", t.label, (t.label.length * 11.6 + 14) * rem, 24 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
+      const name = add("button", "map-territory", t.label, (t.label.length * 11.6 + 14) * rem, 24 * rem, { at: () => [x, land.y0], rank: (t.space ? 1500 : 1000) + Math.min(499, t.nodes.length), when: () => true, below: -25 * rem, land });
       const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
       labels.set(el, name); this.labelSizes.observe(el);
       el.type = "button";
@@ -196,9 +196,10 @@ export class MapView {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
       if (n.kind === "port") {
         // The camera positions the host. React owns its button and tool list.
-        const port = add("span", "map-port", "", Math.max(54, n.label.length * 8.1 + 6) * rem, 64 * rem,
-          { at, rank: PORT_RANK, when: () => true, below: -20 * rem });
+        const port = add("span", "map-port", "", (n.label.length * 9 + 24) * rem, 44 * rem,
+          { at, rank: PORT_RANK, when: () => true, below: 0 });
         port.el = port.make();
+        labels.set(port.el, port); this.labelSizes!.observe(port.el);
         ports.set(n.id, port.el);
       }
       else if (n.kind === "note") add("span", "map-note", n.label, n.label.length * 7.2 * rem + 8, 18 * rem, { at, rank: n.r, when: (z) => z > 1.55, below: 8 });
@@ -209,7 +210,6 @@ export class MapView {
   private placeNames(): void {
     const { x: vx, y: vy, s } = this.view, W = this.screen.width, H = this.screen.height, zoom = s / this.whole;
     const taken: Rect[] = [];
-    const captions: { name: Name; icon: Rect; full: Rect }[] = [];
     const edge = W - this.insets.right + (this.insets.right > 60 ? 42 : 0);
     const order = new Map([...this.lit].map((i, k) => [i, k] as const)), nodeOf = this.nodeOf, turn = (n: Name) => { const i = nodeOf.get(n); return i === undefined ? Infinity : order.get(i) ?? Infinity; };
     // Off-screen names are dropped before the sort: on a big Vault that is nearly all of them.
@@ -235,27 +235,28 @@ export class MapView {
       const free = (box: Rect) => !taken.some((o) => clash(o, box));
       let b = boxAt(x, y);
       if (n.rank === PORT_RANK) {
-        // Only the touch target is fixed. Decide on the caption once the land has names.
-        const half = n.h * 0.375;
-        if (x < 0 || x > edge || y < this.insets.top || y + 2 * half > H - this.insets.bottom + 8) continue;
-        x = clamp(x, half + 2, edge - half - 2);
-        b = [x - half, y, x + half, y + 2 * half];
-        if (!free(b)) continue;
-        captions.push({ name: n, icon: b, full: boxAt(x, y) });
+        const top = this.insets.top, bottom = H - this.insets.bottom + 8 - n.h;
+        if (x < 0 || x > edge || y < top - n.h || y > bottom + n.h) continue;
+        x = clamp(x, n.w / 2 + 2, edge - n.w / 2 - 2);
+        // Centred on its harbour, or under the number of the step that used it; a neighbour in the way moves it up or down.
+        const home = lit ? y + 15 : y - n.h / 2;
+        const at = [0, 1, -1, 2, -2].map((k) => clamp(home + k * (n.h / 2 + 2), top, bottom)).find((ty) => free(boxAt(x, ty)));
+        if (at === undefined) continue;
+        y = at; b = boxAt(x, y);
       } else if (land) {
         const top = vy + land.y0 * s, bottom = vy + land.y1 * s;
         const mid = (top + bottom - n.h) / 2;
         const inside = (land.x1 - land.x0) * s > n.w * 0.8 && bottom - top > n.h * 2.4;
         // Prefer the original anchor, then nearby bands and short sideways shifts.
         const bands = [inside ? mid : y, inside ? y : bottom + 4, inside ? bottom + 4 : mid, top, bottom - n.h];
-        // Try the edges of nearby obstacles, leaving at most one extra row
-        // between a label and its land. Keep the anchor within the label width.
-        const xs = [x], minY = Math.max(this.insets.top, top - 2 * n.h - 4);
-        const maxY = Math.min(H - this.insets.bottom - n.h, bottom + n.h + 4);
+        // Try the edges of nearby obstacles, leaving at most two rows
+        // between a label and its land. The nearest free place wins.
+        const xs = [x], minY = Math.max(this.insets.top, top - 3 * n.h - 4);
+        const maxY = Math.min(H - this.insets.bottom - n.h, bottom + 2 * n.h + 4);
         if (minY > maxY || n.w + 4 > edge) continue;
         const obstacles = pins.length ? taken.concat(pins) : taken;
         for (const [left, above, right, below] of obstacles) {
-          if (right < x - n.w || left > x + n.w || below < minY || above > maxY + n.h) continue;
+          if (right < x - 1.3 * n.w || left > x + 1.3 * n.w || below < minY || above > maxY + n.h) continue;
           xs.push(left - n.w / 2 - 1, right + n.w / 2 + 1);
           bands.push(below + 1, above - n.h - 1);
         }
@@ -263,7 +264,7 @@ export class MapView {
         let best = Infinity;
         for (const candidate of xs) {
           const cx = clamp(candidate, n.w / 2 + 2, edge - n.w / 2 - 2);
-          if (Math.abs(cx - x) > n.w / 2) continue;
+          if (Math.abs(cx - x) > n.w * 0.8) continue;
           for (const ty of bands) {
             if (ty < minY || ty > maxY) continue;
             const distance = (cx - x) ** 2 + (ty - bands[0]) ** 2;
@@ -285,12 +286,6 @@ export class MapView {
       n.el ??= n.make();
       n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
       n.el.classList.toggle("is-lit", lit);
-    }
-    for (const { name, icon, full } of captions) {
-      const compact = full[0] < 2 || full[2] > edge || full[3] > H - this.insets.bottom + 8 ||
-        taken.some((o) => o !== icon && clash(o, full));
-      name.el?.classList.toggle("is-compact", compact);
-      if (!compact) taken.push(full);
     }
     for (const n of this.names) if (n.on !== show.has(n)) { n.on = !n.on; n.el?.classList.toggle("is-on", n.on); }
     if (this.hover >= 0) {

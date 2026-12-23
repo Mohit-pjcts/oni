@@ -38,24 +38,16 @@
 .map-empty { position: absolute; top: 46%; left: 0; width: calc(var(--free, 50vw) * 0.56); margin-left: calc(var(--free, 50vw) * 0.2); text-align: center; font-size: var(--text-m); color: var(--ink-2); }
 .map-name { position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.22s, visibility 0.22s; color: var(--map-name); line-height: 1.25; }
 .map-name.is-on { opacity: 1; visibility: visible; }
-.map-territory { font-size: 0.9375rem; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; font-variation-settings: var(--lettered); padding: 2px 4px; border-radius: 3px; pointer-events: auto; text-shadow: 0 0 3px var(--land-2), 0 0 3px var(--land-2), 0 0 6px var(--land-2); }
-.map-territory:disabled { pointer-events: none; font-weight: 500; } .map-territory:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
+.map-territory { font-size: 1rem; font-weight: 700; letter-spacing: 0.02em; color: var(--ink); font-variation-settings: var(--lettered); padding: 0.125rem 0.4375rem; border-radius: var(--radius-s); pointer-events: auto; background: color-mix(in oklab, var(--sea) 86%, transparent); }
+.map-territory:disabled { pointer-events: none; font-size: 0.875rem; font-weight: 500; letter-spacing: 0; background: color-mix(in oklab, var(--sea) 66%, transparent); } .map-territory:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
 .map-note { font-size: var(--text-xs); text-shadow: 0 0 3px var(--land-1), 0 0 4px var(--land-1); }
-.map-port button {
-  display: grid; justify-items: center; gap: 0.1875rem; min-width: var(--target); min-height: var(--target);
-  font-size: var(--text-s); font-weight: 550; color: var(--ink); text-shadow: 0 0 4px var(--sea), 0 0 6px var(--sea);
-}
+.map-note.is-lit { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; padding: 0 0.375rem; border-radius: var(--radius-s); background: color-mix(in oklab, var(--sea) 86%, transparent); text-shadow: none; }
+
+/* A tool is a word you can press: no picture to learn. */
+.map-port button { min-height: 2.75rem; padding: 0 0.75rem; font-size: 1rem; font-weight: 600; color: var(--ink); background: var(--raised); border: 1px solid var(--rule-2); border-radius: var(--radius-m); transition: background var(--quick), color var(--quick); }
 .map-port.is-on button { pointer-events: auto; }
-.map-port.is-compact .map-caption { display: none; }
-.map-port button > span:first-child {
-  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--rule-2);
-  border-radius: var(--radius-m); color: var(--ink); background: var(--raised); transition: background var(--quick), color var(--quick);
-}
-.map-port svg { width: 1.75rem; height: 1.75rem; stroke-width: 2; }
-.map-port button:is(:hover,:focus-visible) > span:first-child { background: var(--ink); color: var(--sea); }
-.map-port.is-lit button { color: var(--mark); font-weight: 650; }
-.map-port.is-lit button > span:first-child { border-color: var(--mark); background: var(--mark-wash); }
-.map-port.is-lit svg { visibility: hidden; }
+.map-port button:is(:hover, :focus-visible) { background: var(--ink); color: var(--sea); }
+.map-port.is-lit button:not(:hover, :focus-visible) { color: var(--mark); border-color: var(--mark); }
 .atlas-tools { display: grid; gap: var(--s4); overflow-wrap: anywhere; }
 .atlas-tools li + li { border-top: 1px solid var(--rule); padding-top: var(--s4); }
 .atlas-tools strong { display: block; font-size: var(--text-m); }
@@ -106,7 +98,7 @@
   .column::before { display: none; }
   .shell:not([data-view=map]) .ground { display: none; }
   .map-tools { left: auto; right: 1rem; bottom: 5.75rem; } .shell:not([data-view=map]) .map-tools { display: none; }
-  .map-territory { font-size: 0.8125rem; } .map-stage::after { display: none; }
+  .map-stage::after { display: none; }
   .phonebar { position: relative; z-index: 30; flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 0.25rem 0.25rem max(0.25rem, env(safe-area-inset-bottom)); background: var(--raised); border-top: 1px solid var(--rule); }
   .phonebar > button { display: grid; justify-items: center; align-content: center; gap: 0.125rem; min-height: 3.75rem; font-size: var(--text-xs); color: var(--ink-2); border-radius: var(--radius-m); } .phonebar > button svg { width: 1.625rem; height: 1.625rem; }
   .phonebar > button[aria-current] { background: var(--sunk); color: var(--ink); font-weight: 650; } .phonebar > button[aria-current] svg { stroke-width: 2.25; } .shell:has(.composer textarea:focus) > .phonebar { display: none; }

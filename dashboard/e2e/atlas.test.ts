@@ -10,6 +10,12 @@ it("opens tool details from the map without running a tool", async () => {
     const ports = page.locator(".map-port.is-on button");
     await ports.first().waitFor();
     expect(await ports.count()).toBeGreaterThan(8);
+    // Every tool says what it is, in words, at a size that can be read and pressed.
+    for (const { text, height, size } of await ports.evaluateAll((all) => all.map((el) => ({ text: el.textContent, height: Math.round(el.getBoundingClientRect().height), size: parseFloat(getComputedStyle(el).fontSize) })))) {
+      expect(text).toBeTruthy();
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(size).toBeGreaterThanOrEqual(16);
+    }
     const button = ports.first();
     const label = await button.textContent();
     await button.focus();
