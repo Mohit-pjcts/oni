@@ -224,11 +224,15 @@ export interface OnstageEntry {
 export interface LimitWindow { used: number; window_minutes: number | null; resets_at: number | null }
 
 /** GET /cost: what is left of each subscription and credit balance (src/oni/limits.py). */
+/** Oni's own limits (src/oni/caps.py): true is on. */
+export interface Caps { claude_five_hour: boolean; claude_week: boolean; codex: boolean; elevenlabs: boolean; runpod: boolean }
+
 export interface Limits {
   read_at: number;
   claude: { five_hour: number | null; seven_day: number | null; status: string; resets_at: number | null; seen_at: number | null; error?: string };
   codex: { five_hour?: LimitWindow | null; weekly?: LimitWindow | null; credits?: string | null; seen_at?: number; plan?: string | null; error?: string };
   elevenlabs: { used?: number; limit?: number; left?: number; tier?: string | null; resets_at?: number | null; floor?: number; error?: string };
+  caps: Caps;
   runpod: { month?: string; spent?: number; cap?: number; balance?: number; spend_per_hour?: number; account_error?: string; error?: string };
 }
 
@@ -318,6 +322,7 @@ export async function uploadFile(file: File): Promise<Attachment> {
 export const fetchStageRun = (runId: string) => json<StageRunDetail>(`/stage/runs/${encodeURIComponent(runId)}`);
 export const fetchUse = () => json<Use>("/cost/use");
 export const fetchLimits = (fresh = false) => json<Limits>(fresh ? "/cost?fresh=true" : "/cost");
+export const switchCap = (name: keyof Caps, on: boolean) => json<Caps>("/cost/caps", "PUT", { [name]: on });
 
 // ---- Board: a task is addressed by its ref ---------------------------------------------------
 export const fetchBoardTasks = () => json<BoardTask[]>("/board");

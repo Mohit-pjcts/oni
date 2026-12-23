@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from oni import caps
+
 if TYPE_CHECKING:
     from oni.outage import OutageMonitor
 
@@ -195,12 +197,17 @@ class UsageTracker:
             return True
         if self.claude_blocked():
             return True
-        return any(used is not None and used >= line for used, line in zip(self.snapshot.current(), BACKGROUND_DEFER_ABOVE, strict=True))
+        lines = zip(("claude_five_hour", "claude_week"), self.snapshot.current(), BACKGROUND_DEFER_ABOVE, strict=True)
+        return any(used is not None and used >= line and self._cap(name) for name, used, line in lines)
+
+    def _cap(self, name: str) -> bool:
+        """Is this limit of Oni's own on? Mohit switches them in the Cost tab (:mod:`oni.caps`)."""
+        return self._path is None or caps.on(self._path.parent, name)
 
     def should_defer_job(self) -> bool:
         """The same for a job Mohit asked for, which Codex can do while Claude cannot. Claude merely being busy (the 70%
         rule) still means waiting: that passes by itself within hours."""
-        return self.should_defer_background() and not (self.codex_answers() and self.codex.spare)
+        return self.should_defer_background() and not (self.codex_answers() and (self.codex.spare or not self._cap("codex")))
 
 
 def is_rate_limit_error(message_error: str | None, api_error_status: int | None) -> bool:

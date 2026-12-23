@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import CostPanel, { ago, resetsIn, usd } from "./CostPanel";
 
 const now = 1_800_000_000;
+const allOn = { claude_five_hour: true, claude_week: true, codex: true, elevenlabs: true, runpod: true };
 
 describe("CostPanel", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -18,6 +19,7 @@ describe("CostPanel", () => {
       codex: { five_hour: { used: 0.87, window_minutes: 300, resets_at: t + 7200 }, weekly: { used: 0.14, window_minutes: 10080, resets_at: null }, seen_at: t },
       elevenlabs: { error: "ElevenLabs refused the balance check (401)." },
       runpod: { month: "2026-12", spent: 1.5, cap: 20, balance: 4.25, spend_per_hour: 0 },
+      caps: allOn,
     };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).includes("/cost/use") ? { since: null, today: {}, week: {} } : body)));
     const host = document.createElement("div");
@@ -35,6 +37,34 @@ describe("CostPanel", () => {
       expect(text).toContain("Nothing is counted yet.");
     } finally {
       act(() => root.unmount());
+    }
+  });
+
+  it("switches a cap at once, and asks before it lets RunPod spend without one", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const sent: unknown[] = [];
+    let caps = { ...allOn };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") { const change = JSON.parse(String(init.body)); sent.push(change); caps = { ...caps, ...change }; return Response.json(caps); }
+      return Response.json(String(url).includes("/cost/use") ? { since: null, today: {}, week: {} } : { read_at: 1, claude: { five_hour: 0.8, seven_day: 0.7 }, codex: {}, elevenlabs: {}, runpod: { spent: 1.5, cap: 20 }, caps });
+    }));
+    const host = document.createElement("div"), root = createRoot(host);
+    document.body.append(host);
+    const toggle = (label: string) => [...host.querySelectorAll<HTMLLabelElement>("label.switch")].find((l) => l.textContent?.includes(label))!.querySelector("input")!;
+    try {
+      await act(async () => root.render(<CostPanel />));
+      await act(async () => toggle("70% of the 5 hours").click());
+      expect(sent).toEqual([{ claude_five_hour: false }]);
+      expect(toggle("70% of the 5 hours").checked).toBe(false);
+      await act(async () => toggle("$20.00 a month").click());
+      expect(sent).toHaveLength(1);
+      expect(toggle("$20.00 a month").checked).toBe(true);
+      await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Switch it off")!.click());
+      expect(sent[1]).toEqual({ runpod: false });
+      expect(host.textContent).toContain("Spent this month, with no cap");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
     }
   });
 

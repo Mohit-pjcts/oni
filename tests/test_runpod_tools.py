@@ -4,6 +4,7 @@ import json
 import httpx
 import pytest
 
+from oni import caps
 from oni.tools import runpod_tools as rp
 from oni.tools.server import build_server
 
@@ -96,6 +97,17 @@ async def test_hard_cap_refuses_before_any_paid_call(setup):
     assert fake.requests == []  # failed closed with no API call at all
     out = await call(server, "runpod_run_job", endpoint_id="e1", input={}, max_cost_usd=5)
     assert out.startswith("Error: refused") and fake.requests == []
+
+
+async def test_without_the_cap_paid_work_runs_and_is_still_counted_until_it_is_switched_on_again(setup):
+    server, ctx, fake, _ = setup()
+    ctx.ledger.reserve("runpod", "earlier", 19.9, 20)
+    caps.switch(ctx.settings.data_dir, {"runpod": False})
+    assert "Pod pod1 started" in await call(server, "runpod_create_pod", image="img", max_hours=1)
+    assert ctx.ledger.month_total("runpod") > 20 and "switched the monthly cap off" in await call(server, "runpod_status")
+    caps.switch(ctx.settings.data_dir, {"runpod": True})
+    sent = len(fake.requests)
+    assert (await call(server, "runpod_create_pod", image="img", max_hours=1)).startswith("Error: refused") and len(fake.requests) == sent
 
 
 async def test_real_rate_above_estimate_that_breaks_the_cap_is_terminated_immediately(setup):

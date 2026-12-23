@@ -1,6 +1,7 @@
 """RunPod: GPU pods and serverless jobs under a hard monthly cap (PLAN decisions 9, adopted rules).
 
-Never asks per job (except on a tainted turn, see policy), but **fails closed on a $20/month cap**
+Never asks per job (except on a tainted turn, see policy), but **fails closed on a $20/month cap**, unless Mohit has
+switched that off in the Cost tab (:mod:`oni.caps`)
 (``RUNPOD_MONTHLY_CAP_USD``) through :class:`oni.spend.Ledger`:
 
 * Every paid action first *reserves* an estimate; a reservation that would pass the cap is refused.
@@ -23,6 +24,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import time
 import uuid
@@ -33,6 +35,7 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver import MCPServer
 
+from oni import caps
 from oni.config import get_settings
 from oni.db import connect
 from oni.spend import CapExceeded, Ledger
@@ -213,8 +216,13 @@ def _kind(filename: str) -> str:
 def register(server: MCPServer, ctx: ToolContext) -> None:
     api: RunPodApi = ctx.extras.get("runpod") or RunPodApi(ctx.extras.get("http_transport"))
     clock: Callable[[], float] = ctx.extras.get("clock", time.time)
-    cap = ctx.settings.runpod_monthly_cap_usd
-    dog: Watchdog = ctx.extras.get("watchdog") or Watchdog(api, ctx.ledger, cap, get_settings().db_path("runpod.sqlite"), clock)
+    limit = ctx.settings.runpod_monthly_cap_usd
+
+    def monthly_cap() -> float:
+        """What may be spent this month. Read for every paid call: Mohit can switch the cap off, and on again."""
+        return limit if caps.on(ctx.settings.data_dir, "runpod") else math.inf
+
+    dog: Watchdog = ctx.extras.get("watchdog") or Watchdog(api, ctx.ledger, limit, get_settings().db_path("runpod.sqlite"), clock)
     ctx.extras["watchdog"] = dog
     sleep = ctx.extras.get("sleep", asyncio.sleep)
 
@@ -223,7 +231,9 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         """RunPod spend this month against the hard cap, plus every running pod with its hourly rate
         and the time left before the watchdog terminates it."""
         spent = ctx.ledger.month_total(PROVIDER)
-        lines = [f"RunPod this month: ${spent:.2f} of ${cap:.2f} cap (${max(0.0, cap - spent):.2f} left)."]
+        cap = monthly_cap()
+        lines = [f"RunPod this month: ${spent:.2f}, and Mohit has switched the monthly cap off." if math.isinf(cap)
+                 else f"RunPod this month: ${spent:.2f} of ${cap:.2f} cap (${max(0.0, cap - spent):.2f} left)."]
         for p in dog.running():
             left = max(0, int((p["deadline"] - clock()) / 60))
             lines.append(f"- pod {p['pod_id']} '{p['name']}' {p['gpu']} ${p['cost_per_hr']:.2f}/h, {left} min until auto-terminate")
@@ -254,7 +264,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         est_rate = RATE_PER_HOUR.get(gpu, DEFAULT_RATE)
         ledger_id = f"pod-{uuid.uuid4().hex[:10]}"
         try:
-            ctx.ledger.reserve(PROVIDER, ledger_id, est_rate * max_hours, cap, note=f"pod {gpu} x{max_hours}h")
+            ctx.ledger.reserve(PROVIDER, ledger_id, est_rate * max_hours, monthly_cap(), note=f"pod {gpu} x{max_hours}h")
         except CapExceeded as exc:
             return f"Error: refused, {exc}."
         body: dict[str, Any] = {"name": f"{POD_PREFIX}{name}"[:60], "image": image, "gpu": {"id": gpu, "count": 1},
@@ -268,7 +278,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         rate = float(pod.get("cost") or pod.get("costPerHr") or est_rate)  # live API reports $/h as "cost"
         ctx.ledger.settle(ledger_id, rate * max_hours)  # the real rate replaces the table estimate
         dog.add_pod(pod_id, ledger_id, body["name"], gpu, rate, max_hours)
-        if ctx.ledger.month_total(PROVIDER) > cap:
+        if ctx.ledger.month_total(PROVIDER) > (cap := monthly_cap()):
             await dog.terminate(pod_id, "real hourly rate would exceed the monthly cap")
             return (f"Error: the pod's real rate (${rate:.2f}/h x {max_hours}h) would exceed the ${cap:.2f} monthly cap, "
                     "so it was terminated immediately.")
@@ -295,7 +305,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
             return "Error: max_cost_usd must be between 0 and 10."
         ledger_id = f"job-{uuid.uuid4().hex[:10]}"
         try:
-            ctx.ledger.reserve(PROVIDER, ledger_id, max_cost_usd, cap, note=f"serverless {endpoint_id}")
+            ctx.ledger.reserve(PROVIDER, ledger_id, max_cost_usd, monthly_cap(), note=f"serverless {endpoint_id}")
         except CapExceeded as exc:
             return f"Error: refused, {exc}."
         try:

@@ -17,7 +17,8 @@ from pathlib import Path
 import httpx
 from mcp.server.mcpserver import MCPServer
 
-from oni import pronunciation
+from oni import caps, pronunciation
+from oni.config import get_settings
 from oni.tools.context import ToolContext
 
 API = "https://api.elevenlabs.io/v1"
@@ -31,6 +32,11 @@ TIMEOUT_S = 120.0
 SFX_CREDITS_PER_SECOND = 40  # planning estimate; duration is capped below
 SFX_AUTO_CREDITS = 200
 MUSIC_CREDITS_PER_MINUTE = 1000  # UNVERIFIED planning estimate, deliberately high
+
+
+def held_back() -> int:
+    """The reserve, or nothing while Mohit has it switched off. Then only what the plan still includes can be used."""
+    return KEEP_CREDITS if caps.on(get_settings().data_dir, "elevenlabs") else 0
 
 
 class ElevenLabsError(Exception):
@@ -64,10 +70,10 @@ class ElevenLabs:
     async def guard(self, estimate: int) -> int:
         """Fail closed: refuse unless the estimate fits above the reserve. Returns the balance."""
         left = await self.credits_remaining()
-        if left - estimate < KEEP_CREDITS:
+        if left - estimate < (kept := held_back()):
             raise ElevenLabsError(
                 f"Not enough ElevenLabs credits: {left} left, this needs about {estimate}, and "
-                f"{KEEP_CREDITS} are held back for spoken replies. Overage is never used."
+                f"{kept} are held back for spoken replies. Overage is never used."
             )
         return left
 
@@ -105,7 +111,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     async def elevenlabs_credits() -> str:
         """How many ElevenLabs credits are left this month (Oni only ever uses included credits)."""
         try:
-            return f"{await api.credits_remaining()} ElevenLabs credits left (reserve held back: {KEEP_CREDITS})."
+            return f"{await api.credits_remaining()} ElevenLabs credits left (reserve held back: {held_back()})."
         except ElevenLabsError as e:
             return f"Error: {e}"
 

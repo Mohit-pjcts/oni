@@ -13,6 +13,9 @@ import os
 
 import httpx
 
+from oni import caps
+from oni.config import get_settings
+
 API = "https://api.elevenlabs.io/v1"
 DEFAULT_MIN_CREDITS = 3000  # about two minutes of conversation with headroom; below this the session is refused
 
@@ -38,6 +41,9 @@ async def credits_left(transport: httpx.AsyncBaseTransport | None = None) -> int
 
 
 def floor() -> int:
+    """Talk does not start below this. With the reserve switched off it runs to the last credit, never into overage."""
+    if not caps.on(get_settings().data_dir, "elevenlabs"):
+        return 1
     return int(os.environ.get("ONI_VOICE_MIN_CREDITS", DEFAULT_MIN_CREDITS))
 
 

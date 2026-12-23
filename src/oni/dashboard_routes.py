@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from oni import calendar_store, choice, diary_store, stage_history
+from oni import calendar_store, caps, choice, diary_store, stage_history
 from oni.config import Settings
 from oni.limits import Limits
 from oni.local_only import require_local_client
@@ -65,6 +65,17 @@ class CalendarEventPatch(BaseModel):
     end_date: str | None = None
     location: str | None = None
     weight: str | None = None
+
+
+class CapsPatch(BaseModel):
+    """What is left out stays as it is."""
+
+    model_config = ConfigDict(extra="forbid")
+    claude_five_hour: bool | None = None
+    claude_week: bool | None = None
+    codex: bool | None = None
+    elevenlabs: bool | None = None
+    runpod: bool | None = None
 
 
 class ModelPatch(BaseModel):
@@ -179,7 +190,12 @@ def build_dashboard_router(settings: Settings, trace: TraceStore, usage: UsageTr
 
     @router.get("/cost")
     async def cost(fresh: bool = False):
-        return await limits.read(fresh)
+        return await limits.read(fresh) | {"caps": caps.load(settings.data_dir)}
+
+    @router.put("/cost/caps")
+    async def switch_caps(body: CapsPatch):
+        """Switch Oni's own limits on or off (oni.caps). Counts from the next decision; a pod that runs keeps running."""
+        return caps.switch(settings.data_dir, body.model_dump(exclude_none=True))
 
     @router.get("/cost/use")
     async def cost_use():

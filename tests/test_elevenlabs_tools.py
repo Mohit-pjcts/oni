@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+from oni import caps
 from oni.tools.server import build_server
 
 from .helpers import call, make_ctx
@@ -60,6 +61,13 @@ async def test_low_credits_fail_closed_without_a_paid_call(setup):
     server2, _, fake2 = setup(limit=1000, used=0)
     assert (await call(server2, "elevenlabs_music", prompt="lofi", seconds=120)).startswith("Error: Not enough")
     assert fake2.paid() == []  # 2 minutes of music is estimated at 2000 credits
+
+
+async def test_without_the_reserve_only_what_the_plan_includes_can_be_used(setup):
+    server, ctx, fake = setup(limit=1000, used=800)
+    caps.switch(ctx.settings.data_dir, {"elevenlabs": False})
+    assert "Saved to the Media Library" in await call(server, "elevenlabs_speech", text="Hi")
+    assert (await call(server, "elevenlabs_music", prompt="lofi", seconds=60)).startswith("Error: Not enough") and len(fake.paid()) == 1
 
 
 async def test_api_errors_are_data_and_never_retried(setup):
