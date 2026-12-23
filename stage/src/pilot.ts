@@ -210,6 +210,14 @@ const SEARCHES: [RegExp, (q: string, host: string) => string][] = [
   [/(^|\.)google\.[a-z.]+$/, (q, h) => `https://${h}/search?q=${q}`],
   [/(^|\.)amazon\.[a-z.]+$/, (q, h) => `https://${h}/s?k=${q}`],
   [/^github\.com$/, (q) => `https://github.com/search?q=${q}`],
+  [/^(www\.)?duckduckgo\.com$/, (q) => `https://duckduckgo.com/?q=${q}`],
+  [/^(www\.)?stackoverflow\.com$/, (q) => `https://stackoverflow.com/search?q=${q}`],
+  [/^(www\.)?imdb\.com$/, (q) => `https://www.imdb.com/find/?q=${q}`],
+  [/^pypi\.org$/, (q) => `https://pypi.org/search/?q=${q}`],
+  [/^(www\.)?openlibrary\.org$/, (q) => `https://openlibrary.org/search?q=${q}`],
+  [/^(www\.)?gutenberg\.org$/, (q) => `https://www.gutenberg.org/ebooks/search/?query=${q}`],
+  [/^(www\.)?britannica\.com$/, (q) => `https://www.britannica.com/search?query=${q}`],
+  [/^developer\.mozilla\.org$/, (q) => `https://developer.mozilla.org/en-US/search?q=${q}`],
 ];
 /** does a browser window with this title show the page with that one? A long title is shortened in the middle by the browser
  * ("Hockey Teams: Forms, Searching…box for learning"). Taken for another page, it was waited for and reloaded at every step (live) */
@@ -237,7 +245,7 @@ export function searchDone(url: string): string {
   let u: URL;
   try { u = new URL(url); } catch { return ""; }
   const host = u.hostname.toLowerCase();
-  const words = ["search", "search_query", "q", "k"].map((k) => u.searchParams.get(k)).find(Boolean);
+  const words = ["search", "search_query", "q", "k", "query"].map((k) => u.searchParams.get(k)).find(Boolean);
   if (!words || SEARCHES.find(([re]) => re.test(host))?.[1](encodeURIComponent(words), host) !== url) return "";
   return ` (this typed "${words}" in the site's search box and pressed Enter: the search is done)`;
 }

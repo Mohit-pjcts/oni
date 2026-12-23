@@ -449,9 +449,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       while (blank(o) && performance.now() - t < 600 && !signal.aborted) { await sleep(120); o = await driver.observe(agent, win, slowOpts); }
       if (blank(o)) {
         update("waiting for the page to load");
-        await ctx.arriveOwn(win.windowId, 4500);
-        o = await driver.observe(agent, win, slowOpts);
-        if (blank(o)) { await ctx.wakeOwn!(win.windowId, described); o = await driver.observe(agent, win, slowOpts); }
+        // in rounds: a page full of adverts is never done loading, and can be read long before
+        for (let round = 0; round < 4 && blank(o) && !signal.aborted; round++) {
+          await ctx.arriveOwn(win.windowId, 1200);
+          await ctx.wakeOwn!(win.windowId, described);
+          o = await driver.observe(agent, win, slowOpts);
+        }
         console.log(`[page] slow to load: ${blank(o) ? "still blank" : "there"} after ${Math.round(performance.now() - t)} ms`);
       }
       title = (await liveTitle()) ?? title;
@@ -771,7 +774,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       strongUsed = true;
       if (++strongLooks > (live ? 12 : 4) || ++strongAll > (live ? 24 : 8)) return finish("not_achieved", `could not finish this: ${pilotNote ?? prev[prev.length - 1] ?? "the screen did not react"}`);
     }
-    if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
+    if (acted && print === printBefore && prev.length) prev[prev.length - 1] += ` → nothing on the screen changed${win.windowId === ownId && /^press return/.test(prev[prev.length - 1]!) ? " (Enter often does nothing in a window out of view: click the button that searches, or open the site's own search address with open_url)" : ""}`;
     printBefore = undefined;
     pilotRead = o.elements;
     const seen = live && PRIVATE_APPS.test(task.app) ? { text: "(this app's contents are not read)", refs: new Map(), names: new Map() } : outline(o, task.goal);

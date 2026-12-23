@@ -183,7 +183,7 @@ export class OniWindows {
       await this.extensions.ask(own.app, "turn", { win: own.win });
       // opened only now: opening it once more would start the load from the beginning (live: a site that takes 3 s took 12)
       const recent = performance.now() - (this.opened.get(windowId) ?? -Infinity) < 15_000;
-      while (ms() < (recent ? 2500 : 700)) {
+      while (ms() < (recent ? 900 : 700)) {
         if (await shown()) { console.log(`[page] shown after turning to it again (${ms()} ms)`); return true; }
         await Bun.sleep(60);
       }
