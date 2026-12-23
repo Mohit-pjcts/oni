@@ -12,18 +12,33 @@ const ours = async (...ids) => { const all = await kept; for (const id of ids) a
 const adopt = async (win) => { const all = await kept; for (const t of await chrome.tabs.query({ windowId: win })) if (all.has(t.openerTabId)) await ours(t.id); };
 const drop = async (id) => { if ((await kept).has(id)) await chrome.tabs.remove(id); };
 
+// The page is in. Stage must not look before that: a hidden page that is read while it loads is often not described for 10 s and more
+const LONGEST = 1200;
+const loaded = (id) => new Promise((resolve) => {
+  const end = () => { clearTimeout(late); chrome.tabs.onUpdated.removeListener(heard); resolve(); };
+  const heard = (tab, change) => { if (tab === id && change.status === "complete") end(); };
+  const late = setTimeout(end, LONGEST);
+  chrome.tabs.onUpdated.addListener(heard);
+});
+
 const DO = {
   open: async ({ urls }) => {
     const w = await chrome.windows.create({ ...(urls.length ? { url: urls } : {}), focused: false });
-    await ours(...(await chrome.tabs.query({ windowId: w.id })).map((t) => t.id));
+    const ids = (await chrome.tabs.query({ windowId: w.id })).map((t) => t.id);
+    const done = urls.length ? loaded(ids[0]) : undefined;
+    await ours(...ids);
+    await done;
     return { win: w.id };
   },
   // a hidden window describes a page in a new tab at once (0.4 s), and one loaded over another page only after up to 1.7 s
   go: async ({ win, url, fresh }) => {
     if (!fresh) await adopt(win);
     const old = await active(win);
-    await ours((await chrome.tabs.create({ windowId: win, url, active: true })).id);
+    const id = (await chrome.tabs.create({ windowId: win, url, active: true })).id;
+    const done = loaded(id);
+    await ours(id);
     await drop(old);
+    await done;
     return {};
   },
   update: async () => { setTimeout(() => chrome.runtime.reload(), 100); return {}; }, // Stage has put a newer version in this folder
