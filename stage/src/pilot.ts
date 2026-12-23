@@ -211,6 +211,13 @@ const SEARCHES: [RegExp, (q: string, host: string) => string][] = [
   [/(^|\.)amazon\.[a-z.]+$/, (q, h) => `https://${h}/s?k=${q}`],
   [/^github\.com$/, (q) => `https://github.com/search?q=${q}`],
 ];
+/** does a browser window with this title show the page with that one? A long title is shortened in the middle by the browser
+ * ("Hockey Teams: Forms, Searching…box for learning"). Taken for another page, it was waited for and reloaded at every step (live) */
+export function sameTitle(window: string, page: string): boolean {
+  const key = (s: string) => s.toLowerCase().replace(/\s+-\s+(brave|google chrome|chrome|safari|arc)$/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 30);
+  const start = key(window.split("…")[0]!) || key(window), of = key(page);
+  return start.startsWith(of) || of.startsWith(start);
+}
 /** the site a browser window shows, read from its address bar */
 export function hostOf(els: AxElement[]): string | undefined {
   const bar = els.find((e) => TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? ""));

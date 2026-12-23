@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { NoExtension } from "./windows.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, hostOf, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, hostOf, sameTitle, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
 import { BlankSites, linkAddress } from "./links.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import type { Routes } from "./routes.ts";
@@ -414,11 +414,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
    */
   let ownId = ctx.wakeOwn && ctx.isOwn ? win.windowId : 0; // the chat's own browser window
   const freshPage = async (o: Awaited<ReturnType<Driver["observe"]>>) => {
-    const key = (s?: string) => (s ?? "").toLowerCase().replace(/\s+-\s+(brave|google chrome|chrome|safari|arc)$/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 30);
     const liveTitle = async () => (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
     const matches = (x: typeof o, title?: string) => {
       const page = x.elements.find((e) => e.role === "AXWebArea")?.label;
-      return !title || !page ? !title || page !== undefined : key(page) === key(title) || key(title).startsWith(key(page)) || key(page).startsWith(key(title));
+      return !title || !page ? !title || page !== undefined : sameTitle(title, page);
     };
     let title = await liveTitle();
     if (title) o = { ...o, window: { ...o.window, title } };
