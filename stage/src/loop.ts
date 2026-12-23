@@ -218,9 +218,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.seconds = (performance.now() - t0) / 1000;
     task.status = code ? "failed" : "done";
     if (code) task.exception = { code, reason };
-    if (code && code !== "stopped") trail?.failed();
+    // a model that cannot be reached says nothing about the way that was taken
+    const wrongWay = !!code && code !== "stopped" && code !== "error";
+    if (wrongWay) trail?.failed();
     if (searching && !code) searches()?.learn(searching, [...prev.map((x) => x.match(/^open (https?:\/\/\S+)/)?.[1] ?? ""), ...wasAt]);
-    if (searching && code && code !== "stopped" && begun && prev[0]?.startsWith(`open ${begun}`)) searches()?.forget(searching);
+    if (searching && wrongWay && begun && prev[0]?.startsWith(`open ${begun}`)) searches()?.forget(searching);
     if (answer !== undefined) task.answer = answer;
     task.now = undefined;
     log.write({ type: "task_end", runId: ctx.runId, t: nowIso(), task });
