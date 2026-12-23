@@ -1441,3 +1441,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Two browser cases reproduced the regression before the change. Both now match the demo's home
   Spaces against visible labels at 1440×900 and check all territories and control overlaps with and
   without Stage. Eight targeted browser tests and TypeScript passed. One existing lint warning remains.
+
+## 89. The new page is live (2026-12-23)
+
+- 1,016 Oni, 308 Stage, 91 page and 36 browser tests pass. Stage and Oni were restarted while nothing ran.
+- Live-verified: words sent to the real Stage appeared one by one and left; a real Calculator job showed its nine clicks and its answer
+  (15 s). Not tried: a live microphone, and Stop on a real job.
+- Names on the map, real data: 17 to 20 of 23 at 1440 px, 19 to 23 at 1728 px. At 1440 px three still find no room.
