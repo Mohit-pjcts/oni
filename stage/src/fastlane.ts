@@ -21,6 +21,8 @@ export interface FastTarget {
   windowId: number; winFrame?: Rect; winTitle?: string;
   /** the element itself, when the helper read the window: which read, and its position in it */
   snap?: number; ref?: number;
+  /** "keys": the text comes instead of what the field holds */
+  replace?: boolean;
 }
 /** ok = done; !ok && !uncertain = nothing was done (safe to use Cua); uncertain = it may have happened */
 export interface FastResult { ok: boolean; ms: number; how?: string; error?: string; uncertain?: boolean }
@@ -50,7 +52,7 @@ export function requestLine(id: number, op: FastOp, t: FastTarget, text?: string
   return {
     id, op, pid: t.pid, x: t.frame.x, y: t.frame.y, w: t.frame.w, h: t.frame.h, role: t.role, label: t.label ?? "", text,
     windowId: t.windowId, winTitle: t.winTitle, ...(w ? { wx: w.x, wy: w.y, ww: w.w, wh: w.h } : {}),
-    ...(t.snap !== undefined ? { snap: t.snap, ref: t.ref } : {}),
+    ...(t.snap !== undefined ? { snap: t.snap, ref: t.ref } : {}), ...(t.replace ? { replace: true } : {}),
     deadline: now + ACT_DEADLINE_MS,
   };
 }

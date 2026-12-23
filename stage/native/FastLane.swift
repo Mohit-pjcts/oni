@@ -415,8 +415,14 @@ func handle(_ r: [String: Any]) {
     if attr(e, kAXSubroleAttribute) as? String == "AXSecureTextField" { return done(false, ["error": "a password field"]) }
     guard keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
     guard takeFocus(e, t) else { return done(false, ["error": "the field did not take the focus"]) }
-    let before = attr(e, kAXValueAttribute) as? String
+    var before = attr(e, kAXValueAttribute) as? String
     if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    // the caller says that what the field holds may go: to the end, and back over it
+    if r["replace"] as? Bool == true, let old = before, !old.isEmpty, old.count <= 300 {
+      strike(119, nil, t.pid)
+      for _ in old { strike(51, nil, t.pid); usleep(1500) }
+      for _ in 0..<40 { before = attr(e, kAXValueAttribute) as? String; if (before ?? "").isEmpty { break }; usleep(10_000) }
+    }
     for c in text { strike(0, String(c), t.pid); usleep(2000) }
     guard let was = before else { return done(true, ["how": how]) } // nothing to read back
     for _ in 0..<70 {

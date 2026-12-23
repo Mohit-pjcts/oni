@@ -12,6 +12,7 @@ import { CliDriver } from "./driver.ts";
 import { folderIn } from "./fsops.ts";
 import { LLM_BRAIN_MODEL, hasClaude } from "./llm.ts";
 import { RunLogger } from "./logger.ts";
+import { Ears, earsReady, keyterms } from "./ears.ts";
 import { LiveTalk, isEmailSend, startsLive } from "./live.ts";
 import { planTasks, runCommand, runLive, type PlannedTask } from "./manager.ts";
 import { Routes } from "./routes.ts";
@@ -149,6 +150,8 @@ export interface PanelDeps {
   routes?: Routes;
   /** Oni's own browser windows */
   windows?: OniWindows;
+  /** what turns the sound of the talk key into words (tests pass a fake) */
+  ears?: (o: { onText: (t: string) => void; onSound: (loud: boolean) => void; onFail: () => void }) => Ears | undefined;
   /** the live session behind the talk key (tests pass a fake) */
   live?: typeof runLive;
   onstage?: (send: (m: ToOverlay) => void) => Explainer;
@@ -390,6 +393,21 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
 
   /** the hold of the talk key that is being carried out while the user speaks */
   let speaking: { talk: LiveTalk; done: Promise<RunRecord> } | undefined;
+  /** who listens to the hold that is going on; undefined: the overlay's own words are used */
+  let ears: Ears | undefined;
+  let terms: string[] = keyterms([]);
+  void (async () => driver.listApps())().then((a) => { terms = keyterms(a.map((x) => x.name)); }).catch(() => undefined);
+  const newEars = deps.ears ?? ((o) => (earsReady() ? new Ears({ ...o, terms }) : undefined));
+  function sound(pcm: Uint8Array) {
+    if (holdOver) return;
+    if (!heardAny) {
+      heardAny = true;
+      ears = newEars({ onText: (t) => { if (ears?.failed) return; hearing(t.slice(0, 4000)); toOverlays({ type: "words", text: t }); }, onSound: (loud) => speaking?.talk.sound(loud), onFail: () => toOverlays({ type: "words", text: "" }) });
+    }
+    ears?.hear(pcm);
+  }
+  let heardAny = false; // this hold has sent sound
+
   let holdOver = true; // no words of a hold that has ended (or was handed on) may start anything
 
   /**
@@ -413,6 +431,13 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     const { done } = execute(text, "jev", "hotkey", { live: talk });
     speaking = { talk, done };
     void done.finally(() => { busy = false; changed(); });
+  }
+
+  /** let go without a word */
+  function unheard() {
+    holdOver = true; ears?.drop(); ears = undefined;
+    hear(null); speaking?.talk.hear(speaking.talk.text, true); speaking = undefined;
+    toOverlays({ type: "unheard" });
   }
 
   /** the talk key was let go. true: the live session has it (it finishes what was said and answers) */
@@ -483,19 +508,24 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       close(ws) { if (ws.data === "browser") return windows.extensions.gone(ws); overlays.delete(ws); words = null; send("state", snapshot()); },
       message(ws, raw) {
         if (ws.data === "browser") return windows.hear(ws, String(raw));
+        if (typeof raw !== "string") return sound(raw);
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
-        if (m.type === "begin") { holdOver = false; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
+        if (m.type === "begin") { holdOver = false; heardAny = false; ears?.drop(); ears = undefined; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
         else if (m.type === "stop") stop(); // the overlay's menu: Stop agents
         else if (m.type === "step") onstage.go(m.go === "back" ? "back" : m.go === "repeat" ? "repeat" : "next"); // ⌃⌥ → / ←
         else if (m.type === "dismiss") onstage.dismiss(); // Esc twice
         else if (m.type === "key") console.log(`[keys] ${String(m.what ?? "").slice(0, 60)}`);
         else if (m.type === "ask") {
           console.log(`[hotkey] "${String(m.text ?? "").slice(0, 80)}"`);
-          const text = String(m.text ?? "");
-          void (async () => { if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
-        } else if (m.type === "partial") hearing(String(m.text ?? "").slice(0, 4000));
-        else if (m.type === "unheard") { holdOver = true; hear(null); speaking?.talk.hear(speaking.talk.text, true); speaking = undefined; } // let go without a word
+          let text = String(m.text ?? "");
+          void (async () => {
+            if (m.spoken && ears) { const e = ears; text = (await e.finish()) ?? text; if (ears === e) ears = undefined; console.log(`[ears] "${text.slice(0, 80)}"`); }
+            if (!text.trim()) return unheard();
+            if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
+        } else if (m.type === "tap") { holdOver = true; ears?.drop(); ears = undefined; } // a tap, to type: nothing was said
+        else if (m.type === "partial" && (!ears || ears.failed)) hearing(String(m.text ?? "").slice(0, 4000));
+        else if (m.type === "unheard") unheard();
       },
     },
     error(e) {

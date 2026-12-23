@@ -53,6 +53,39 @@ test("words are handed over once, not in the middle of an order, and a rewritten
   expect(await t.next(never)).toBe(false); // finished, nothing new
 });
 
+test("a number is given time to end, and the pause is read from the sound", async () => {
+  const t = new LiveTalk();
+  t.hear("work out 317 times 20");
+  let handed = false;
+  void t.next(never).then(() => { handed = true; });
+  await Bun.sleep(700);
+  expect(handed).toBe(false); // "twenty" … "seven"
+  t.hear("work out 317 times 27", true);
+  const s = new LiveTalk();
+  s.sound(true); s.hear("open Notes");
+  let early = false;
+  const go = s.next(never).then((x) => { early = true; return x; });
+  for (let i = 0; i < 5; i++) { await Bun.sleep(100); s.sound(true); }
+  expect(early).toBe(false); // still speaking, though no new words came
+  expect(await go).toBe(true);
+});
+
+test("the same words written another way are not new, a changed one is", () => {
+  const t = new LiveTalk();
+  t.hear("Open Calculator. Work out 317 times 26");
+  t.markSeen();
+  t.hear("Open Calculator, workout three hundred and seventeen times twenty-six, then subtract 100.");
+  expect(t.fresh).toBe("then subtract 100.");
+  t.hear("Open Calculator. Work out 370 times 26");
+  expect(t.fresh).toBe("370 times 26");
+});
+
+test("orders are told apart by a full stop or a comma too, but not inside a text to type", () => {
+  expect(firstOrder("Open GitHub. Go to my profile").order).toBe("Open GitHub");
+  expect(firstOrder("open YouTube, search for MrBeast").order).toBe("open YouTube");
+  expect(firstOrder("type hello, open the door").more).toBe(false);
+});
+
 test("sums are read the way speech recognition writes them", () => {
   const t = new LiveTalk();
   t.hear("Open calculator and workout 317×26");

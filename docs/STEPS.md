@@ -1641,3 +1641,15 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   only during a job, and only those are closed, one by one: Brave asks before it closes a window with several.
 - `leave_open` was used for "open X and tell me Y", and such windows stayed for good. It is now described as being for pages he asked to keep.
 - "On site.com, ..." went to a Google search first; it now opens the site.
+
+## 106. What Stage hears (2026-12-23)
+
+- Mohit's first test of live mode with a real microphone went badly. The records show why: Apple's older recogniser wrote "GitHub" as "gate hub" and "go to
+  Instagram" as "Good Instagram"; the microphone opened 0.35 s after the keys went down, which cut the first word; a sum was started while the number was
+  still being said; and a corrected search was added to the old one in YouTube's box.
+- Mohit chose ElevenLabs. Scribe v2 Realtime and v3 Live were compared on 12 recordings (four orders, three Mac voices): both wrote all 12 right, first
+  words after 2.2 s and 0.6 s. v3 Live it is. 125 s of speech cost 11 credits. Recordings by Mac voices are easier than a person in a room.
+- The sound goes overlay -> Stage -> ElevenLabs, so the key stays in Stage. The Mac's recognition runs beside it and takes over at once.
+  Stage's own key has no Speech to Text permission, so until Mohit gives it that, the Mac's recognition is what runs.
+- A pause is now read from the sound, and a number gets a second to end. The same words written another way ("317", "three hundred and seventeen")
+  are not carried out twice. Text that Stage typed itself is replaced when the search is corrected.

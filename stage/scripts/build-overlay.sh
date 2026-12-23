@@ -24,7 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Stage listens only while you hold Control + Option, to hear your question.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Stage turns your spoken question into text, on this Mac.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Stage uses this Mac to write out what you say when ElevenLabs cannot be reached.</string>
 </dict>
 </plist>
 PLIST

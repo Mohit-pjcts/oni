@@ -360,7 +360,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return driver.confirm(agent, win, token);
   };
 
-  const typeInto = async (token: string, text: string, foreground?: boolean, role?: string, searchBox?: AxElement): Promise<ActionResult> => {
+  const typeInto = async (token: string, text: string, foreground?: boolean, role?: string, searchBox?: AxElement, replace?: boolean): Promise<ActionResult> => {
     if (signal.aborted) return refused("stopped by the user");
     const bar = addressBarOf(token);
     if (bar) return refused(bar);
@@ -383,7 +383,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const r = await driver.setValue(agent, win, token, text);
       if (r.ok) return r;
     }
-    return driver.typeText(agent, win, token, text, foreground);
+    return driver.typeText(agent, win, token, text, foreground, replace);
   };
 
   /**
@@ -1727,8 +1727,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // Only old contents that may go: a search field's, the agent's own, or a field the goal says to change (never
         // a form's name or email the user filled in)
         const searchLike = searchBox || SEARCH_FIELD.test(purpose) || SEARCH_FIELD.test(chosen.text);
+        // a box that is named after what this task typed into it before (live, YouTube: a corrected search was added to the old one)
+        const minesName = chosen.role !== "AXTextArea" && [...typedInto.values()].some((t) => norm(t).length > 1 && norm(chosen.text) === norm(t));
+        const replace = chosen.role !== "AXTextArea" && !placeholder && (minesName || searchLike || (chosen.state === "filled" && (own || mayEdit)));
         if (chosen.state === "filled" && !placeholder && chosen.role !== "AXTextArea") {
-          if (!searchLike && !own && !mayEdit) { desc = `blocked: '${chosen.text.slice(0, 30)}' already holds "${before.slice(0, 30)}", which this agent did not write (not clearing it)`; break; }
+          if (!searchLike && !own && !mayEdit && !minesName) { desc = `blocked: '${chosen.text.slice(0, 30)}' already holds "${before.slice(0, 30)}", which this agent did not write (not clearing it)`; break; }
           results.push(await driver.setValue(agent, win, chosen.token, ""));
         } else if (searchLike && chosen.role !== "AXTextArea") {
           // a search box that doesn't report what it holds (Weather's): empty it anyway, or the new term lands next to an
@@ -1741,7 +1744,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         await sleep(150);
         if (signal.aborted) return finish("stopped", "stopped by the user");
         const asSearch = searchBox ? chosenEl : undefined;
-        let r = await retryStale(await typeInto(chosen.token, typed, false, chosen.role, asSearch), (t) => typeInto(t, typed, false, chosen.role, asSearch));
+        let r = await retryStale(await typeInto(chosen.token, typed, false, chosen.role, asSearch, replace), (t) => typeInto(t, typed, false, chosen.role, asSearch, replace));
         if (refusedInBackground(r) && allowForeground) {
           results.push(r);
           r = await typeInto(chosen.token, typed, true);

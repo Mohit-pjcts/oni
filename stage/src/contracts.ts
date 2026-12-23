@@ -70,7 +70,7 @@ export interface Driver {
   /** optional: a real click at a control's screen position (screen points). Last resort for surfaces accessibility cannot address: a separate Save panel window */
   clickAtFrame?(agent: AgentName, frame: Rect, count?: number): Promise<ActionResult>;
   /** foreground=true briefly brings the window to the front (counted and shown): the fallback when background input is refused */
-  typeText(agent: AgentName, w: WindowRef, token: string, text: string, foreground?: boolean): Promise<ActionResult>;
+  typeText(agent: AgentName, w: WindowRef, token: string, text: string, foreground?: boolean, /** instead of what the field holds (only text that may go) */ replace?: boolean): Promise<ActionResult>;
   pressKey(agent: AgentName, w: WindowRef, key: "escape" | "tab" | "return", token?: string, foreground?: boolean): Promise<ActionResult>;
   scroll(agent: AgentName, w: WindowRef, direction: "up" | "down", token?: string): Promise<ActionResult>;
   /** AXConfirm on a field: "press Enter" without the keyboard (works when keys are refused) */

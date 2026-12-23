@@ -7,9 +7,14 @@ import { KNOWN_SITES, sendIntent } from "./compile.ts";
 
 /** the user stopped in the middle or at the end of a sentence for this long: what was said is ready to act on */
 export const PAUSE_MS = 350;
+/** the same, measured on the sound itself: the words come a few tenths of a second after it */
+const SILENT_MS = 600;
+/** a number is often not finished yet: "three hundred" … "and seventeen" (live: 317 times 27 was worked out as 47 times 20) */
+const NUMBER_MS = 1000;
+const NUMBER_LAST = /(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|\w+teen|\w+ty|eleven|twelve|hundred|thousand|million|point))\W*$/i;
 const CHANGE_OF_MIND = /\b(no|nope|wait|stop|actually|instead|not that|never mind|sorry|i mean|rather|undo)\b/i;
 /** a sentence that breaks off here is not an instruction yet: "open", "click on the", "and then" */
-const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|times|plus|minus|divided by|multiplied by|divided|multiplied|over|by|from|percent of|tick|untick|check|work out|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,]*$/i;
+const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|of|open|click|click on|press|type|write|go|go to|search|search for|find|send|say|saying|called|that says|select|choose|scroll|play|put|add|visit|times|plus|minus|divided by|multiplied by|divided|multiplied|over|by|from|percent of|tick|untick|check|work out|workout|tell me|show me|how|how many|how much|what|which|who|subtract|divide|multiply|calculate|compute|fill in|fill|first|second|third|next|last|other|this|that|is|no|wait|no wait|now|okay|please)[\s,.]*$|-$/i;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -19,10 +24,32 @@ const spoken = (s: string) => flat(s
   .replace(/(\d)\s*[×✕]\s*(?=\d|$)/g, "$1 times ").replace(/(\d)\s*÷\s*(?=\d|$)/g, "$1 divided by ")
   .replace(/(\d)\s*[+＋]\s*(?=\d|$)/g, "$1 plus ").replace(/(\d)\s*[−–]\s*(?=\d|$)/g, "$1 minus "));
 
+const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+/** the words with where each one ends, written one way: "Work out three hundred and seventeen," is the same as "workout 317" */
+function canon(text: string): { w: string; end: number }[] {
+  const out: { w: string; end: number }[] = [];
+  let num: { total: number; now: number; end: number } | undefined;
+  const flush = () => { if (num) out.push({ w: String(num.total + num.now), end: num.end }); num = undefined; };
+  for (const m of text.toLowerCase().matchAll(/[\p{L}\p{N}']+(?:[.,]\d+)*/gu)) {
+    const w = m[0].replace(/(\d),(?=\d)/g, "$1"), end = m.index! + m[0].length;
+    const one = ONES.indexOf(w), ten = TENS.indexOf(w);
+    if (one >= 0) { if (num && num.now % 10 === 0 && one < 10 && num.now % 100 !== 10) { num.now += one; num.end = end; } else if (num && num.now % 100 === 0) { num.now += one; num.end = end; } else { flush(); num = { total: 0, now: one, end }; } }
+    else if (ten >= 0) { if (num && num.now % 100 === 0) { num.now += (ten + 2) * 10; num.end = end; } else { flush(); num = { total: 0, now: (ten + 2) * 10, end }; } }
+    else if (num && w === "hundred") { num.now *= 100; num.end = end; }
+    else if (num && w === "thousand") { num.total += num.now * 1000; num.now = 0; num.end = end; }
+    else if (num && w === "and" && num.now % 100 === 0 && /^\W*(?:\p{L}+)/u.test(text.slice(end)) && [...ONES, ...TENS].includes(text.slice(end).match(/\p{L}+/u)?.[0]?.toLowerCase() ?? "")) continue;
+    else { flush(); if (w === "workout") out.push({ w: "work", end }, { w: "out", end }); else out.push({ w, end }); }
+  }
+  flush();
+  return out;
+}
+
 export class LiveTalk {
   private words = "";
   private ended = false;
   private heardAt = 0; // when the last new word arrived
+  private soundAt?: number; // when the voice was last heard; undefined: only the words are known
   private seen = 0; // how many characters the agent has acted on (or looked at)
   private waiting = new Set<() => void>();
   readonly startedAt = performance.now();
@@ -32,22 +59,27 @@ export class LiveTalk {
   /** the user has let go of the key: no more words will come */
   get final() { return this.ended; }
   /** the words the agent has not looked at yet */
-  get fresh() { return flat(this.words.slice(this.seen)); }
+  get fresh() { return flat(this.words.slice(this.seen)).replace(/^[\s.,;!?]+/, ""); }
 
   /** the whole transcript so far, each time it grows or is corrected (speech recognition rewrites its last words) */
   hear(text: string, final = false) {
     const t = spoken(text);
     if (t !== this.words) {
-      // rewritten earlier than what was acted on: everything from there on is new again
+      // rewritten earlier than what was acted on: everything from there on is new again. Only written in another way (a comma,
+      // "317" for "three hundred and seventeen") is not: that would be done twice
+      const was = canon(this.words.slice(0, this.seen)), now = canon(t);
       let same = 0;
-      while (same < t.length && same < this.words.length && t[same]!.toLowerCase() === this.words[same]!.toLowerCase()) same++;
-      if (same < this.seen) this.seen = t.lastIndexOf(" ", same) + 1;
+      while (same < was.length && same < now.length && was[same]!.w === now[same]!.w) same++;
+      this.seen = same ? now[same - 1]!.end : 0;
       this.words = t;
       this.heardAt = performance.now();
     }
     if (final && !this.ended) { this.ended = true; this.endedAt = performance.now(); }
     for (const w of [...this.waiting]) w();
   }
+
+  /** a piece of sound arrived: is there a voice in it? */
+  sound(loud: boolean) { if (loud || this.soundAt === undefined) this.soundAt = performance.now(); }
 
   /** the agent has read everything up to here */
   markSeen(upTo = this.words.length) { this.seen = Math.min(upTo, this.words.length); }
@@ -64,7 +96,10 @@ export class LiveTalk {
     // the next order has begun, so the one before it is complete: no pause is needed (people rarely pause between two)
     const one = firstOrder(this.fresh);
     if (one.more && !HANGING.test(one.order) && performance.now() - this.heardAt >= 60) return true;
-    return !!this.fresh && !HANGING.test(this.fresh) && performance.now() - this.heardAt >= PAUSE_MS;
+    if (!this.fresh || HANGING.test(this.fresh)) return false;
+    const number = NUMBER_LAST.test(this.fresh);
+    if (this.soundAt === undefined) return performance.now() - this.heardAt >= (number ? NUMBER_MS : PAUSE_MS);
+    return performance.now() - this.soundAt >= (number ? NUMBER_MS : SILENT_MS) && performance.now() - this.heardAt >= 200;
   }
 
   /** wait for new words worth acting on. false: the user has finished and there is nothing new; or the session was stopped */
@@ -109,13 +144,15 @@ const LEAD = /^(?:(?:and|then|now|okay|ok|please|next|also|so|um|uh|can you|coul
 
 /** where one spoken order ends and the next begins: "open Safari and go to …", "click Travel, then scroll down". Only before
  *  a word that starts an order, so "click Save and Close" stays one name */
-const NEXT_ORDER = /[\s,.;]+(?:(?:and then|and|then|now|next|after that)[\s,]+)+(?=(?:open|go|click|press|tap|type|scroll|tick|untick|check|uncheck|select|choose|search|look|find|play|write|switch|launch|work|calculate|compute|add|fill|tell|show|put|set|turn|make|send)\b)/i;
+const NEXT_ORDER = /(?:[\s,.;]+(?:(?:and then|and|then|now|next|after that)[\s,]+)+|[,.;!?]\s+)(?=(?:open|go|click|press|tap|type|scroll|tick|untick|check|uncheck|select|choose|search|look|find|play|write|switch|launch|work|calculate|compute|add|fill|tell|show|put|set|turn|make|send)\b)/i;
 /** the first order in some words, and how many characters it takes up */
 export function firstOrder(words: string): { order: string; length: number; more: boolean } {
   // an address ends at its first space: "go to example.com/list tick the first one"
   const site = words.match(/^((?:\W*(?:and|then|now|next|okay|please)\b[\s,]*)*(?:open|go to|visit)\s+(?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)[\s,]+(?=\S)/i);
   if (site) return { order: site[1]!, length: site[0].length, more: true };
-  const m = words.replace(LEAD, (x) => " ".repeat(x.length)).match(NEXT_ORDER);
+  let m = words.replace(LEAD, (x) => " ".repeat(x.length)).match(NEXT_ORDER);
+  // a comma alone does not end a text that is being dictated: "type hello, open the door"
+  if (m && !/[a-z]/i.test(m[0]) && /\b(?:type|write|send|say|saying|says|reply)\b/i.test(words.slice(0, m.index))) m = null;
   return m ? { order: words.slice(0, m.index), length: m.index! + m[0].length, more: true } : { order: words, length: words.length, more: false };
 }
 

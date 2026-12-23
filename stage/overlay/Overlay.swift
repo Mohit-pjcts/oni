@@ -788,7 +788,7 @@ final class Buddy {
   }
 }
 
-// MARK: - voice in (on-device speech recognition), voice out
+// MARK: - voice in (the sound goes to Stage, which has it written out by ElevenLabs; the Mac's own recognition runs beside it), voice out
 
 final class Listener {
   private let engine = AVAudioEngine()
@@ -798,6 +798,69 @@ final class Listener {
   private(set) var text = ""
   private var finished: ((String) -> Void)?
   private var session = 0 // each hold is one session: a late result from the last hold must not act on this one
+  /** the sound of the hold, 16 kHz 16 bit mono, a tenth of a second at a time */
+  var sound: ((Data) -> Void)?
+  private var kept: [AVAudioPCMBuffer] = [] // heard before it was clear that the keys are held, not tapped
+  private var hearing = false
+  private var converter: AVAudioConverter?
+  private var piece = Data()
+
+  /** the keys went down: listen from now on, so the first word is whole (starting later cut it: "Open GitHub" became "Hub") */
+  func open() {
+    guard ready, recording == nil, !hearing else { return }
+    kept = []
+    piece = Data()
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    guard format.channelCount > 0 else { return }
+    converter = nil
+    input.removeTap(onBus: 0)
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in
+      DispatchQueue.main.async { self?.took(buf) }
+    }
+    engine.prepare()
+    do { try engine.start(); hearing = true } catch { input.removeTap(onBus: 0) }
+  }
+
+  private func took(_ buf: AVAudioPCMBuffer) {
+    if let request { request.append(buf) } else { kept.append(buf) }
+    pass(buf)
+  }
+
+  private func pass(_ buf: AVAudioPCMBuffer) {
+    guard let sound, let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true) else { return }
+    if converter == nil || converter?.inputFormat != buf.format { converter = AVAudioConverter(from: buf.format, to: to) }
+    guard let converter, let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(buf.frameLength) * 16000 / buf.format.sampleRate) + 64) else { return }
+    var given = false
+    converter.convert(to: out, error: nil) { _, status in
+      if given { status.pointee = .noDataNow; return nil }
+      given = true
+      status.pointee = .haveData
+      return buf
+    }
+    guard out.frameLength > 0, let p = out.int16ChannelData else { return }
+    piece.append(UnsafeBufferPointer(start: p[0], count: Int(out.frameLength)))
+    if piece.count >= 3200 { sound(piece); piece = Data() }
+  }
+
+  private func quiet() {
+    guard hearing else { return }
+    hearing = false
+    engine.stop()
+    engine.inputNode.removeTap(onBus: 0)
+    if !piece.isEmpty { sound?(piece); piece = Data() }
+  }
+
+  /** a tap, or the words are known already: nothing more is wanted from this hold */
+  func cancel() {
+    quiet()
+    session += 1
+    finished = nil
+    kept = []
+    task?.cancel()
+    task = nil
+    request = nil
+  }
 
   static func askPermission() {
     SFSpeechRecognizer.requestAuthorization { _ in }
@@ -823,13 +886,10 @@ final class Listener {
     if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true } // nothing leaves the Mac
     request = req
     if let recording { play(recording, into: req, session: id) } else {
-    let input = engine.inputNode
-    let format = input.outputFormat(forBus: 0)
-    guard format.channelCount > 0 else { return false }
-    input.removeTap(onBus: 0)
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in self?.request?.append(buf) }
-    engine.prepare()
-    do { try engine.start() } catch { return false }
+      open()
+      guard hearing else { request = nil; return false }
+      for buf in kept { req.append(buf) }
+      kept = []
     }
     task = recognizer.recognitionTask(with: req) { [weak self] result, error in
       DispatchQueue.main.async {
@@ -854,6 +914,7 @@ final class Listener {
       guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
             (try? file.read(into: buf, frameCount: frames)) != nil, buf.frameLength > 0 else { t.invalidate(); self.recordingEnded?(); return }
       req.append(buf)
+      self.pass(buf)
     }
   }
 
@@ -873,10 +934,7 @@ final class Listener {
   func stop(_ done: @escaping (String) -> Void) {
     finished = done
     let id = session
-    if recording == nil {
-      engine.stop()
-      engine.inputNode.removeTap(onBus: 0)
-    }
+    quiet()
     request?.endAudio()
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
       guard let self, self.session == id else { return }
@@ -1128,6 +1186,11 @@ final class Link: NSObject {
     guard let socket, connectedPort != nil, let data = try? JSONSerialization.data(withJSONObject: d), let s = String(data: data, encoding: .utf8) else { return }
     socket.send(.string(s)) { _ in }
   }
+
+  func send(sound: Data) {
+    guard let socket, connectedPort != nil else { return }
+    socket.send(.data(sound)) { _ in }
+  }
 }
 
 // MARK: - the app
@@ -1166,6 +1229,7 @@ final class App: NSObject, NSApplicationDelegate {
     link.onStatus = { [weak self] s in self?.statusLine.title = s }
     link.onMessage = { [weak self] m in self?.handle(m) }
     link.connect()
+    listener.sound = { [weak self] d in self?.link.send(sound: d) }
     if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
       listener.recording = try? AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
       listener.recordingEnded = { [weak self] in self?.stopListening() }
@@ -1241,9 +1305,10 @@ final class App: NSObject, NSApplicationDelegate {
       startListening()
     } else if !down && keysDown {
       keysDown = false
-      if listening { stopListening() }
+      let wasListening = listening
+      if listening { stopListening() } else { listener.cancel(); link.send(["type": "tap"]) }
       // a tap: released quickly, with no other modifier added (the two keys rarely come up in the same instant)
-      else if CACurrentMediaTime() - downAt <= 0.35 && mods.isSubset(of: [.control, .option]) { box.isOpen ? box.close() : openBox() }
+      if !wasListening && CACurrentMediaTime() - downAt <= 0.35 && mods.isSubset(of: [.control, .option]) { box.isOpen ? box.close() : openBox() }
     }
   }
 
@@ -1253,10 +1318,12 @@ final class App: NSObject, NSApplicationDelegate {
     // without a word leaves the lesson on screen)
     previousApp = NSWorkspace.shared.frontmostApplication
     if previousApp?.bundleIdentifier == Bundle.main.bundleIdentifier { previousApp = nil }
-    guard RECORDING else { link.send(["type": "begin"]); return }
+    heard = ""
+    silence() // the mic shouldn't hear the old answer
+    guard RECORDING else { link.send(["type": "begin"]); listener.open(); return }
     // recording mode: our windows are visible to captures, so step aside while the server takes its screenshot
     hideForCapture()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.link.send(["type": "begin"]) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.link.send(["type": "begin"]); self?.listener.open() }
   }
 
   private var hiddenAlphas: [(NSWindow, CGFloat)] = []
@@ -1273,12 +1340,12 @@ final class App: NSObject, NSApplicationDelegate {
 
   func startListening() {
     listening = true
-    silence() // the mic shouldn't hear the old answer
     buddy.home()
     idleAfter = nil
-    if listener.start(partial: { [weak self] t in 
-      self?.buddy.set("listening", t.isEmpty ? "Listening…" : t)
-      if !t.isEmpty { self?.link.send(["type": "partial", "text": t]) } // the agents start while you are still speaking
+    if listener.start(partial: { [weak self] t in
+      guard let self else { return }
+      if self.heard.isEmpty { self.buddy.set("listening", t.isEmpty ? "Listening…" : t) }
+      if !t.isEmpty { self.link.send(["type": "partial", "text": t]) } // only used when Stage has no better words
     }) {
       buddy.set("listening", "Listening…")
     } else {
@@ -1292,10 +1359,14 @@ final class App: NSObject, NSApplicationDelegate {
   func stopListening() {
     listening = false
     buddy.set("thinking", "One moment")
+    if !heard.isEmpty { // Stage has the words, and finishes them by itself
+      listener.cancel()
+      ask(heard, spoken: true)
+      return
+    }
     listener.stop { [weak self] text in
       guard let self else { return }
-      if text.trimmingCharacters(in: .whitespaces).isEmpty { self.link.send(["type": "unheard"]); self.buddy.set("idle"); return }
-      self.ask(text)
+      self.ask(text, spoken: true) // (also with no words: Stage may still get them, or says that there were none)
     }
   }
 
@@ -1335,22 +1406,29 @@ final class App: NSObject, NSApplicationDelegate {
     box.open(near: topLeft(NSEvent.mouseLocation))
   }
 
-  func ask(_ text: String) {
+  private var heard = "" // this hold's words so far, from Stage
+  func ask(_ text: String, spoken: Bool = false) {
     guard link.connectedPort != nil else {
       buddy.set("error", "Stage isn't running. Start it with: bash stage/scripts/start.sh")
       idleAfter = CACurrentMediaTime() + 5
       return
     }
-    canvas.clear() // a new question: the old drawings go
-    buddy.set("thinking", "“\(text.prefix(60))” – thinking")
+    if !text.isEmpty { canvas.clear() } // a new question: the old drawings go
+    buddy.set("thinking", text.isEmpty ? "One moment" : "“\(text.prefix(60))” – thinking")
     let m = topLeft(NSEvent.mouseLocation)
-    link.send(["type": "ask", "text": text, "cursor": ["x": m.x, "y": m.y]])
+    link.send(["type": "ask", "text": text, "spoken": spoken, "cursor": ["x": m.x, "y": m.y]])
   }
 
   func handle(_ m: [String: Any]) {
     switch m["type"] as? String {
     case "captured":
       showAfterCapture()
+    case "words":
+      let t = m["text"] as? String ?? ""
+      if t.isEmpty { heard = "" } // the line broke: this Mac's own words again
+      else if listening || keysDown { heard = t; buddy.set("listening", t) }
+    case "unheard":
+      buddy.set("idle")
     case "status":
       buddy.set("thinking", (m["text"] as? String ?? "thinking").replacingOccurrences(of: "…", with: ""))
     case "answer":

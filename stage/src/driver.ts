@@ -407,13 +407,13 @@ export class CliDriver implements Driver {
    * try the fast lane; undefined = do it through Cua (the fast lane is off, or did nothing because it couldn't do it
    * safely). An uncertain result comes back as is (not ok, effect "uncertain"): it must not be repeated through Cua.
    */
-  private async tryFast(agent: AgentName, w: WindowRef, token: string, kind: "press" | FastInput, text?: string): Promise<ActionResult | undefined> {
+  private async tryFast(agent: AgentName, w: WindowRef, token: string, kind: "press" | FastInput, text?: string, replace = false): Promise<ActionResult | undefined> {
     const el = this.seen.get(token);
     // an element read from another window than the one this action is for: let Cua resolve the token
     if (!this.fast.on || !el || el.windowId !== w.windowId || (el.snap === undefined && (!el.frame || unusableLabel(el.label)))) return undefined;
     const t = this.target(el);
     if (this.cuaCursors && el.frame) this.glide(agent, el.frame);
-    const go = (to: FastTarget) => kind === "press" ? this.fast.press(to) : kind === "key" ? this.fast.key(to, text as "return") : this.fast[kind](to, text ?? "");
+    const go = (at: FastTarget, to = replace ? { ...at, replace } : at) => kind === "press" ? this.fast.press(to) : kind === "key" ? this.fast.key(to, text as "return") : this.fast[kind](to, text ?? "");
     let r = await go(t);
     // a page that is still being put together swaps its elements for new ones: the same control on a fresh read, once
     if (!r.ok && !r.uncertain && el.snap !== undefined && /no longer what was read|element not found/.test(r.error ?? "")) {
@@ -494,10 +494,10 @@ export class CliDriver implements Driver {
     return r;
   }
 
-  async typeText(agent: AgentName, w: WindowRef, token: string, text: string, foreground = false): Promise<ActionResult> {
+  async typeText(agent: AgentName, w: WindowRef, token: string, text: string, foreground = false, replace = false): Promise<ActionResult> {
     if (!foreground) {
       const web = this.seen.get(token)?.page && !text.includes("\n") && text.length <= MAX_KEYS;
-      const fast = await this.tryFast(agent, w, token, web ? "keys" : "type", text);
+      const fast = await this.tryFast(agent, w, token, web ? "keys" : "type", text, web && replace);
       if (fast) return fast;
     }
     this.noteCua(agent, token, "type");
