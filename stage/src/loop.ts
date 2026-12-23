@@ -431,7 +431,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         o = await driver.observe(agent, win, slowOpts);
         if (!blank(o) || (performance.now() - t > 200 && !pageLoading(o))) break;
       }
-      if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId, described); }
+      if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId, described); o = await driver.observe(agent, win, slowOpts); }
       title = (await liveTitle()) ?? title;
     }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {

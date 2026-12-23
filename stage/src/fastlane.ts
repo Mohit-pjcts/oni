@@ -23,6 +23,8 @@ export interface FastTarget {
   snap?: number; ref?: number;
   /** "keys": the text comes instead of what the field holds */
   replace?: boolean;
+  /** "choose": the window is Oni's own and out of view, so no key gets there */
+  unseen?: boolean;
 }
 /** ok = done; !ok && !uncertain = nothing was done (safe to use Cua); uncertain = it may have happened */
 export interface FastResult { ok: boolean; ms: number; how?: string; error?: string; uncertain?: boolean; /** "link": where it leads, and the page it is on */ url?: string; page?: string }
@@ -52,7 +54,7 @@ export function requestLine(id: number, op: FastOp, t: FastTarget, text?: string
   return {
     id, op, pid: t.pid, x: t.frame.x, y: t.frame.y, w: t.frame.w, h: t.frame.h, role: t.role, label: t.label ?? "", text,
     windowId: t.windowId, winTitle: t.winTitle, ...(w ? { wx: w.x, wy: w.y, ww: w.w, wh: w.h } : {}),
-    ...(t.snap !== undefined ? { snap: t.snap, ref: t.ref } : {}), ...(t.replace ? { replace: true } : {}),
+    ...(t.snap !== undefined ? { snap: t.snap, ref: t.ref } : {}), ...(t.replace ? { replace: true } : {}), ...(t.unseen ? { unseen: true } : {}),
     deadline: now + ACT_DEADLINE_MS,
   };
 }

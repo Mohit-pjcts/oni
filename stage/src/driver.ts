@@ -414,7 +414,7 @@ export class CliDriver implements Driver {
     const el = this.seen.get(token);
     // an element read from another window than the one this action is for: let Cua resolve the token
     if (!this.fast.on || !el || el.windowId !== w.windowId || (el.snap === undefined && (!el.frame || unusableLabel(el.label)))) return undefined;
-    const t = this.target(el);
+    const t: FastTarget = { ...this.target(el), ...(kind === "choose" && this.ownWindows.has(w.windowId) ? { unseen: true } : {}) };
     if (this.cuaCursors && el.frame) this.glide(agent, el.frame);
     const go = (at: FastTarget, to = replace ? { ...at, replace } : at) => kind === "press" ? this.fast.press(to) : kind === "key" ? this.fast.key(to, text as "return") : this.fast[kind](to, text ?? "");
     let r = await go(t);
@@ -422,9 +422,10 @@ export class CliDriver implements Driver {
     if (!r.ok && !r.uncertain && el.snap !== undefined && /no longer what was read|element not found/.test(r.error ?? "")) {
       const now = matchSeen((await this.observe(agent, w)).elements, el);
       const again = now?.token ? this.seen.get(now.token) : undefined;
-      if (again) r = await go(this.target(again));
+      if (again) r = await go({ ...this.target(again), ...(t.unseen ? { unseen: true } : {}) });
     }
     const cli = `fastlane ${kind} ${el.role} "${el.label ?? ""}"${kind !== "press" ? ` "${(text ?? "").slice(0, 40)}"` : ""}`;
+    if (t.unseen) console.log(`[fast lane] ${cli}: ${r.ok ? r.how : r.error} (${r.ms} ms)`);
     const result = fastToAction(r, cli);
     if (!result) {
       this.counts.fellBack++;

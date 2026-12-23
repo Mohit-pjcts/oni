@@ -481,7 +481,19 @@ func handle(_ r: [String: Any]) {
     let chosen = { () -> Bool in norm(words(attr(e, kAXValueAttribute) ?? "" as CFString) ?? "") == want }
     if want.isEmpty { return done(false, ["error": "nothing to choose"]) }
     // an open drop-down keeps the whole browser waiting, and a chosen entry does not close it: Escape does, and the choice stays
+    // out of view, in Oni's own window, no key arrives: there the list is closed by an action of its own
+    let quiet = r["unseen"] as? Bool ?? false && !keysArrive(t)
+    var closed = "by itself"
+    let isOpen = { attr(e, kAXExpandedAttribute) as? Bool ?? false }
     let close = { () -> Bool in
+      if quiet {
+        for _ in 0..<15 { guard isOpen() else { return true }; usleep(10_000) }
+        for (name, x, action) in [("cancel", e, kAXCancelAction), ("menu cancel", ((attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).first ?? e, kAXCancelAction), ("press", e, kAXPressAction)] {
+          AXUIElementPerformAction(x, action as CFString)
+          for _ in 0..<30 { guard isOpen() else { closed = name; return true }; usleep(10_000) }
+        }
+        return false
+      }
       for i in 0..<100 {
         guard attr(e, kAXExpandedAttribute) as? Bool ?? false else { return true }
         if i % 50 == 0 { strike(53, nil, t.pid) }
@@ -492,7 +504,7 @@ func handle(_ r: [String: Any]) {
     if chosen() { return close() ? done(true, ["how": "already chosen"]) : done(false, ["error": "the drop-down is open and does not close"]) }
     var entry = option(e, want)
     if entry == nil {
-      guard keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
+      guard quiet || keysArrive(t) else { return done(false, ["error": "the browser is behind another app and takes no keys there"]) }
       if late() { return done(false, ["error": "deadline passed: skipped"]) }
       guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { return done(false, ["error": "it did not open"]) }
       if isSafari(t.pid) {
@@ -515,9 +527,10 @@ func handle(_ r: [String: Any]) {
     }
     AXUIElementPerformAction(entry!, kAXPressAction as CFString)
     for _ in 0..<60 { if chosen() { break }; usleep(10_000) }
-    let closed = close()
-    if chosen(), closed { return done(true, ["how": how]) }
-    return done(false, ["uncertain": true, "how": how, "error": closed ? "the drop-down does not show the choice" : "the drop-down is still open"])
+    let shut = close(), took = chosen()
+    if quiet, shut, !took, attr(e, kAXRoleAttribute) == nil { return done(true, ["how": "the page changed"]) } // the choice led to another page
+    if took, shut { return done(true, ["how": quiet ? "\(how), closed \(closed)" : how]) }
+    return done(false, ["uncertain": true, "how": how, "error": shut ? "the drop-down does not show the choice" : "the drop-down is still open"])
   case "link":
     // where a link leads, and the address of the page it is on. Nothing is pressed
     let address = { (x: AXUIElement) -> String in (attr(x, "AXURL") as? URL)?.absoluteString ?? (attr(x, "AXURL") as? NSURL)?.absoluteString ?? "" }
