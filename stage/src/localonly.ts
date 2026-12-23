@@ -4,7 +4,7 @@
 // the panel's own page. Native clients (the overlay, scripts, tests) send no Origin and pass.
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
-export function fromThisComputer(req: Request): boolean {
+export function fromThisComputer(req: Request, extension = false): boolean {
   const host = req.headers.get("host") ?? "";
   const name = host.replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1").toLowerCase();
   if (!LOCAL_HOSTS.has(name)) return false;
@@ -12,6 +12,7 @@ export function fromThisComputer(req: Request): boolean {
   if (origin === null) return true;
   try {
     const u = new URL(origin);
+    if (extension && u.protocol === "chrome-extension:") return true; // Stage's own (it still needs the token); no web page can claim this origin
     return u.protocol === "http:" && u.host.toLowerCase() === host.toLowerCase();
   } catch {
     return false; // "null" (a sandboxed frame, a file) or garbage

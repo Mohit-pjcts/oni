@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { startPanel } from "./server.ts";
+import { writeExtension } from "./windows.ts";
 
 /**
  * where this launch tells its clients (Oni, the overlay) how to reach it: {port, token, pid}, readable by this user only.
@@ -43,6 +44,7 @@ process.on("SIGTERM", cleanUp);
 
 console.log(`Stage panel  http://127.0.0.1:${server.port}/?token=${token}`);
 console.log(`Stage server file: ${SERVER_FILE}`);
+console.log(`Browser extension: ${writeExtension(server.port!, token)}`);
 // the overlay reads the token from SERVER_FILE itself (never from its arguments, which other processes can see)
 const overlay = join(import.meta.dir, "..", "overlay", "build", "Stage Overlay.app");
 if (process.env.OVERLAY !== "off" && existsSync(overlay)) {

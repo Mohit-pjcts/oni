@@ -168,7 +168,7 @@ export interface Helper {
 
 export type ExceptionCode =
   | "no_app" | "window_lost" | "low_confidence" | "stalled" | "step_limit"
-  | "driver_refused" | "not_achieved" | "stopped" | "error" | "control_missing";
+  | "driver_refused" | "not_achieved" | "stopped" | "error" | "control_missing" | "needs_front";
 
 export interface Task {
   id: string;

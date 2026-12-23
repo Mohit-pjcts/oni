@@ -77,8 +77,10 @@ export interface TaskCtx {
   /** test seam: front-app, home folder and waits for the Save panel step (defaults are the real ones) */
   saveDeps?: Partial<SaveDeps>;
   win: WindowRef;
-  /** when background input is refused (Electron text fields, apps with 2 windows), retry once in the foreground (counted) */
+  /** the app may come to the front for what it refuses in the background (counted). Backstage: only when the user said so */
   allowForeground?: boolean;
+  /** the chat's own browser window (src/windows.ts): addresses open there, and never in the user's tabs */
+  ownWindow?: (urls: string) => Promise<WindowRef>;
   maxSteps?: number;
   onUpdate?: (t: Task) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -814,6 +816,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     if (obs.elements.length === 0) { await sleep(400); obs = await driver.observe(agent, win, slowOpts); }
     if (obs.elements.length === 0 && obs.degraded === "ax_window_unresolved" && !shownOnce && !task.counts.actions && !signal.aborted && !(await screenLocked())) {
+      if (!allowForeground) return finish("needs_front", `${task.app}'s window has not been on the screen since it was opened, and macOS describes nothing of it until then. The user can show it once, or say that it may come to the front`);
       // an app opened behind a full-screen window has never drawn its own, and macOS describes nothing of it (live: TextEdit,
       // Calculator). Showing it once is enough for good: it comes forward, is read, and the user's app gets the front back.
       shownOnce = true;
@@ -1085,7 +1088,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       try {
         // opening can wait several seconds for the page: "stop" doesn't wait for it
         const stopped = new Promise<"stopped">((res) => (signal.aborted ? res("stopped") : signal.addEventListener("abort", () => res("stopped"), { once: true })));
-        const r = await Promise.race([openUrl(driver, agent, { name: task.app, bundle_id: task.bundleId, running: true }, url, plan![planPos]!.target === "new window"), stopped]);
+        const r = await Promise.race([ctx.ownWindow && !live ? ctx.ownWindow(url).then((w) => ({ win: w, tookFront: false })) : openUrl(driver, agent, { name: task.app, bundle_id: task.bundleId, running: true }, url, plan![planPos]!.target === "new window"), stopped]);
         if (r === "stopped") return finish("stopped", "stopped by the user");
         win = r.win;
         task.windowId = win.windowId;
@@ -1934,6 +1937,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     const bad = last && !last.ok ? last : undefined;
     if (bad) {
+      if (!allowForeground && refusedInBackground(bad) && failedHere >= 1) return finish("needs_front", `${task.app} takes this only when it is in front, and Backstage never brings an app forward unless the user said it may (${desc})`);
       const fatal = bad.error?.code === "permissions_pending" || (bad.error?.code === "minimized_or_hidden" && !allowForeground);
       if (fatal) return finish("driver_refused", `${bad.error?.code}: ${bad.error?.detail ?? ""}`);
       if (signal.aborted) return finish("stopped", "stopped by the user");

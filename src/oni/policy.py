@@ -163,6 +163,7 @@ class TurnState:
     allowlist: tuple[str, ...] | None = None
     cwd: str | None = None  # what a relative path in a call means
     stopped: bool = False  # Mohit pressed Stop: nothing may act for this turn any more
+    used_stage: bool = False  # a Backstage job ran: its browser windows are let go when the turn ends
     never_ran: set[str] = field(default_factory=set)  # ids of the calls that were refused before they started
 
     def mark(self, reason: str) -> bool:

@@ -6,7 +6,7 @@
 // Agents think in parallel. With the fast lane (src/fastlane.ts) their clicks and native text inserts are parallel too;
 // what still goes through Cua (web typing, keys, launching) shares its single input lane.
 import type { LiveTalk } from "./live.ts";
-import { CLAUSE_JOIN, WORD_DOC } from "./compile.ts";
+import { CLAUSE_JOIN, openOnly, WORD_DOC } from "./compile.ts";
 import { folderIn } from "./fsops.ts";
 import type { AppInfo, Brain, BrainKind, Driver, Helper, Logger, RunTotals, Task } from "./contracts.ts";
 import { AGENT_NAMES } from "./contracts.ts";
@@ -16,6 +16,7 @@ import { JevBrain } from "./decide.ts";
 import { nowIso } from "./logger.ts";
 import { runTask } from "./loop.ts";
 import type { Routes } from "./routes.ts";
+import { hasOwnWindow, NO_EXTENSION, type OniWindows } from "./windows.ts";
 
 export { folderIn }; // kept here too: callers and tests import it from the planner
 
@@ -237,6 +238,12 @@ export interface RunOpts {
   driver: Driver;
   log: Logger;
   signal: AbortSignal;
+  /** Oni's own browser windows, and the chat this job is for (src/windows.ts); left out, sites open in the user's window */
+  windows?: OniWindows;
+  chat?: string;
+  /** the user wants the pages left open; the user said that apps may come to the front */
+  keep?: boolean;
+  front?: boolean;
   /** what worked before (src/routes.ts); left out, every job is planned anew */
   routes?: Routes;
   onUpdate?: (tasks: Task[]) => void;
@@ -338,10 +345,24 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
       if (merged[i]!.url) task.startUrl = merged[i]!.url;
       try {
         await o.driver.ensureSession(task.agent);
-        const { win, note } = await prepareWindow(o.driver, task.agent, app, merged[i]!.url);
+        const chat = o.chat ?? "", kept = o.windows && hasOwnWindow(app.name) ? o.windows : undefined;
+        const quiet = kept && (await kept.ready(app));
+        const own = quiet || !o.front ? kept : undefined; // allowed to come forward: the browser's usual way will do
+        const had = await own?.mine(o.driver, chat, app.name);
+        // no window at all: making one the usual way would bring the browser forward
+        const none = own && !had && !(await windowsOf(o.driver, app.name)).length;
+        if (none && !quiet) throw new Error(NO_EXTENSION(app.name));
+        const { win, note } = had || none ? { win: had ?? (await own!.open(o.driver, chat, app.name, "")), note: undefined } : await prepareWindow(o.driver, task.agent, app, merged[i]!.url);
         task.windowId = win.windowId;
         if (note) task.now = note;
-        await runTask({ runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, routes: o.routes, onUpdate: () => o.onUpdate?.(tasks) }, task);
+        try {
+          await runTask({
+            runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, routes: o.routes,
+            allowForeground: o.front ?? false, ownWindow: own && ((urls) => own.open(o.driver, chat, app.name, urls)), onUpdate: () => o.onUpdate?.(tasks),
+          }, task);
+        } finally {
+          own?.rest(chat, app.name, { ok: task.status === "done", keep: !!o.keep || openOnly(task.goal) });
+        }
       } catch (e: any) {
         task.status = "failed";
         task.exception = { code: "error", reason: String(e?.message ?? e).slice(0, 240) };

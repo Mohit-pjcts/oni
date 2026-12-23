@@ -56,10 +56,11 @@ from oni.engine.record import TurnRecord, close_books
 from oni.events import Event
 from oni.outage import ENGINE, OUTAGE_KINDS, RATE_LIMIT, failure_kind
 from oni.phone import action_for
-from oni.policy import TurnState
+from oni.policy import ONI_PREFIX, TurnState
 from oni.protected import places
 from oni.threads import ThreadStore
 from oni.token_log import claude_use
+from oni.tools.stage_tools import chat_is_done
 from oni.trusted import TrustedLedger
 from oni.usage import UsageTracker
 
@@ -82,6 +83,7 @@ BACKGROUND_MODEL = "haiku"
 MAX_TURNS = 40
 STOP_S = 5.0  # how long Claude may take to end a stopped turn by itself before its process is ended
 # The CLI's own words when it never started a call: a tool that does not exist, or arguments that do not fit.
+BACKSTAGE = f"{ONI_PREFIX}backstage"
 _NEVER_STARTED = re.compile(r"\s*(?:<tool_use_error>)?\s*(?:InputValidationError|Error: No such tool available)")
 
 
@@ -235,6 +237,9 @@ class ClaudeEngine:
             if not ruling.allowed:
                 state.never_ran.add(ctx.tool_use_id or "")
                 return PermissionResultDeny(message=ruling.message)
+            if tool_name == BACKSTAGE:  # whose browser window the job goes on in
+                state.used_stage = True
+                return PermissionResultAllow(updated_input={**(ruling.input or tool_input), "chat": state.thread_id})
             return PermissionResultAllow(updated_input=ruling.input)
 
         headers = {"X-Oni-Space": space} if space else {}
@@ -415,6 +420,8 @@ class ClaudeEngine:
                     elif not progress.ended:  # after the result the turn's outcome is already known
                         await self._failed(turn, failure_kind(progress.error, getattr(exc, "api_error_status", None), message), message)
                 finally:
+                    if state.used_stage:
+                        await chat_is_done(thread_id)
                     if process is not None:
                         clean = progress.ended and not progress.failed and not process.spoiled and not state.stopped
                         if keep and clean and not any(p.thread_id == thread_id for p in self.approvals.pending()):

@@ -428,6 +428,17 @@ Stage is a separate TypeScript service (the computer-use engine, in [`stage/`](.
 - **Forms**: `form_open/read/fill/press/login` fill web forms (answers come from the Vault; personal details are never
   invented; submit only when asked).
 
+**Backstage never comes to the front.** It does not bring an app forward or switch your desktop. What an app takes only in front is reported
+back, and Oni asks you first (`may_come_forward`). Web jobs get a browser window of their own behind yours. It belongs to the chat: the chat's
+next jobs go on in it. It closes 2 minutes after Oni's turn ends, 15 minutes after a job that did not work out (a login you have to do), and
+never while you look at it or when you asked for the page itself (`leave_open`).
+
+Brave and Chrome come to the front whenever anything opens a window or a tab in them, except for an extension. So add Oni's once:
+1. Open `brave://extensions` (or `chrome://extensions`) and switch on Developer mode.
+2. Click "Load unpacked" and choose `~/Library/Application Support/Stage/Oni browser extension`.
+
+It can open, move on and close windows. It has no permission to read pages. Stage writes its port and token into that folder at every start.
+
 Stage remembers how a job was done. The same kind of goal, also with other values, is then done without planning it again, as long as
 every control is on the screen as before; from the first difference the model carries on. The model still judges the result.
 What sends, buys or deletes is never repeated from memory, nor is a choice that depends on the day ("the first post").
@@ -609,6 +620,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 | `~/.oni/scratch/` | Working folder for turns with no Space. |
 | `~/.oni/*.sqlite` | Runtime state (table below). All use WAL mode. |
 | `~/.oni/own-code/` | Copies of Oni's code that it is changing. Gone once a change is live. |
+| `~/Library/Application Support/Stage/windows.json` | The browser windows Oni has open, so that they are closed after a restart too. |
 | `~/Library/Application Support/Stage/routes.json` | How jobs were done before. Without quoted words and numbers; delete it to start afresh. |
 | `~/.oni/backup/` | Database snapshots taken before risky cleanups. |
 

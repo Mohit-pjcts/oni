@@ -1604,3 +1604,14 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   other sites are as fast as before and all right.
 - Oni changed its own code when asked in a chat, on a separate copy: a field in `/health` with a test, live 77 s after the question.
 - The eval case `tool-error` closes the way through Stage too, so it is a dead end again: 2 of 2.
+
+## 103. A window of its own, and never in front (2026-12-23)
+
+- Mohit's screen jumped to another desktop while Backstage worked, and his browser filled up with tabs. 60 of 323 finished jobs in Brave had taken the front.
+- Tried, watching which app is in front: Brave activates itself for a window or a tab made by AppleScript, its menu, a second start or `open -g`.
+  Putting the old app back at once still lost the front three times in one go. A window made by an extension with `focused: false` never took it.
+- So `stage/extension` opens, moves on and closes windows for Stage (0.13 s to open, 0.01 s for the next page). It has no permission to read pages. Such a
+  window reads completely while it is hidden (168 controls on GitHub). Without the extension Stage says what is missing.
+- A window belongs to a chat (`stage/src/windows.ts`) and closes when the chat is done with it.
+- Backstage may no longer bring an app forward unless Mohit said so in the chat. The price: what an app takes only in front (some of Outlook's buttons, Save
+  panels, a window never shown yet behind a full-screen app) is reported back and not done.

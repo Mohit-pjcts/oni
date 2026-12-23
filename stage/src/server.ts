@@ -15,6 +15,7 @@ import { RunLogger } from "./logger.ts";
 import { LiveTalk, isEmailSend, startsLive } from "./live.ts";
 import { planTasks, runCommand, runLive, type PlannedTask } from "./manager.ts";
 import { Routes } from "./routes.ts";
+import { OniWindows } from "./windows.ts";
 import { Explainer, type ToOverlay } from "./explain.ts";
 import { perceive } from "./perceive.ts";
 import { askOni, localControl, speakable, stopOni, viaOni } from "./hotkey.ts";
@@ -146,6 +147,8 @@ export interface PanelDeps {
   run?: typeof runCommand;
   /** what worked before, so a repeated job is not planned again */
   routes?: Routes;
+  /** Oni's own browser windows */
+  windows?: OniWindows;
   /** the live session behind the talk key (tests pass a fake) */
   live?: typeof runLive;
   onstage?: (send: (m: ToOverlay) => void) => Explainer;
@@ -162,6 +165,12 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   const run = deps.run ?? runCommand;
   const live = deps.live ?? runLive;
   const routes = deps.routes ?? new Routes();
+  const windows = deps.windows ?? new OniWindows();
+  const tidy = setInterval(() => {
+    windows.extensions.ping();
+    if (!busy && windows.waiting) void driver.listApps().then((apps) => windows.sweep(driver, apps)).catch(() => undefined);
+  }, 15_000);
+  tidy.unref();
   const isLocked = deps.locked ?? screenLocked;
   let helper: ReturnType<typeof makeHelper> | undefined;
   const forms = deps.forms ?? new AgentBrowser();
@@ -217,7 +226,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
    * start a run (the caller has checked guard() and set busy). Everything up to the first await is synchronous, so the
    * returned record is already in `runs` when this returns. Never throws: a failure is recorded on the run.
    */
-  function execute(command: string, brain: BrainKind, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; compareGroup?: string; clientRunId?: string; live?: LiveTalk } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
+  function execute(command: string, brain: BrainKind, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; compareGroup?: string; clientRunId?: string; live?: LiveTalk; chat?: string; keep?: boolean; front?: boolean } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
     const runId = `run-${brain}-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
     const rec: RunRecord = {
       runId, command, brain, model: brain === "jev" ? jevModel() : LLM_BRAIN_MODEL, source, clientRunId: opts.clientRunId,
@@ -243,6 +252,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           runId, command, brainKind: brain,
           makeBrain: () => (brain === "llm" ? new LlmBrain() : new JevBrain()),
           helper: helper ??= makeHelper(), driver, log, signal: abort.signal, routes, plan: opts.plan, merge: opts.merge,
+          windows, chat: opts.chat, keep: opts.keep, front: opts.front,
           meta: { source, clientRunId: opts.clientRunId }, // written on the log's run_start line, for Oni's History panel
           onUpdate: (tasks) => { rec.tasks = tasks; changed(rec); },
         });
@@ -468,9 +478,11 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     hostname: "127.0.0.1", // this computer only: nobody else on the Wi-Fi can reach the panel or start agents
     idleTimeout: 0,
     websocket: {
-      open(ws) { overlays.add(ws); console.log(`[onstage] overlay connected (${overlays.size})`); dock(); send("state", snapshot()); },
-      close(ws) { overlays.delete(ws); words = null; send("state", snapshot()); },
-      message(_ws, raw) {
+      data: "overlay" as "overlay" | "browser", // whose line it is: the overlay, or the browser extension
+      open(ws) { if (ws.data === "browser") return; overlays.add(ws); console.log(`[onstage] overlay connected (${overlays.size})`); dock(); send("state", snapshot()); },
+      close(ws) { if (ws.data === "browser") return windows.extensions.gone(ws); overlays.delete(ws); words = null; send("state", snapshot()); },
+      message(ws, raw) {
+        if (ws.data === "browser") return windows.hear(ws, String(raw));
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
         if (m.type === "begin") { holdOver = false; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
@@ -491,14 +503,15 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       return Response.json({ ok: false, error: "internal error" }, { status: 500 });
     },
     async fetch(req, srv) {
-      if (!fromThisComputer(req)) return new Response("forbidden", { status: 403 });
       const url = new URL(req.url);
+      if (!fromThisComputer(req, url.pathname === "/browser")) return new Response("forbidden", { status: 403 });
       // every route needs this launch's token (main.ts writes it to a 0600 file only this user can read): another local
       // process or a sandboxed app must not be able to start agents or get the screen described through Stage
       if (token && !sameToken(req.headers.get("x-stage-token") ?? url.searchParams.get("token"), token)) {
         return new Response("missing or wrong Stage token", { status: 401 });
       }
-      if (url.pathname === "/overlay") return srv.upgrade(req) ? undefined : new Response("websocket only", { status: 400 });
+      if (url.pathname === "/browser") return srv.upgrade(req, { data: "browser" }) ? undefined : new Response("websocket only", { status: 400 });
+      if (url.pathname === "/overlay") return srv.upgrade(req, { data: "overlay" }) ? undefined : new Response("websocket only", { status: 400 });
       const json = (o: unknown, status = 200) => Response.json(o, { status });
       if (url.pathname === "/") return new Response(await page(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === "/events") {
@@ -597,9 +610,19 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         busy = true;
         const source: RunSource = b.source === "panel" ? "panel" : "api";
         // merge off: Oni's tasks are each one concrete job, so two for the same app stay two agents, in the order given
-        const { rec, done } = execute(command, brain, source, { clientRunId, ...(plan ? { plan, merge: false } : {}) });
+        const { rec, done } = execute(command, brain, source, {
+          clientRunId, chat: typeof b.chat === "string" ? b.chat.slice(0, 100) : "", keep: b.keep === true, front: b.front === true,
+          ...(plan ? { plan, merge: false } : {}),
+        });
         void done.finally(() => { busy = false; changed(); });
         return json({ ok: true, runId: rec.runId });
+      }
+
+      // Oni's turn in a chat is over: the chat's browser windows may go soon
+      if (req.method === "POST" && url.pathname === "/api/windows/done") {
+        const b = await body(req);
+        windows.done(typeof b?.chat === "string" ? b.chat.slice(0, 100) : "");
+        return json({ ok: true });
       }
 
       if (req.method === "POST" && ["/api/chats", "/api/chat/read", "/api/chat/send"].includes(url.pathname)) {

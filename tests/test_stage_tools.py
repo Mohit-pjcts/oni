@@ -75,7 +75,8 @@ async def test_backstage_runs_and_reports(tmp_path, monkeypatch):
     server = await server_with(tmp_path, monkeypatch, stage)
     out = await call(server, "backstage", tasks=[{"app": "Calculator", "goal": "work out 15% of 80"}], purpose="maths")
     assert "1/1 tasks done" in out and "DONE — 12" in out
-    assert stage.calls[0][2] == {"tasks": [{"app": "Calculator", "goal": "work out 15% of 80"}], "purpose": "maths"}
+    assert stage.calls[0][2] == {"tasks": [{"app": "Calculator", "goal": "work out 15% of 80"}], "purpose": "maths",
+                                    "chat": "", "keep": False, "front": False}
 
 
 async def test_backstage_busy_waits_then_retries_and_reports_unknown_apps(tmp_path, monkeypatch):
