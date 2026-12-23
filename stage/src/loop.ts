@@ -1557,6 +1557,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: p.items, decision: codeDecision("pilot"), acted, results: [r], ms: { observe: obs.ms, decide: 0, act: Math.round(performance.now() - t2) } });
         prev.push(acted);
         if (r.ok) planPos++; else { plan = []; planPos = 0; }
+        // some sites load a new page at a choice: the next step belongs to that one, not to the page on its way out
+        if (r.ok) for (const t3 = performance.now(); performance.now() - t3 < 4000 && !signal.aborted; ) {
+          await sleep(150);
+          if (!pageLoading(await driver.observe(agent, win))) break;
+        }
         continue;
       }
       let item = el ? p.items.find((i) => i.token === el.token) : undefined;
