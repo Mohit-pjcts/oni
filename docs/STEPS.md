@@ -1804,3 +1804,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Contacts and Photos answered nothing at all when nothing was found, and cut at 10 and 30 without a word. Both say so now.
 - `search_conversations` gave snippets of 360 characters and no way to the rest. With `message` it returns one message whole, between its neighbours. Of a common
   word only the newest 200 messages were counted, so an older message with every word lost to newer ones with one; rare words weigh more now.
+
+## 120. The whole brief, and a second try (2026-12-23)
+
+- Messages to Mohit were cut at 600 characters and their line breaks removed. The brief of 23 December had 844 and arrived without its end, marked as delivered.
+  The limit is 2,000 now and one point a line stays one point a line. Automation results take the same way.
+- A brief that failed (a network that is gone at eight) was lost for the day. It is tried three times, 15 minutes apart and not in quiet hours; the bad news is
+  sent after the last. A brief only reads, so a second run can do no harm. Automations and scheduled tasks may have acted and are still never run again.
+- Calendar alerts (switched off) read the calendar on the server's own loop: everything else would have waited up to 9 s at every check. They use a thread now.

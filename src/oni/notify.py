@@ -21,7 +21,7 @@ from oni.db import Db
 
 log = logging.getLogger(__name__)
 
-MAX_CHARS = 600
+MAX_CHARS = 2000  # a morning brief of eight lines has 850: at 600 its end was cut off, and it counted as delivered
 
 # `on run` takes the handle and text as argv, so neither is ever spliced into script source.
 _APPLESCRIPT = [
@@ -66,7 +66,7 @@ class Notifier:
         handle = self._settings.notify_handle
         if not handle:
             return "Error: ONI_NOTIFY_HANDLE is not set, so there is nowhere to send notifications."
-        text = " ".join(text.split())
+        text = "\n".join(line for raw in text.splitlines() if (line := " ".join(raw.split())))  # one point a line stays one point a line
         if not text:
             return "Error: empty notification."
         if len(text) > MAX_CHARS:

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import time
 from datetime import datetime
 from typing import Any
 
@@ -49,6 +48,9 @@ PROMPT = """It is {now} HKT. Write Mohit's morning brief from his own data, read
 6. If every source was read and there is genuinely nothing worth saying, reply with exactly: NOTHING
 Reply with only the brief."""
 
+TRIES = 3  # a brief only reads, so it may be tried again; a network that is gone at eight is often back at half past
+TRY_AGAIN_S = 15 * 60
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS brief_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -80,6 +82,10 @@ def in_quiet_hours(hour: int, start: int, end: int) -> bool:
 
 def _sig(text: str) -> str:
     return hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest()
+
+
+def _failed(entry: Any) -> bool:
+    return entry["note"].startswith("failed: ")
 
 
 class BriefService:
@@ -127,7 +133,13 @@ class BriefService:
         s, now = self.settings(), now.astimezone(HKT)
         if not s["enabled"] or now.hour < s["hour"]:
             return False
-        return not self._db.execute("SELECT 1 FROM brief_history WHERE day=? LIMIT 1", (now.date().isoformat(),)).fetchone()
+        rows = self._today(now)
+        if not rows:
+            return True
+        return not self._quiet(now) and all(_failed(r) for r in rows) and len(rows) < TRIES and now.timestamp() - rows[-1]["created_at"] >= TRY_AGAIN_S
+
+    def _today(self, now: datetime) -> list[Any]:
+        return self._db.execute("SELECT created_at, note FROM brief_history WHERE day=? ORDER BY id", (now.date().isoformat(),)).fetchall()
 
     async def run(self, force: bool = False, now: datetime | None = None) -> JobResult:
         """Generate (and, outside quiet hours and if new, deliver) a brief. ``force`` is Mohit pressing the button."""
@@ -140,10 +152,11 @@ class BriefService:
         )
         if result.deferred:
             return result  # nothing recorded, so the next tick retries
-        if result.status != "done":  # record the failure so a persistent error is not retried every minute
+        if result.status != "done":  # recorded, so that it is tried again only after a while and not for ever
+            last_try = sum(map(_failed, self._today(now))) + 1 >= TRIES
             with self._db.transaction():
                 self._store(now, "", False, f"failed: {result.error}", result)
-                if not force and not self._quiet(now):
+                if last_try and not force and not self._quiet(now):
                     self.outbox.add(f"The {now.strftime('%a %d %b')} brief failed: {redact(result.error or 'unknown error')}")
             await self._deliver(now)
             return result
@@ -174,7 +187,7 @@ class BriefService:
     def _store(self, now: datetime, text: str, delivered: bool, note: str, result: JobResult) -> None:
         self._db.execute(
             "INSERT INTO brief_history(created_at, day, text, sig, delivered, note, thread_id) VALUES (?,?,?,?,?,?,?)",
-            (time.time(), now.date().isoformat(), text, _sig(text), int(delivered), note, result.thread_id),
+            (now.timestamp(), now.date().isoformat(), text, _sig(text), int(delivered), note, result.thread_id),
         )
 
     async def run_if_due(self, now: datetime | None = None) -> bool:

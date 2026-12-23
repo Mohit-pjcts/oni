@@ -188,7 +188,8 @@ async def test_a_failure_message_that_did_not_go_out_is_sent_later(tmp_path):
     svc = brief_for(tmp_path, RecordingEngine(fail=True), phone)
     svc.update(enabled=True, hour=8)
     await runner.run_due(at(9))
-    await svc.run_if_due(at(9))
+    for h in (9, 10, 11):  # the brief is tried three times before it is bad news
+        await svc.run_if_due(at(h))
     assert phone.sent == []
     phone.ok = True
     await svc.run_if_due(at(23))
@@ -258,6 +259,17 @@ async def test_brief_failure_is_recorded_so_it_does_not_retry_every_tick(tmp_pat
     svc.update(enabled=True, hour=8)
     await svc.run_if_due(at(9))
     assert svc.history()[0]["note"].startswith("failed") and not svc.due(at(9))
+
+
+async def test_a_brief_that_failed_is_tried_again_after_a_while_and_not_at_night(tmp_path):
+    engine, phone = RecordingEngine("- Lecture 10:00", fail=True), Phone()
+    svc = brief_for(tmp_path, engine, phone)
+    svc.update(enabled=True, hour=8)
+    await svc.run_if_due(at(9))
+    assert not svc.due(at(9)) and not svc.due(at(23)) and svc.due(at(10))
+    engine.fail = False
+    assert await svc.run_if_due(at(10))
+    assert phone.sent == ["- Lecture 10:00"] and not svc.due(at(11))
 
 
 async def test_a_failed_brief_tells_mohit_once_that_day_unless_he_pressed_the_button(tmp_path):

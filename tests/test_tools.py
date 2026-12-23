@@ -30,9 +30,9 @@ def test_media_library_saves_with_sidecar_and_never_overwrites(tmp_path):
 def test_notifier_sends_only_to_the_configured_handle(tmp_path, monkeypatch):
     ctx, sent = make_ctx(tmp_path, monkeypatch=monkeypatch)
     assert ctx.notifier.notify("job   done\nnow") == "Notified Mohit."
-    assert sent == [("me@example.com", "job done now")]
+    assert sent == [("me@example.com", "job done\nnow")]
     ctx.notifier.notify("x" * 5000)
-    assert len(sent[1][1]) == 600
+    assert len(sent[1][1]) == 2000
 
 
 def test_notifier_errors_are_data(tmp_path, monkeypatch):

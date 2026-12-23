@@ -10,6 +10,7 @@ afterwards, dropping any whose event has already passed. Only Apple Calendar is 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 import time
@@ -160,7 +161,7 @@ class AlertService:
         s = self.settings()
         if not s["enabled"] and not force:
             return {"status": "off"}
-        raw = self.fetch()
+        raw = await asyncio.to_thread(self.fetch)  # Calendar takes up to 9 s, and nothing else may wait for it
         if raw.startswith("Error:"):
             return {"status": "error", "error": raw[:200]}
         items = parse_calendar(raw)
@@ -171,9 +172,9 @@ class AlertService:
             self._db.execute("INSERT INTO alert_baseline(source) VALUES ('Calendar')")
             return {"status": "baseline", "items": len(items)}
         self._diff(items, now, s["lead_minutes"] * 60)
-        return self._deliver(now, s)
+        return await self._deliver(now, s)
 
-    def _deliver(self, now: float, s: dict[str, Any]) -> dict[str, Any]:
+    async def _deliver(self, now: float, s: dict[str, Any]) -> dict[str, Any]:
         self._db.execute("DELETE FROM alert_pending WHERE expires IS NOT NULL AND expires < ?", (now,))  # event already over
         pending = self._db.execute("SELECT * FROM alert_pending ORDER BY expires IS NULL, expires LIMIT ?", (MAX_LINES,)).fetchall()
         if not pending:
@@ -181,7 +182,7 @@ class AlertService:
         if in_quiet_hours(datetime.fromtimestamp(now, HKT).hour, s["quiet_start"], s["quiet_end"]):
             return {"status": "held", "pending": len(pending)}
         text = "\n".join(r["line"] for r in pending)
-        sent = self.notifier.notify(text)
+        sent = await asyncio.to_thread(self.notifier.notify, text)
         ok = sent.startswith("Notified")
         self._db.execute("INSERT INTO alert_history(created_at, text, delivered, note) VALUES (?,?,?,?)", (now, text, int(ok), "" if ok else sent))
         if ok:  # only a delivered alert is consumed; a failed send is retried next pass
