@@ -8,6 +8,9 @@ can.
 - **sealed**: nobody writes here but Oni's own code. Its data folder, without the scratch folder and what Spaces keep there.
 - **secret**: nobody reads or writes here either. The keys and logins that Oni's own tools use behind their gates.
 - **asks**: a change needs Mohit's click, and a shell command cannot make it: Trusted Sources and the code Oni runs from.
+
+Between these, ``own-code`` in the data folder holds the copies in which Oni changes its own code (:mod:`oni.own_code`): the
+file tools may write there, a shell may not, and what becomes of such a copy is decided when it is to go live.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from oni.spaces import TRUSTED_NOTE
 OUTPUT_DIRS: list[Path] = []
 
 SHELL_DIR = "shell"  # in the data folder: the sandbox's own files
+OWN_CODE = "own-code"  # in the data folder: copies of Oni's code that it is changing
 
 
 @dataclass(frozen=True)
@@ -94,11 +98,26 @@ def writing(path: str, cwd: str | None = None) -> tuple[str, str] | None:
     target, known = real(path, cwd), places()
     if below(target, known.secret) or _twin(target, known.secret):
         return "deny", f"{target} holds Oni's own keys, so no tool may touch it"
+    if own_copy(target):
+        return ("deny", f"{target} belongs to git") if ".git" in _key(target) else None
     if (below(target, known.sealed) and not below(target, known.free)) or _twin(target, known.sealed):
         return "deny", f"{target} is Oni's own record, which only Oni's own code writes. Use the oni tools, or save files in {known.sealed[0] / 'scratch'}"
     if below(target, known.asks):
         return "ask", f"{target} is part of what Oni itself runs"
     return None
+
+
+def own_copy(target: Path) -> bool:
+    """Is it a file in a copy of Oni's code that it is changing? Not under another name, and not the folder itself."""
+    folder = real(get_settings().data_dir) / OWN_CODE
+    return real(folder) == folder and below(target, [folder]) and len(_key(target)) > len(_key(folder)) + 1 and not _linked(target)
+
+
+def _linked(path: Path) -> bool:
+    try:
+        return path.stat().st_nlink > 1
+    except OSError:
+        return False
 
 
 def reading(path: str, cwd: str | None = None) -> str | None:

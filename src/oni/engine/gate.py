@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from oni import own_code
 from oni.approvals import Answer, ApprovalBroker
 from oni.engine import sandbox
 from oni.events import Event
@@ -19,12 +20,14 @@ from oni.policy import (
     ONI_PREFIX,
     POSSIBLE_GUEST_EMAIL,
     UNTRUSTED_BUILTINS,
+    WRITE_BUILTINS,
     Decision,
     TurnState,
     changes_trusted_note,
     decide,
     taint_reason,
 )
+from oni.protected import real
 from oni.threads import ThreadStore
 from oni.tools.mac_tools.calendar import calendar_event_has_guests
 from oni.tools.stage_tools import final_screen_input
@@ -67,6 +70,8 @@ class Gate:
         if tool == "Bash" and (why := sandbox.missing()):
             return why
         decision = decide(tool, tool_input, self.state)
+        if tool in WRITE_BUILTINS and self.state.tainted and decision.kind != "deny":
+            own_code.mark_outside(real(str(tool_input.get("file_path") or tool_input.get("notebook_path") or ""), self.state.cwd))
         return decision.reason if decision.kind == "deny" else None
 
     def would_ask(self, tool: str, tool_input: dict[str, Any]) -> bool:

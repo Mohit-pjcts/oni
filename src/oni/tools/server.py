@@ -27,6 +27,7 @@ from oni.tools import (
     google_tools,
     mac_tools,
     misc_tools,
+    own_code_tools,
     phone_tools,
     runpod_tools,
     runpod_volume_tools,
@@ -41,7 +42,7 @@ log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools]
+MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools, own_code_tools]
 
 # Claude Code normally shows the model tool NAMES only, and the model then guesses the arguments of its first call. These
 # are the tools it calls most, so their schemas are always sent. Every one costs (cached) tokens in every session.

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from oni import protected
+from oni import own_code, protected
 from oni.config import get_settings
 from oni.shell_words import programs
 
@@ -314,6 +314,9 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState, 
         return Decision("deny" if rule[0] == "deny" else "ask", rule[1])
     if tool_name in READ_BUILTINS and path and (why := protected.reading(path, state.cwd)):
         return Decision("deny", why)
+
+    if is_oni and bare == "own_code_finish" and (why := own_code.needs_mohit(str(tool_input.get("change") or ""), state.tainted)):
+        return Decision("ask", why)
 
     command = str(tool_input.get("command", "")) if tool_name == "Bash" else ""
     goals = _stage_goals(bare, tool_input) if is_oni else []

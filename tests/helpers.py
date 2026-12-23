@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+from pathlib import Path
 
 import httpx
 
@@ -20,6 +21,11 @@ from oni.vault.embed import NullEmbedder
 
 HERE = "http://127.0.0.1"
 TAILNET = "http://100.64.0.2"  # how the iPhone addresses the Mac
+
+
+# macOS allows no sandbox in a sandbox, so where Oni tests a change to its own code these tests cannot run.
+CAN_SANDBOX = Path("/usr/bin/sandbox-exec").exists() and subprocess.run(
+    ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"], capture_output=True, check=False).returncode == 0
 
 
 def client(app, base: str = HERE) -> httpx.AsyncClient:

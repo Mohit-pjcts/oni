@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -27,9 +26,9 @@ from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
 from .fake_codex import Rig, of, tool, turn
-from .helpers import make_ctx
+from .helpers import CAN_SANDBOX, make_ctx
 
-pytestmark = pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="macOS only")
+pytestmark = pytest.mark.skipif(not CAN_SANDBOX, reason="macOS only, and not inside a sandbox")
 
 TEXT = {"recipient": "+85200000000", "message": "nobody clicked"}
 EMAIL_TEXT = {"to": "a@b.c", "subject": "test", "body": "nobody clicked"}

@@ -1,6 +1,5 @@
 import io
 import json
-import shutil
 import subprocess
 
 import httpx
@@ -12,7 +11,7 @@ from oni.events import Event
 from oni.launcher import build_command, handle_post, handle_pre, load_state
 from oni.server import create_app
 
-from .helpers import FakeEngine
+from .helpers import CAN_SANDBOX, FakeEngine
 
 
 async def lines(text):
@@ -124,7 +123,7 @@ def test_the_terminal_runs_no_command_without_the_sandbox(monkeypatch):
     assert pre["permissionDecision"] == "deny" and "sandbox" in pre["permissionDecisionReason"]
 
 
-@pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="macOS only")
+@pytest.mark.skipif(not CAN_SANDBOX, reason="macOS only, and not inside a sandbox")
 def test_the_terminal_s_own_hook_still_keeps_its_records(tmp_path):
     """Claude Code starts hooks through the same wrapper, and in the sandbox they could not note a taint."""
     argv, changes = build_command()

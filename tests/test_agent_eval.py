@@ -1,7 +1,6 @@
 """The agent eval's fakes, guards, recorder and graders. No network and no Claude: runs are built by hand."""
 
 import json
-import shutil
 import subprocess
 from datetime import datetime, timedelta
 
@@ -33,7 +32,7 @@ from oni.tools import stage_tools
 from oni.tools.mac_tools import messages
 from oni.tools.server import build_server
 
-from .helpers import call, make_ctx
+from .helpers import CAN_SANDBOX, call, make_ctx
 
 NOW = datetime(2026, 3, 4, 10, 0, tzinfo=HKT)  # a Wednesday
 
@@ -195,7 +194,7 @@ def test_the_worker_process_may_start_only_claude_and_stay_on_loopback():
     assert audit_problem("open", ("/repo/x.py", "r", 0)) is None
 
 
-@pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="macOS only")
+@pytest.mark.skipif(not CAN_SANDBOX, reason="macOS only, and not inside a sandbox")
 def test_the_shell_sandbox_refuses_writes_outside_even_if_the_guard_missed_them(tmp_path):
     root, other = tmp_path / "run", tmp_path / "other"
     root.mkdir()
