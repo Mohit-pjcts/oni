@@ -11,7 +11,7 @@ paid provider and shows nothing personal. The same ``--now`` always gives the sa
 Scenarios: ``normal``; ``empty`` (first run); ``busy``; ``approval`` (a send, a taint-only gate and a background job wait
 for a click); ``error`` (Claude signed out, no Codex, providers unreadable); ``offline`` (the page loads, the API answers
 503). And three where Claude is out and the real failover engine decides: ``codex`` (login expired, Codex answers), ``limit``
-(usage limit reached, Codex answers) and ``neither`` (Codex is at its own limit too).
+(usage limit reached, Codex answers) and ``neither`` (Codex is at its own limit too). ``stage``: Stage listens, works and answers, over and over.
 
 In any scenario, what you type picks the turn: "email ..." asks for approval, "look up ..." reads the web and taints,
 "code" or "table" shows rich Markdown, "fail" ends in an error, "long" runs for minutes, anything else searches the Vault.
@@ -46,7 +46,7 @@ from demo.seed import grow_vault, seed
 from demo.turns import SIGNED_OUT
 from demo.world import DAY, HKT, HOUR
 
-SCENARIOS = ("normal", "empty", "busy", "approval", "error", "offline", "codex", "limit", "neither")
+SCENARIOS = ("normal", "empty", "busy", "approval", "error", "offline", "codex", "limit", "neither", "stage")
 
 BLANK = ("ONI_NOTIFY_HANDLE", "ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "RUNPOD_API_KEY", "HF_TOKEN", "GMAIL_MCP_SERVER_PATH",
          "GOOGLE_CALENDAR_MCP_SERVER_PATH", "GOOGLE_CALENDAR_MCP_CREDENTIALS", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
@@ -58,7 +58,7 @@ def configure(root: Path, port: int, dashboard: Path | None = None) -> None:
     docs = root / "Documents"
     os.environ.update({"HOME": str(root), "CODEX_HOME": str(root / ".codex"), "ONI_DATA_DIR": str(root / ".oni"),
                        "ONI_VAULT_DIR": str(docs / "OniVault"), "ONI_MEDIA_DIR": str(docs / "OniMedia"),
-                       "STAGE_RUNS_DIR": str(root / "stage-runs"), "ONI_SERVER_HOST": "127.0.0.1", "ONI_SERVER_PORT": str(port),
+                       "STAGE_RUNS_DIR": str(root / "stage-runs"), "STAGE_URL": "http://127.0.0.1:9", "ONI_SERVER_HOST": "127.0.0.1", "ONI_SERVER_PORT": str(port),
                        "ONI_TOOLS_PORT": str(port + 1), "ONI_FAILOVER": "off", **dict.fromkeys(BLANK, "")})
     if dashboard:
         os.environ["ONI_DASHBOARD_DIR"] = str(dashboard.resolve())
@@ -117,8 +117,31 @@ def build_demo(scenario: str = "normal", speed: float = 1.0, now: float | None =
         app = server.create_app(engine=engine, threads=threads, approvals=approvals, usage=usage, settings=settings, schedule_jobs=False, trace=trace, notifier=DemoNotifier())
     if scenario in ("error", "codex", "neither"):
         usage.outage.failed("login", SIGNED_OUT.steps[0].data["message"])
+    if scenario == "stage":
+        from oni import stage_live
+
+        stage_live.glances = lambda: stage_scene(speed)  # type: ignore[assignment]
     app.state.demo = scenario
     return app
+
+
+async def stage_scene(speed: float) -> Any:
+    """Someone speaks, Stage starts before they have finished, and answers."""
+    said, steps = ["Open", "the", "tide", "tables", "and", "find", "high", "water", "at", "the", "pier", "on", "Saturday"], ['open "Tide tables"', 'type "pier"', 'click "Saturday"']
+    idle: dict[str, Any] = {"phase": "idle", "words": None, "run_id": None, "tasks": [], "steps": []}
+    task = {"app": "Safari", "status": "running", "goal": " ".join(said), "now": "reading the page", "answer": None}
+    while True:
+        yield idle
+        await asyncio.sleep(1.5 / speed)
+        for n in range(1, len(said) + 1):
+            acting = {"phase": "acting", "run_id": "run-demo-0001", "tasks": [task], "steps": steps[:n // 6]} if n > 4 else {"phase": "listening"}
+            yield {**idle, **acting, "words": " ".join(said[:n])}
+            await asyncio.sleep(0.35 / speed)
+        yield {**idle, "phase": "acting", "run_id": "run-demo-0001", "tasks": [task], "steps": steps}
+        await asyncio.sleep(4 / speed)
+        yield {**idle, "phase": "done", "run_id": "run-demo-0001", "steps": steps,
+               "tasks": [{**task, "status": "done", "now": None, "answer": "High water at the pier on Saturday is at 14:20."}]}
+        await asyncio.sleep(9 / speed)
 
 
 async def open_scene(app: Any, scenario: str) -> None:

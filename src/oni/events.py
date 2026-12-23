@@ -17,6 +17,7 @@ EventType = Literal[
     "turn_started",  # {thread_id, engine}
     "text",  # {text}                  assistant text block (final text of a step)
     "text_delta",  # {text, agent: None}   the next characters of the block being written; its "text" event replaces them
+    "stage",  # what Stage hears and does (oni.stage_live); only on /live, never part of a turn
     "doing",  # {what: thinking|tool, tool}   what the main agent has just started on, before there is anything to show
     "thinking",  # {text}
     "tool_use",  # {id, name, input, agent}

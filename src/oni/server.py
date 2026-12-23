@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from oni import quick, stage_history
+from oni import quick, stage_history, stage_live
 from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
 from oni.approvals import ApprovalBroker
@@ -273,6 +273,7 @@ def create_app(
     app.include_router(build_dashboard_router(settings, trace, usage, tokens))
     app.include_router(build_stream_router(stream, space_router, spaces, threads, engine, trace,
                                            trusted, vault.log_change, approvals))
+    app.include_router(stage_live.router)  # Stop, for what Stage is doing right now; loopback-only
     app.include_router(stage_history.router)  # Stage's own run logs + Onstage journal, loopback-only
 
     # The built dashboard (`npm run build:served`) is served from "/" so the iPhone can use it as a home-screen

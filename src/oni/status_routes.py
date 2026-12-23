@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 
 from fastapi import APIRouter
 from sse_starlette.sse import EventSourceResponse
 
+from oni import stage_live
 from oni.activity import live_view
 from oni.engine.base import Engine
+from oni.events import Event
 from oni.local_only import LOCAL
 from oni.outage import OutageMonitor
 from oni.threads import ThreadStore
@@ -53,7 +57,7 @@ def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonit
 
     @api.get("/live", dependencies=LOCAL)
     async def live():
-        """Every thread's activity as small display-only events, for the Vault and agent graphs."""
+        """Every thread's activity as small display-only events, for the Vault and agent graphs, and what Stage is doing."""
         q = turns.watch()
         space_of: dict[str, str | None] = {}
 
@@ -63,16 +67,27 @@ def build_status_router(engine: Engine, usage: UsageTracker, outage: OutageMonit
                 space_of[thread_id] = (t.project_id or "none") if t is not None and t.kind == "space" else None
             return space_of[thread_id]
 
+        async def watch_stage():
+            async for view in stage_live.glances():
+                q.offer(("", Event("stage", view)), must=True)  # a lost view could leave "Working" on the page
+
         async def gen():
+            stage = asyncio.create_task(watch_stage())
             try:
                 while True:
                     thread_id, event = await q.get()
+                    if event.type == "stage":  # not a thread's
+                        yield {"event": "stage", "data": json.dumps({"type": "stage", "data": event.data, "ts": event.ts})}
+                        continue
                     view = live_view(event.type, event.data)
                     if view is not None:
                         data = {**view, "thread_id": thread_id, "space": space_for(thread_id)}
                         yield {"event": event.type, "data": json.dumps({"type": event.type, "data": data, "ts": event.ts})}
             finally:
                 turns.unwatch(q)
+                stage.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await stage
 
         return EventSourceResponse(gen())
 

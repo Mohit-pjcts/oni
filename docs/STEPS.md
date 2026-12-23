@@ -1402,3 +1402,12 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - What git does not hold was copied: `.env`, the 756 job records, the scratch files and the signed overlay. 1,005 Oni and 308 Stage
   tests pass. Live-verified: the real Oni ran a Calculator job with Stage started from the new folder.
 - The old `PA/stage` is untouched, including its unpushed `stage-smarter` branch. Version 1's own code still refers to it.
+
+## 85. The page shows what Stage hears and does (2026-12-23)
+
+- Mohit wants to speak and see things happen. The dashboard showed a Stage job only after it had ended. Now a strip shows the words
+  while they are said, the app, the last steps, a Stop button and the answer, which leaves after 8 s.
+- `oni.stage_live` reads Stage's own event stream and passes on only that; the list of controls on the screen stays out. It rides on
+  `/live`, on this Mac only: a browser opens six connections to one address, and a third feed per tab would have frozen a second tab.
+- It never starts Stage, and a result from before the page was opened is not shown.
+- The demo stack has a `stage` scenario with an invented job, and points at no real Stage.

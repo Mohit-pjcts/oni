@@ -6,6 +6,7 @@ import { Palette } from "./components/shell/Palette";
 import { PhoneBar } from "./components/shell/PhoneBar";
 import { Shortcuts } from "./components/shell/Shortcuts";
 import { TopBar } from "./components/shell/TopBar";
+import { StageStrip } from "./components/stage/StageStrip";
 import { StreamPanel } from "./components/stream/StreamPanel";
 import { question } from "./components/stream/say";
 import { Button } from "./components/ui/Button";
@@ -119,6 +120,7 @@ export default function App() {
         )}
       </div>
 
+      <StageStrip api={oni} bus={bus} />
       <main ref={column} className="column" hidden={!chat}><StreamPanel voice={voiceControls} offline={lost} /></main>
       {opened.filter((t): t is keyof typeof PAGES => t !== "chat").map((t) => {
         const Panel = PAGES[t], visible = t === tab;

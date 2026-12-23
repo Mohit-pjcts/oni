@@ -184,9 +184,12 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       try { c.enqueue(msg); } catch { clients.delete(c); }
     }
   };
+  let words: string | null = null;
+  const hear = (text: string | null) => { if (text !== words) { words = text; send("state", snapshot()); } };
   const snapshot = () => ({
     app: "stage", // how a client (Oni) knows it reached Stage and not something else on this port
     busy,
+    hearing: words, // what the user is saying right now, or null: Oni's dashboard shows it
     overlay: overlays.size, // 0: Onstage can't speak or draw, and Backstage has no widgets
     runs: runs.map(summary),
     colours: AGENT_COLOURS,
@@ -380,6 +383,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
    * anything else waits for the whole sentence and goes to Oni as before.
    */
   function hearing(text: string) {
+    if (!holdOver) hear(text);
     if (process.env.STAGE_LIVE_LOG) console.log(`[heard +${((performance.now()) / 1000).toFixed(2)}] ${text.slice(-70)}`);
     if (speaking) {
       speaking.talk.hear(text);
@@ -400,6 +404,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   /** the talk key was let go. true: the live session has it (it finishes what was said and answers) */
   async function heardAll(text: string, cursor?: { x: number; y: number }): Promise<boolean> {
     holdOver = true;
+    hear(null);
     const s = speaking;
     if (!s) return false;
     speaking = undefined;
@@ -460,7 +465,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     idleTimeout: 0,
     websocket: {
       open(ws) { overlays.add(ws); console.log(`[onstage] overlay connected (${overlays.size})`); dock(); send("state", snapshot()); },
-      close(ws) { overlays.delete(ws); send("state", snapshot()); },
+      close(ws) { overlays.delete(ws); words = null; send("state", snapshot()); },
       message(_ws, raw) {
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
@@ -474,7 +479,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           const text = String(m.text ?? "");
           void (async () => { if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
         } else if (m.type === "partial") hearing(String(m.text ?? "").slice(0, 4000));
-        else if (m.type === "unheard") { holdOver = true; speaking?.talk.hear(speaking.talk.text, true); speaking = undefined; } // let go without a word
+        else if (m.type === "unheard") { holdOver = true; hear(null); speaking?.talk.hear(speaking.talk.text, true); speaking = undefined; } // let go without a word
       },
     },
     error(e) {
