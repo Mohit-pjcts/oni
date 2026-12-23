@@ -7,11 +7,13 @@ Two sources, and neither starts a model of its own:
 - **Mistakes.** Plain code writes the rule when several turns called a tool with the wrong arguments, or when a site keeps
   refusing the web reader (one did four times in one search for listings; Stage opens it like any browser).
 
-The list is sent with every message, so it has a hard size limit: a new rule takes the place of the weakest one. A session keeps
-the rules it began with (``as_of``), because a changed instruction would make the whole conversation be read again at full price.
+The list is sent with every message, so it has a size limit: a new rule takes the place of the weakest one. What is only about one
+site is not in it at all: there may be hundreds of those, and :func:`refuses` tells the web reader at the moment it tries one, which
+costs nothing until then. A session keeps the rules it began with (``as_of``), because a changed instruction would make the whole
+conversation be read again at full price.
 
-A rule is an instruction that stays, so what may become one is narrow. The memory pass never sees a conversation that outside
-text reached, code refuses anything about approvals, trust or keys, and no rule changes what the gate asks for
+A rule is an instruction that stays, so what may become one is narrow. From a conversation that outside text reached, the memory
+pass sees Mohit's own words and nothing else, code refuses anything about approvals, trust or keys, and no rule changes what the gate asks for
 (:mod:`oni.policy`). Nothing is overwritten: a replaced or forgotten rule stays in the file with the time it ended.
 """
 
@@ -33,12 +35,14 @@ from oni.trace_store import TraceStore
 log = logging.getLogger(__name__)
 
 FILE = "lessons.sqlite"
-MOST = 12  # rules in force at once
+MOST = 40  # rules in the instructions at once: about 1,000 tokens, read from the cache at a tenth of the price
+MOST_SITES = 500  # sites cost no tokens until one is tried
 LONGEST = 200  # characters in one
 DAY = 86_400.0
 LOOK_BACK = 14 * DAY  # how far back repeated mistakes are counted
 FADES = 45 * DAY  # a rule made from a mistake ends when the mistake has not been seen for this long
 REPEATS = 2  # turns with the same mistake before it is a rule
+SITE_FADES = 7 * DAY  # a site is tried again after this: most are only down for a while
 REFUSALS = 3  # times a site must have refused the web reader, without ever letting it in
 ALIKE = 0.6  # share of words two rules have in common to count as the same one
 
@@ -101,15 +105,20 @@ class Lessons:
         rows = self._db.execute("SELECT * FROM lessons WHERE since<=? AND (ended IS NULL OR ended>?) ORDER BY times DESC, id", (at, at))
         return [Lesson(**dict(r)) for r in rows.fetchall()]
 
+    def rules(self, as_of: float | None = None) -> list[Lesson]:
+        """The ones that are part of the instructions."""
+        return [r for r in self.active(as_of) if not _is_site(r)]
+
     def learn(self, text: str, source: str = "correction", topic: str | None = None, instead_of: int | None = None) -> bool:
         """Add a rule. One that says nearly the same, or that it corrects, ends and passes on its count."""
         text = " ".join(text.split()).strip("\"' ")
         if not 12 <= len(text) <= LONGEST or _NOT_OURS.search(text):
             log.info("not a lesson: refused %d characters", len(text))
             return False
-        now, rules = self.clock(), self.active()
-        old = [r for r in rules if r.id == instead_of or (r.topic == topic if topic else _alike(r.text, text))]
-        for rule in old or (sorted(rules, key=lambda r: (r.times, r.since))[:1] if len(rules) >= MOST else []):
+        now, rules, site = self.clock(), self.active(), bool(topic and _HOST.fullmatch(topic))
+        peers = [r for r in rules if _is_site(r) == site]
+        old = [r for r in peers if r.id == instead_of or (r.topic == topic if topic else _alike(r.text, text))]
+        for rule in old or (sorted(peers, key=lambda r: (r.times, r.since))[:1] if len(peers) >= (MOST_SITES if site else MOST) else []):
             self.forget(rule.id, now)
         self._db.execute("INSERT INTO lessons(text, source, topic, times, since) VALUES (?,?,?,?,?)",
                          (text, source, topic, 1 + max((r.times for r in old), default=0), now))
@@ -122,13 +131,13 @@ class Lessons:
     # -- corrections: what the memory pass found -----------------------------------------------
     def numbered(self) -> str:
         """The rules as the memory pass sees them, so that it can name the one Mohit changed."""
-        return "\n".join(f"{r.id}. {r.text}" for r in sorted(self.active(), key=lambda r: r.id)) or "(none yet)"
+        return "\n".join(f"{r.id}. {r.text}" for r in sorted(self.rules(), key=lambda r: r.id)) or "(none yet)"
 
     def take(self, answer: str) -> int:
         """Read the ``LESSON:`` and ``FORGET`` lines of the pass. Returns how many changed something. At most two: one
         conversation does not teach more, and an answer full of them is a mistake."""
         changed = 0
-        known = {r.id for r in self.active()}
+        known = {r.id for r in self.rules()}
         for kind, number, text in [m.groups() for line in answer.splitlines() if (m := _LINE.match(line))][:2]:
             which = int(number) if number else None
             if which is not None and which not in known:
@@ -174,9 +183,9 @@ class Lessons:
                 written += self.learn(f"`{tool}` must always be called with {wanted}, by exactly these names.", "mistake", tool)
         for site, count in refused.items():
             if count >= REFUSALS and site not in opened:
-                written += self.learn(f"The researcher cannot open `{site}`: read it with Stage instead.", "mistake", site)
+                written += self.learn(f"The web reader cannot open `{site}`: use Stage for it.", "mistake", site)
         for topic, rule in rules.items():
-            if topic in opened or now - max(rule.since, last.get(topic, 0.0)) > FADES:
+            if topic in opened or now - max(rule.since, last.get(topic, 0.0)) > (SITE_FADES if _is_site(rule) else FADES):
                 self.forget(rule.id)
         return written
 
@@ -187,13 +196,31 @@ def _site(url: object) -> str:
     return host if len(host) <= 60 and _HOST.fullmatch(host) else ""
 
 
+def _is_site(rule: Lesson) -> bool:
+    return bool(rule.topic and _HOST.fullmatch(rule.topic))
+
+
+def refuses(data_dir: Path, url: object) -> str | None:
+    """What to tell the web reader before it tries a site that never opened for it, or None."""
+    site, path = _site(url), data_dir / FILE
+    if not site or not path.exists():
+        return None
+    try:
+        known = any(r.topic == site for r in Lessons(path).active())
+    except Exception:
+        log.warning("the lessons cannot be read: going on without them", exc_info=True)
+        return None
+    return (f"{site} has refused this reader every time so far. Do not try its other pages: use other sources, and say in your answer "
+            f"that {site} has to be opened with Stage if it matters.") if known else None
+
+
 def block(data_dir: Path, as_of: float | None = None) -> str:
     """The part of the instructions that holds the rules, or nothing. Never a reason for a turn to fail."""
     path = data_dir / FILE
     if not path.exists():
         return ""
     try:
-        rules = Lessons(path).active(as_of)
+        rules = Lessons(path).rules(as_of)
     except Exception:
         log.warning("the lessons cannot be read: going on without them", exc_info=True)
         return ""

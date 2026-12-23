@@ -8,8 +8,8 @@ It follows the Vault plan, not a new policy: autonomous, ungated writes (ADRs 00
 path, which dates the note, cites the source, skips duplicates and logs a line in the Write-back Log (so every write can be
 found and reverted, and the Vault is a git repo).
 
-Isolation (the injection defence): the pass sees only what Mohit typed and what Oni said back, never tool or web output, and
-it skips a conversation altogether once untrusted content reached it (a tainted turn). It can call only
+Isolation (the injection defence): the pass sees only what Mohit typed and what Oni said back, never tool or web output. Once
+untrusted content reached a conversation, Oni's replies may repeat it, so then the pass sees Mohit's words alone. It can call only
 ``search_vault`` and ``vault_writeback``.
 
 A conversation whose pass keeps failing is tried less and less often, so one that can never succeed does not start a new
@@ -81,9 +81,15 @@ class SweepReport:
     deferred: bool = False
 
 
-def excerpt(messages: list[Message], limit: int = MAX_EXCERPT_CHARS) -> str:
-    """Mohit's and Oni's words only, newest kept when it has to be cut."""
-    lines = [f"{'Mohit' if m.role == 'user' else 'Oni'}: {m.content.strip()}" for m in messages if m.role in ("user", "assistant") and m.content.strip()]
+def excerpt(messages: list[Message], limit: int = MAX_EXCERPT_CHARS, own_words: bool = False) -> str:
+    """Mohit's and Oni's words only, newest kept when it has to be cut. ``own_words``: Mohit's alone, with a mark where Oni
+    answered, so that "too long" still reads as a reply to something."""
+    lines = []
+    for m in messages:
+        if m.role == "user" and m.content.strip() and not (own_words and m.channel == "scheduled"):
+            lines.append(f"Mohit: {m.content.strip()}")
+        elif m.role == "assistant" and m.content.strip():
+            lines.append("Oni: (answered; left out)" if own_words else f"Oni: {m.content.strip()}")
     text = "\n\n".join(lines)
     return text if len(text) <= limit else "…" + text[-limit:]
 
@@ -135,13 +141,12 @@ class WritebackSweep:
         fresh = [m for m in msgs if m.id > self._cursor(thread_id)]
         if not fresh:
             return report
-        if self.trace.tainted_since(thread_id, fresh[0].created_at - 1):
-            self._set_cursor(thread_id, last)  # untrusted content was in this conversation: never mined for memory
-            return report
         if all(m.channel == "scheduled" for m in fresh if m.role == "user"):
             self._set_cursor(thread_id, last)  # only Oni's own scheduled tasks: Mohit said nothing to remember
             return report
-        text = excerpt(fresh)
+        thread = self.threads.get(thread_id)
+        outside = self.trace.tainted_since(thread_id, fresh[0].created_at - 1) or bool(thread and thread.taint_reasons)
+        text = excerpt(fresh, own_words=outside)
         if not text:
             self._set_cursor(thread_id, last)
             return report

@@ -205,6 +205,8 @@ class ClaudeEngine:
             # do it once the researcher reports back"). Subagents must run in the foreground so the turn waits.
             if not why and tool in ("Agent", "Task") and tool_input.get("run_in_background"):
                 why = "Do not run subagents in the background: call it again without run_in_background and wait for its result in this turn."
+            if not why and tool == "WebFetch":
+                why = lessons.refuses(self.settings.data_dir, tool_input.get("url"))
             if not why:
                 # The CLI runs some calls without its permission callback; force it to ask where our policy requires it.
                 asks = gate.would_ask(tool, tool_input)

@@ -97,6 +97,21 @@ async def test_a_session_keeps_its_instructions_when_a_lesson_arrives_and_the_ne
     assert seen[0] == seen[1] and "Name the note when quoting it." in seen[2] and seen[2].startswith(seen[0])
 
 
+async def test_the_web_reader_is_told_at_once_about_a_site_that_never_opens():
+    outcome = {}
+
+    async def script(options, client):
+        pre = options.hooks["PreToolUse"][0].hooks[0]
+        for site in ("bikes.test", "news.test"):
+            outcome[site] = await pre({"tool_name": "WebFetch", "agent_id": "a1", "tool_input": {"url": f"https://www.{site}/x"}}, "t", None)
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    Lessons(engine.settings.data_dir / FILE).learn("The web reader cannot open `bikes.test`: use Stage for it.", "mistake", "bikes.test")
+    await collect(engine, threads.create().id)
+    assert outcome["news.test"] == {} and "opened with Stage" in outcome["bikes.test"]["hookSpecificOutput"]["permissionDecisionReason"]
+
+
 async def test_main_agent_cannot_use_the_web_but_the_researcher_can():
     outcome = {}
 
