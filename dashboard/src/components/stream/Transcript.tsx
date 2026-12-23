@@ -1,10 +1,11 @@
-// The conversation as it reads on the map: your message as a heading, what Oni did as numbered steps in plain words, then the
+// The conversation as it reads on the map: your message on the right, what Oni did as numbered steps in plain words, then the
 // answer. The numbers are the same ones the map shows, so every line has a place. Full input and output open on click.
 import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftRight, CircleAlert, CirclePause } from "lucide-react";
 import type { OnstageEntry } from "@/lib/api";
 import { shortTool, streamApi, type ConversationTurn, type StreamApproval, type StreamMessage } from "@/lib/stream";
 import { InterruptGate } from "@/components/chat/InterruptGate";
+import { Illustration } from "@/components/ui/Illustration";
 import { Markdown } from "@/components/chat/Markdown";
 import { plainError } from "@/components/ui/State";
 import { mapLink, placeOf } from "@/components/map/link";
@@ -277,6 +278,7 @@ export function SendingLine({ item, onRetry, onEdit, onDrop }: { item: Outgoing;
 export function ReplyBlock({ message, quote }: { message: StreamMessage; quote: StreamMessage | null }) {
   return (
     <div className="answer" data-testid="reply">
+      <Illustration name="oni" />
       {quote && <p className="answer-quote">Answering “{clip(quote.channel === "scheduled" ? taskTitle(quote.content) : quote.content, 80)}”</p>}
       <Markdown className="prose">{message.content}</Markdown>
       {message.engine === "codex" && <p className="turn-note">Answered by Codex</p>}

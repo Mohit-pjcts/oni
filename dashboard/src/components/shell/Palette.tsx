@@ -1,6 +1,7 @@
 // Cmd K: type a few letters of a place, a Space or something to do. What matches nothing can be written to Oni instead.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, FolderOpen, Keyboard, Map as MapIcon, PenLine, Plus, Search, Send, Square, type LucideIcon } from "lucide-react";
+import { Illustration } from "@/components/ui/Illustration";
 import { Dialog } from "@/components/ui/Dialog";
 import { chatBus } from "@/lib/chatBus";
 import { PLACES, type Tab } from "@/lib/places";
@@ -71,7 +72,7 @@ export function Palette({ onClose, go, onReading, onMap, onHelp, reading }: { on
           // The input keeps the focus and handles the keys; a row only needs the pointer.
           // eslint-disable-next-line jsx-a11y/click-events-have-key-events
           <li key={c.id} id={`cmd-${c.id}`} role="option" aria-selected={i === pick} onPointerMove={() => setAt(i)} onClick={() => run(c)}>
-            <c.icon aria-hidden /><span>{c.label}</span>{(!typed || c.group === "Spaces") && (i === 0 || rows[i - 1].group !== c.group) && <small>{c.group}</small>}
+            {c.group === "Go to" ? <Illustration name={c.id} /> : <c.icon aria-hidden />}<span>{c.label}</span>{(!typed || c.group === "Spaces") && (i === 0 || rows[i - 1].group !== c.group) && <small>{c.group}</small>}
           </li>
         ))}
         {!rows.length && <li className="palette-none" role="presentation">Nothing by that name.</li>}

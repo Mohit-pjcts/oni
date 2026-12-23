@@ -1,7 +1,8 @@
 // The ground of the main screen: the whole window is the map, and the conversation lies on it. This component owns the map,
 // Oni's route on it, and the leader: the line from the live step in the conversation to the place it is happening.
+import { Illustration } from "@/components/ui/Illustration";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Locate, Map as MapIcon, Minus, Plus } from "lucide-react";
+import { Locate, Minus, Plus } from "lucide-react";
 import type { OniApi } from "@/api";
 import { MapView, type MapTheme } from "@/graph/MapView";
 import type { LiveBus } from "@/live";
@@ -54,7 +55,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
     const layout = () => {
       if (!view || !atlas) return;
       // The pins lie above the leader, so they are put away by hand where the words begin.
-      const col = column.current?.getBoundingClientRect(), phone = isPhone(), right = col && !phone && !open_.current ? col.left - 4 : Infinity, bottom = col && phone ? col.top - 16 : window.innerHeight - 50;
+      const col = column.current?.getBoundingClientRect(), phone = isPhone(), right = col && !phone && !open_.current ? col.left - 4 : Infinity, bottom = col && phone && !open_.current ? col.top - 16 : window.innerHeight - 50;
       for (const [node, el] of pins) { const [x, y] = view.project(node); el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; el.classList.toggle("is-away", x > right || y > bottom || y < 48); }
       const path = stops.map((s) => s.nodes[0]).filter((n, i, all) => n !== all[i - 1]).map((n) => view!.project(n));
       routeLine.current?.setAttribute("d", path.map(([x, y], i) => {
@@ -105,7 +106,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       for (const [node, p] of at) {
         let el = pins.get(node);
         if (!el) { el = document.createElement("i"); marks.current.appendChild(el); pins.set(node, el); }
-        el.className = `map-pin${p.text.length ? "" : " is-hit"}${p.live ? " is-live" : ""}${p.live && p.status === "pending" ? " is-working" : ""}`;
+        el.className = `map-pin${atlas.world.nodes[node]?.kind === "port" ? " is-port" : ""}${p.text.length ? "" : " is-hit"}${p.live ? " is-live" : ""}${p.live && p.status === "pending" ? " is-working" : ""}`;
         const text = p.live ? String(on!.n) : p.text.length > 1 ? `${p.text[0]}–${p.text.at(-1)}` : p.text.join("");
         if (el.textContent !== text) el.textContent = text;
       }
@@ -197,7 +198,7 @@ export default function MapStage({ api, bus, column, open, onOpen }: {
       <div ref={marks} className="map-marks" aria-hidden />
       {!missing && (
         <div className="map-tools">
-          <button type="button" onClick={() => onOpen(!open)} aria-pressed={open}><MapIcon aria-hidden />{open ? "Back to chat" : "Open the map"}</button>
+          <button type="button" onClick={() => onOpen(!open)} aria-pressed={open}><Illustration name="map" />{open ? "Back to chat" : "Open the map"}</button>
           {open && <span className="map-tools-zoom">
             <button type="button" onClick={() => map.current?.zoom(1 / 1.5)} aria-label="Zoom out"><Minus aria-hidden /></button>
             <button type="button" onClick={() => map.current?.zoom(1.5)} aria-label="Zoom in"><Plus aria-hidden /></button>

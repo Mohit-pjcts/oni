@@ -3,6 +3,7 @@
 :root {
   /* ---- type: one family, five sizes for reading and two for titles ---- */
   --font-sans: "Commissioner", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --text-xs: 0.875rem;    /* 14: a second line under something, never a control */
   --text-s: 1rem;         /* 16: supporting text, steps, table cells */
@@ -31,36 +32,39 @@
   --bar: 4.75rem; --edge: 1.75rem; --gutter: 3.25rem;
   --col: clamp(35rem, 48vw, 54rem);
 
-  /* ---- colour, by day ----
-     A pale sea that words are printed on, land tinted by height, and chart magenta, which is on no map until a navigator draws it.
-     Magenta means Oni: where it is, what it touches, what it asks. Ochre means care. Nothing else is coloured. */
+  /* Warm paper for the writing surface. Cool water belongs to the map alone. */
+  --water: #cde5e8; --grid: #62858b30; --chart-ink: #193637;
+  --signal: #ff7957; --header: #182e32; --highlight: #ffcb66;
+  --bubble: #dcebe5;
   color-scheme: light;
-  --sea: #e6eff3; --raised: #f7fafb; --sunk: #d9e5ea;
-  --ink: #112c37; --ink-2: #405a64;
-  --rule: #c6d5dc; --rule-2: #6f8993;
-  --mark: #ab1462; --mark-wash: #f3e1ea; --on-mark: #ffffff;
+  --sea: #f8f6ef; --raised: #fffefa; --sunk: #eae8de;
+  --ink: #1b302f; --ink-2: #50605b;
+  --rule: #d8dad0; --rule-2: #808b81;
+  --mark: #ae3922; --mark-wash: #ffe5d8; --on-mark: #ffffff;
   --caution: #7d4a00; --caution-wash: #f3ead2;
   --alarm: #a32a1a; --alarm-wash: #f6e2dd; --moss: #2a6a4b;
   --veil: rgb(17 44 55 / 0.42);
   --course-l: 0.52;        /* how light a course's colour is; its hue is worked out from the list of courses */
-  --land-1: #d3e4d9; --land-2: #d9e5c6; --land-3: #e4e4b8; --land-4: #ecdba9; --land-5: #ebc995;
-  --contour: #7b8f6c; --contour-alpha: 0.55; --coast: #7fa5ad;
-  --map-link: #315a52; --map-link-alpha: 0.22; --map-node: #2c4c49; --map-port: #41636f; --map-name: #1f423f;
+  --land-1: #96cebc; --land-2: #b7daa4; --land-3: #e1e39d; --land-4: #ffda85; --land-5: #ffa068;
+  --contour: #617e5f; --contour-alpha: 0.55; --coast: #437a76;
+  --map-link: #315a52; --map-link-alpha: 0.22; --map-node: #2c4c49; --map-port: #41636f; --map-name: #17322f;
 }
 
 /* The same map by night. */
 .dark {
   color-scheme: dark;
-  --sea: #132833; --raised: #1c3642; --sunk: #0f212b;
+  --water: #10252e; --grid: #88c8cb22; --chart-ink: #eff8ee; --bubble: #284746;
+  --header: #0c1a1e;
+  --sea: #182627; --raised: #223536; --sunk: #101e20;
   --ink: #e6eff1; --ink-2: #a9bec6;
   --rule: #2d4854; --rule-2: #73909c;
-  --mark: #ff8fbc; --mark-wash: #38293a; --on-mark: #3a0820;
+  --mark: #ff9c7d; --mark-wash: #462e27; --on-mark: #351508;
   --caution: #efbf72; --caution-wash: #33331f;
   --alarm: #ff9c86; --alarm-wash: #3b2a2c; --moss: #8fd0ae;
   --veil: rgb(4 12 16 / 0.62); --course-l: 0.76;
   --lift-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
   --lift-2: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 48px rgb(0 0 0 / 0.5);
-  --land-1: #1b3a3c; --land-2: #274638; --land-3: #3b5239; --land-4: #535c3a; --land-5: #6b6540;
-  --contour: #a9b88a; --contour-alpha: 0.26; --coast: #47727d;
+  --land-1: #205254; --land-2: #25655a; --land-3: #396a4c; --land-4: #726331; --land-5: #88522d;
+  --contour: #a9b88a; --contour-alpha: 0.26; --coast: #69a798;
   --map-link: #cfe3d0; --map-link-alpha: 0.13; --map-node: #d3e2d4; --map-port: #8fb0bd; --map-name: #dbe8da;
 }

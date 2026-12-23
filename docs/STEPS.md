@@ -1465,3 +1465,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Calendar hid course controls off the right edge and the agenda below the fold. On phones, filters now wrap behind a button showing how many are off. A shorter month uses dots, diamonds and squares. Picking a date reveals the agenda on short screens.
 - Checked the agenda at 390 × 844, filter targets and date selection at 320 × 640, and always-visible filters on desktop. Used invented demo data only.
 - TypeScript, served build, 91 unit and 39 browser checks passed. Lint reported three existing warnings. One Space switch timed out on the first run and passed unchanged both separately and in the complete rerun.
+
+## 93. Give Atlas a distinct map and writing surface (2026-12-23)
+
+- The layout pass left the old visual hierarchy and generic ring icons intact. Drew individual tool illustrations and an Oni mark in local SVG. Active tools keep their artwork with numbered badges. Reused the same visual language in navigation, page headings and replies.
+- Separated water from paper, put each question on the right, changed both themes, and gave the board lanes distinct tints. On phones the cropped chart now opens from a single preview control. Added a browser check for opening it, inspecting a tool and returning to chat.
+- Compared Chat, Board and Calendar to the previous dashboard in both themes at 1440 × 900 and 390 × 844. All 24 demo screenshots loaded in a local comparison viewer. No personal data or live rollout.
