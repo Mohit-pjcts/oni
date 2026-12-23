@@ -1679,3 +1679,22 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - **One life** (`oni.family`). `oni-server` starts oni-tools and Stage, brings back one that crashed (three times in five minutes at most), and takes them
   along. Each also watches Oni's process and ends when it is gone, so a crash leaves nothing. Stage takes its overlay along, and Cua's helper if Stage's
   start brought that up. A second Oni with a data folder of its own never touches Stage.
+
+## 109. Where the time in web jobs went, and typing out of view (2026-12-23)
+
+- The plan was to cut the model's thinking time. Measured over 57 jobs it was a third of the time; the rest was waiting. Every wait is now written to the
+  job's record (`type: "wait"`), which showed what it was made of.
+- The model may start on a page while the page still settles; its answer counts only when the settled page asks word for word the same. On quick pages this
+  never comes into play. It is no gain there and no loss.
+- **A page opened as the first tab of a new hidden window is not described for about 10 s** (GitHub, YouTube, Wikipedia). In a tab made after it, at once. The
+  extension opens an empty tab first and says when the page is in, instead of a fixed pause of 1.2 s. Taking the pause away alone made these sites slower.
+- A site where a click leaves the hidden page blank is remembered by name (`src/links.ts`), and its links are opened by address from then on.
+- "On site X search for Y" starts at the address of that search, where the site has one.
+- One job each, hidden, before and after: practice shop 3.9 s and 2.4 s, GitHub 18 s and 9.5 s, YouTube 17 s and 8 s, Wikipedia 18 s and 4.7 s. (The
+  "before" of the last three is today's; step 105 had measured 7 to 9 s for GitHub and YouTube. Why they had become slower since is not known.)
+- **Typing into a hidden page works**, for text and number fields: keys reach only the browser in front, but a value set through accessibility reaches the
+  page as input (Wikipedia showed its suggestions). A page that insists on real keys (BBC Weather's place box) still does not react.
+  Scrolling out of view is still refused; the whole page is read anyway.
+- After a restart of Stage no hidden window was found in a Brave that had been open for days: the helper looked half a million elements too early. The last
+  number is kept in a file now, and with none known everything is looked through once at the start (9 s, beside the work).
+- The helper is started again when it ends, and a freshly built one gets 20 s: macOS checks it first. Stage writes `stage.log` next to its server file.
