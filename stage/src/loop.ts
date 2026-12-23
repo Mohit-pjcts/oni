@@ -392,6 +392,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
    * the agent would then read and verify the wrong page. Compare the live window title with the page's title; on a
    * mismatch, wait and re-read, then press the browser's Reload button once.
    */
+  let ownId = ctx.wakeOwn && ctx.isOwn ? win.windowId : 0; // the chat's own browser window
   const freshPage = async (o: Awaited<ReturnType<Driver["observe"]>>) => {
     const key = (s?: string) => (s ?? "").toLowerCase().replace(/\s+-\s+(brave|google chrome|chrome|safari|arc)$/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 30);
     const liveTitle = async () => (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
@@ -401,6 +402,17 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     };
     let title = await liveTitle();
     if (title) o = { ...o, window: { ...o.window, title } };
+    const blank = (x: typeof o) => !x.elements.some((e) => e.role === "AXWebArea");
+    if (win.windowId === ownId && blank(o) && !/^open https?:/.test(prev[prev.length - 1] ?? "")) {
+      // a click led here, and out of view the page is not described by itself: no use waiting for it, or reloading it
+      for (const t = performance.now(); performance.now() - t < 2000 && !signal.aborted; ) {
+        await sleep(120);
+        o = await driver.observe(agent, win, slowOpts);
+        if (!blank(o) || (performance.now() - t > 200 && !pageLoading(o))) break;
+      }
+      if (blank(o)) await ctx.wakeOwn!(win.windowId);
+      title = (await liveTitle()) ?? title;
+    }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {
       if (attempt === 2) {
         const reload = o.elements.find((e) => e.role === "AXButton" && /^reload( this page)?$/i.test(e.label ?? "") && e.token);
@@ -508,7 +520,6 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return undefined;
   };
 
-  let ownId = ctx.wakeOwn && ctx.isOwn ? win.windowId : 0; // the chat's own browser window
   let pageAt = -Infinity; // when the page now shown came up: its last parts arrive for a few seconds more
   /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
   const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean) => {
