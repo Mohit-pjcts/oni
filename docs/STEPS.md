@@ -1698,3 +1698,17 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - After a restart of Stage no hidden window was found in a Brave that had been open for days: the helper looked half a million elements too early. The last
   number is kept in a file now, and with none known everything is looked through once at the start (9 s, beside the work).
 - The helper is started again when it ends, and a freshly built one gets 20 s: macOS checks it first. Stage writes `stage.log` next to its server file.
+
+## 110. Forms in hidden pages, and long titles (2026-12-23)
+
+- Tried four pages the earlier tests did not cover: three failed. Each cause was general.
+- **Brave shortens long window titles in the middle** ("Hockey Teams: Forms, Searching…box for learning"). Such a window was taken for one that shows
+  another page: about 6 s of waiting at every step, and a Reload that emptied the fields filled in before.
+- **A page that a click led to is shown by turning to an empty tab and back** (0.2 to 0.5 s). Until now its address was opened again, which loses what a form
+  led to (405). Its address is still opened when turning does not help.
+- **Drop-downs are picked from in Oni's hidden windows** without keys. The list stays open after the choice and may hold up the whole browser, so the helper
+  closes it with a press.
+- The stronger model hands back to the quick one as soon as the screen moves. It used to keep the job and was cut off after four looks that all worked.
+- A button named only "Submit search" may be pressed: it hands nothing in. Every other submit still needs the goal to ask for it.
+- Text is never set from outside in a hidden page's large editor (a message box): the site could send something else than it shows.
+- One run each, before and after: IMDb search failed after 27 s, now 13.8 s; team search failed, now 10.1 s; form with two drop-downs failed, now 12.6 s.

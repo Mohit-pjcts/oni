@@ -487,11 +487,10 @@ func handle(_ r: [String: Any]) {
     let isOpen = { attr(e, kAXExpandedAttribute) as? Bool ?? false }
     let close = { () -> Bool in
       if quiet {
-        for _ in 0..<15 { guard isOpen() else { return true }; usleep(10_000) }
-        for (name, x, action) in [("cancel", e, kAXCancelAction), ("menu cancel", ((attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).first ?? e, kAXCancelAction), ("press", e, kAXPressAction)] {
-          AXUIElementPerformAction(x, action as CFString)
-          for _ in 0..<30 { guard isOpen() else { closed = name; return true }; usleep(10_000) }
-        }
+        for _ in 0..<5 { guard isOpen() else { return true }; usleep(10_000) }
+        // a press closes it (a cancel does nothing there); open, it would keep the user's whole browser waiting
+        AXUIElementPerformAction(e, kAXPressAction as CFString)
+        for _ in 0..<50 { guard isOpen() else { closed = "by a press"; return true }; usleep(10_000) }
         return false
       }
       for i in 0..<100 {
@@ -526,7 +525,7 @@ func handle(_ r: [String: Any]) {
       }
     }
     AXUIElementPerformAction(entry!, kAXPressAction as CFString)
-    for _ in 0..<60 { if chosen() { break }; usleep(10_000) }
+    for _ in 0..<60 { if chosen() || (quiet && attr(e, kAXRoleAttribute) == nil) { break }; usleep(10_000) }
     let shut = close(), took = chosen()
     if quiet, shut, !took, attr(e, kAXRoleAttribute) == nil { return done(true, ["how": "the page changed"]) } // the choice led to another page
     if took, shut { return done(true, ["how": quiet ? "\(how), closed \(closed)" : how]) }
