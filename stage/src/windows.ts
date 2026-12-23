@@ -14,7 +14,9 @@ const MINUTE = 60_000;
 /** how long a window stays: after the chat's turn ended (a follow-up may need it), after a job that did not work out (a login
  * the user has to do), and when nobody says that the chat is done (a job by voice, or Oni went away) */
 export const STAYS = { done: 2 * MINUTE, failed: 15 * MINUTE, unknown: 10 * MINUTE };
-export const NO_EXTENSION = (app: string) => `${app} would come to the front to open a page: Oni's browser extension is not connected in it (docs/ONI-GUIDE.md says how to add it)`;
+export class NoExtension extends Error {
+  constructor(app: string) { super(`${app} would come to the front to open a page: Oni's browser extension is not connected in it. The user adds it once (docs/ONI-GUIDE.md, section 9)`); }
+}
 export const WINDOWS_FILE = join(homedir(), "Library", "Application Support", "Stage", "windows.json");
 
 /** the extension's end of the line */
@@ -130,7 +132,7 @@ export class OniWindows {
       else await this.tell(app, `set URL of ${app === "Safari" ? "current tab" : "active tab"} of window id ${win} to ${JSON.stringify(urls[0])}`);
       return have;
     }
-    if (app !== "Safari" && !this.extensions.has(app)) throw new Error(NO_EXTENSION(app));
+    if (app !== "Safari" && !this.extensions.has(app)) throw new NoExtension(app);
     const old = new Set((await windowsOf(driver, app)).map((w) => w.windowId));
     const own: Own = { chat, app, win: 0, windowId: 0, until: Infinity };
     if (app === "Safari") {

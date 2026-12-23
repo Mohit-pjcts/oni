@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
+import { NoExtension } from "./windows.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
 import { controlFor, evidenceShown, fingerprint, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
@@ -1100,6 +1101,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           ? { expect: (same ? opened!.expect : 0) + urls.length, tabsBefore: same ? opened!.tabsBefore : tabsHere, windowId: winHere, urls: [...(same ? opened!.urls : []), ...urls] }
           : { expect: urls.length, tabsBefore: 0, windowId: r.win.windowId, urls }; // a new window: every tab in it was opened now
       } catch (e: any) {
+        if (e instanceof NoExtension) return finish("needs_front", e.message);
         acted = `open ${url} FAILED: ${String(e?.message ?? e).slice(0, 120)}`;
       }
       log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: p.items, decision: codeDecision("open_url"), acted, results: [], ms: { observe: obs.ms, decide: 0, act: Math.round(performance.now() - t1) } });

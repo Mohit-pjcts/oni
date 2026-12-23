@@ -16,7 +16,7 @@ import { JevBrain } from "./decide.ts";
 import { nowIso } from "./logger.ts";
 import { runTask } from "./loop.ts";
 import type { Routes } from "./routes.ts";
-import { hasOwnWindow, NO_EXTENSION, type OniWindows } from "./windows.ts";
+import { hasOwnWindow, NoExtension, type OniWindows } from "./windows.ts";
 
 export { folderIn }; // kept here too: callers and tests import it from the planner
 
@@ -351,7 +351,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
         const had = await own?.mine(o.driver, chat, app.name);
         // no window at all: making one the usual way would bring the browser forward
         const none = own && !had && !(await windowsOf(o.driver, app.name)).length;
-        if (none && !quiet) throw new Error(NO_EXTENSION(app.name));
+        if (none && !quiet) throw new NoExtension(app.name);
         const { win, note } = had || none ? { win: had ?? (await own!.open(o.driver, chat, app.name, "")), note: undefined } : await prepareWindow(o.driver, task.agent, app, merged[i]!.url);
         task.windowId = win.windowId;
         if (note) task.now = note;
