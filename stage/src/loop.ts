@@ -434,6 +434,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       title = (await liveTitle()) ?? title;
     }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {
+      if (attempt === 0) console.log(`[page] the window is called "${title}", its page "${o.elements.find((e) => e.role === "AXWebArea")?.label}"`);
       if (attempt === 2) {
         const reload = o.elements.find((e) => e.role === "AXButton" && /^reload( this page)?$/i.test(e.label ?? "") && e.token);
         if (reload?.token) {
