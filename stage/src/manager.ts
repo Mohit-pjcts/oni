@@ -15,6 +15,7 @@ import { HELPER_MODEL, callTool, hasClaude } from "./llm.ts";
 import { JevBrain } from "./decide.ts";
 import { nowIso } from "./logger.ts";
 import { runTask } from "./loop.ts";
+import type { Routes } from "./routes.ts";
 
 export { folderIn }; // kept here too: callers and tests import it from the planner
 
@@ -236,6 +237,8 @@ export interface RunOpts {
   driver: Driver;
   log: Logger;
   signal: AbortSignal;
+  /** what worked before (src/routes.ts); left out, every job is planned anew */
+  routes?: Routes;
   onUpdate?: (tasks: Task[]) => void;
   /** reuse a plan (so a comparison runs both brains on identical tasks, or Oni runs the tasks it planned itself) */
   plan?: PlannedTask[];
@@ -338,7 +341,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
         const { win, note } = await prepareWindow(o.driver, task.agent, app, merged[i]!.url);
         task.windowId = win.windowId;
         if (note) task.now = note;
-        await runTask({ runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, onUpdate: () => o.onUpdate?.(tasks) }, task);
+        await runTask({ runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, routes: o.routes, onUpdate: () => o.onUpdate?.(tasks) }, task);
       } catch (e: any) {
         task.status = "failed";
         task.exception = { code: "error", reason: String(e?.message ?? e).slice(0, 240) };

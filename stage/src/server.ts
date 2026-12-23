@@ -14,6 +14,7 @@ import { LLM_BRAIN_MODEL, hasClaude } from "./llm.ts";
 import { RunLogger } from "./logger.ts";
 import { LiveTalk, isEmailSend, startsLive } from "./live.ts";
 import { planTasks, runCommand, runLive, type PlannedTask } from "./manager.ts";
+import { Routes } from "./routes.ts";
 import { Explainer, type ToOverlay } from "./explain.ts";
 import { perceive } from "./perceive.ts";
 import { askOni, localControl, speakable, stopOni, viaOni } from "./hotkey.ts";
@@ -143,6 +144,8 @@ export interface PanelDeps {
   chatDb?: string;
   direct?: Pick<AgentBrowser, "inbox" | "directInput">;
   run?: typeof runCommand;
+  /** what worked before, so a repeated job is not planned again */
+  routes?: Routes;
   /** the live session behind the talk key (tests pass a fake) */
   live?: typeof runLive;
   onstage?: (send: (m: ToOverlay) => void) => Explainer;
@@ -158,6 +161,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   const driver = deps.driver ?? new CliDriver();
   const run = deps.run ?? runCommand;
   const live = deps.live ?? runLive;
+  const routes = deps.routes ?? new Routes();
   const isLocked = deps.locked ?? screenLocked;
   let helper: ReturnType<typeof makeHelper> | undefined;
   const forms = deps.forms ?? new AgentBrowser();
@@ -238,7 +242,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         }).then((r) => ({ tasks: [r.task], totals: r.totals })) : await run({
           runId, command, brainKind: brain,
           makeBrain: () => (brain === "llm" ? new LlmBrain() : new JevBrain()),
-          helper: helper ??= makeHelper(), driver, log, signal: abort.signal, plan: opts.plan, merge: opts.merge,
+          helper: helper ??= makeHelper(), driver, log, signal: abort.signal, routes, plan: opts.plan, merge: opts.merge,
           meta: { source, clientRunId: opts.clientRunId }, // written on the log's run_start line, for Oni's History panel
           onUpdate: (tasks) => { rec.tasks = tasks; changed(rec); },
         });

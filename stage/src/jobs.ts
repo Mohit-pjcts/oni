@@ -1,7 +1,7 @@
 // The fair test: ~20 everyday jobs that send nothing and touch nobody's data (public practice pages, Calculator, a scratch
 // document, a sandbox folder). Every job has an INDEPENDENT check in code, so "the agent said done" and "it is done" are
 // counted apart. Jobs for different apps run side by side, one app's jobs one after another, as in a real run.
-//   bun run src/jobs.ts [--only name,name] [--lane brave|safari|apps] [--label text] [--repeat n]
+//   bun run src/jobs.ts [--only name,name] [--lane brave|safari|apps] [--label text] [--repeat n] [--routes file]
 // Close the panel's own runs first (GET /api/state "busy": false): two engines on one app disturb each other.
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { CliDriver } from "./driver.ts";
 import { makeHelper } from "./helpers.ts";
 import { RunLogger } from "./logger.ts";
 import { runCommand } from "./manager.ts";
+import { Routes } from "./routes.ts";
 
 const CAP_MS = 60_000; // a job still running after this is stopped and counts as failed
 const driver = new CliDriver();
@@ -66,6 +67,7 @@ const LANES: Record<string, Job[]> = {
 };
 
 const arg = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
+const routes = arg("--routes") ? new Routes(arg("--routes")) : undefined; // a file of what worked before; left out, every job is planned anew
 const only = arg("--only")?.split(","), lane = arg("--lane"), label = arg("--label") ?? "run", repeat = Number(arg("--repeat") ?? 1);
 
 /** the browser tabs that exist, by id: whatever a job opened on its own site is closed again afterwards */
@@ -119,7 +121,7 @@ async function runJob(j: Job, agentOffset: number) {
   const t0 = performance.now();
   const res = await runCommand({
     runId, command: j.goal, brainKind: "jev", makeBrain: () => new JevBrain(), helper: makeHelper("jev"), driver,
-    log: new RunLogger(runId), signal: ac.signal, plannerMode: "jev", merge: false, agentOffset, plan: [{ app: j.app, goal: j.goal, ...(j.url ? { url: j.url } : {}) }],
+    log: new RunLogger(runId), signal: ac.signal, routes, plannerMode: "jev", merge: false, agentOffset, plan: [{ app: j.app, goal: j.goal, ...(j.url ? { url: j.url } : {}) }],
   }).finally(() => clearTimeout(timer));
   const seconds = +((performance.now() - t0) / 1000).toFixed(1);
   const task = res.tasks[0]!;

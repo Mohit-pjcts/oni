@@ -14,6 +14,7 @@ import { nowIso } from "./logger.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
 import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
+import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
 import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
@@ -71,6 +72,8 @@ export interface TaskCtx {
   helper: Helper;
   log: Logger;
   signal: AbortSignal;
+  /** what worked for this kind of goal before (src/routes.ts) */
+  routes?: Routes;
   /** test seam: front-app, home folder and waits for the Save panel step (defaults are the real ones) */
   saveDeps?: Partial<SaveDeps>;
   win: WindowRef;
@@ -203,6 +206,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.seconds = (performance.now() - t0) / 1000;
     task.status = code ? "failed" : "done";
     if (code) task.exception = { code, reason };
+    if (code && code !== "stopped") trail?.failed();
     if (answer !== undefined) task.answer = answer;
     task.now = undefined;
     log.write({ type: "task_end", runId: ctx.runId, t: nowIso(), task });
@@ -210,6 +214,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return task;
   };
 
+  // never for a message, or a folder's files: those are decided on what is there now
+  const trail = ctx.routes && !live && !sendIntent(task.goal) && !PRIVATE_APPS.test(task.app) ? ctx.routes.start(task.app, task.goal) : undefined;
   const prev: string[] = [];
   const tried: string[] = [];
   let lastSig = "";
@@ -252,6 +258,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const pilotEls = new WeakMap<PlanStep, AxElement>(); // the control each of its steps means
   const pilotBatches = new Map<string, number>(); // the same steps on the same screen: counted, so it never loops
   let unproven = 0;
+  let stepsWrong = false; // it said done when it was not: how it got here is not remembered
   let carried: Awaited<ReturnType<Driver["observe"]>> | undefined; // the read the pilot decided on: used once, not read again
   let printBefore: string | undefined; // the window before the last action (did it change anything?)
   const takeOver = (why?: string) => {
@@ -642,15 +649,19 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     update("thinking");
     pilotTurns++;
     let turn: PilotTurn;
-    try {
-      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: prev, note: pilotNote, ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
+    const known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
+    if (known) turn = { status: "continue", steps: known, answer: "", evidence: "", costUsd: 0, ms: 0, model: "memory" };
+    else try {
+      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: prev, note: pilotNote, ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
       turn = await ask().catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
       return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
     }
-    task.counts.helperCalls++;
-    task.cost.helperUsd += turn.costUsd;
-    noteLlm(`look ${pilotTurns}${pilotStrong ? " (stronger model)" : ""}`);
+    if (!known) {
+      task.counts.helperCalls++;
+      task.cost.helperUsd += turn.costUsd;
+      noteLlm(`look ${pilotTurns}${pilotStrong ? " (stronger model)" : ""}`);
+    }
     if (signal.aborted) return finish("stopped", "stopped by the user");
     const p = perceive(o, task.goal);
     const say = (what: "plan" | "verify", detail: string) => log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what, detail: detail.slice(0, 900), costUsd: turn.costUsd, ms: turn.ms });
@@ -674,17 +685,19 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     if (turn.status === "done") {
       const reject = (why: string) => { say("verify", `pilot says done → NOT accepted: ${why}`); pilotNote = `You said done, but ${why}`; notDone++; carried = o; };
+      const wrong = (why: string) => { reject(why); trail?.failed(); stepsWrong = true; };
       // the same rules in code as for any other "done": a message must really have been sent, a sum really computed, an
       // answer really be on the screen, and a goal that DOES something is not done by what was there before
-      if (sendText && !messageSent) reject("the message has not been sent yet: open the chat with the person, type the message and send it");
-      else if (mustCompute(task.goal) && !task.counts.actions) reject("nothing has been computed yet: the result on the screen is from before, so do the calculation");
-      else if (asksQuestion(task.goal) && (!turn.answer || !groundedIn(turn.answer, task.goal, seen.text.split("\n"), p.items))) reject(`the answer "${turn.answer.slice(0, 60)}" is not on the screen: find the page that shows it`);
-      else if (!task.counts.actions && notDone === 0 && /\b(add|create|write|type|make|play|fill|compute|calculate|draft|compose)\b/i.test(task.goal) && !asksQuestion(task.goal)) reject("nothing has been done in this task yet: what is on the screen was there before");
+      if (sendText && !messageSent) wrong("the message has not been sent yet: open the chat with the person, type the message and send it");
+      else if (mustCompute(task.goal) && !task.counts.actions) wrong("nothing has been computed yet: the result on the screen is from before, so do the calculation");
+      else if (asksQuestion(task.goal) && (!turn.answer || !groundedIn(turn.answer, task.goal, seen.text.split("\n"), p.items))) wrong(`the answer "${turn.answer.slice(0, 60)}" is not on the screen: find the page that shows it`);
+      else if (!task.counts.actions && notDone === 0 && /\b(add|create|write|type|make|play|fill|compute|calculate|draft|compose)\b/i.test(task.goal) && !asksQuestion(task.goal)) wrong("nothing has been done in this task yet: what is on the screen was there before");
       else {
         const proven = evidenceShown(turn.evidence, `${o.window.title}\n${seen.text}`);
-        if (!proven && ++unproven < 2) reject("the evidence is not on the screen: do what is missing, or quote the exact words that show it");
+        if (!proven && ++unproven < 2) reject(`"${turn.evidence.slice(0, 120)}" is not on the screen: do what is missing, or quote the exact words that show it`);
         else {
           say("verify", `pilot → achieved: ${turn.answer} (evidence${proven ? "" : ", not found on the screen"}: ${turn.evidence.slice(0, 200)})`);
+          trail?.worked(proven && !stepsWrong && !pilotStrong && !prev.some((x) => /nothing on the screen changed|FAILED|no longer on the screen|did not |uncertain/.test(x)));
           return finish(null, "", (turn.answer || "done") + (proven ? "" : " (done, but the screen does not confirm it)"));
         }
       }
@@ -732,7 +745,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const waits = steps.length > 0 && steps.every((x) => x.action === "wait"); // waiting for a slow page is not going round in circles
     const again = (pilotBatches.get(key) ?? 0) + (waits && (pilotBatches.get(key) ?? 0) < 3 ? 0.4 : 1);
     pilotBatches.set(key, again);
-    say("plan", `[pilot${pilotStrong ? "+" : ""}] ${steps.map(stepText).join(" → ") || "(no steps)"}${again >= 2 ? " (the same steps on the same screen again)" : ""}`);
+    say("plan", `[${known ? "memory" : `pilot${pilotStrong ? "+" : ""}`}] ${steps.map(stepText).join(" → ") || "(no steps)"}${again >= 2 ? " (the same steps on the same screen again)" : ""}`);
     if (live && again >= 2) { caughtUp = true; prev.push("(the same steps again on an unchanged screen: not repeated)"); return undefined; }
     if (again >= 2 || !steps.length) {
       // the same steps on the same screen: never carried out again. The better model gets one go, then the task ends
@@ -743,6 +756,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       carried = o;
       return undefined;
     }
+    if (!fileOps) trail?.did(turn.steps, o.elements, seen);
     plan = steps; planPos = 0; pilotMiss = 0;
     task.plan = [...(stepNo > 1 && task.plan ? task.plan : []), ...steps];
     carried = o;
