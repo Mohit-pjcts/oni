@@ -24,7 +24,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-BACKGROUND_DEFER_ABOVE = 0.70
+# Shares of the 5-hour window and of the week above which background work waits. The week's line is higher: one that is 70% used
+# can have days to go, and all housekeeping together takes under 1% of what Oni uses, so pausing it saved nothing and Oni
+# remembered nothing meanwhile.
+BACKGROUND_DEFER_ABOVE = (0.70, 0.90)
 NO_RESET_TIME_S = 15 * 60  # a limit that came without a reset time is tried again after this
 
 
@@ -192,7 +195,7 @@ class UsageTracker:
             return True
         if self.claude_blocked():
             return True
-        return any(v is not None and v >= BACKGROUND_DEFER_ABOVE for v in self.snapshot.current())
+        return any(used is not None and used >= line for used, line in zip(self.snapshot.current(), BACKGROUND_DEFER_ABOVE, strict=True))
 
     def should_defer_job(self) -> bool:
         """The same for a job Mohit asked for, which Codex can do while Claude cannot. Claude merely being busy (the 70%

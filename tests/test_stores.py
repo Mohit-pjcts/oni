@@ -89,6 +89,14 @@ def test_usage_defers_background_at_70_percent_and_when_limited():
     assert u.snapshot.limited and u.should_defer_background()
 
 
+def test_a_week_that_is_73_percent_used_does_not_switch_the_memory_off():
+    u = UsageTracker()
+    u.update({"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.2}, "seven_day": {"utilization": 0.73}}})
+    assert not u.should_defer_background()
+    u.update({"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.2}, "seven_day": {"utilization": 0.91}}})
+    assert u.should_defer_background()
+
+
 def test_rate_limit_error_detection():
     assert is_rate_limit_error("rate_limit", None)
     assert is_rate_limit_error(None, 429)

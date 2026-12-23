@@ -311,7 +311,7 @@ def test_brief_settings_validation_history_delete_and_pause(tmp_path):
 
 async def test_brief_deferred_by_busy_usage_is_not_recorded(tmp_path):
     usage = UsageTracker()
-    usage.update({"status": "allowed", "unifiedWindows": {"seven_day": {"utilization": 0.8}}})
+    usage.update({"status": "allowed", "unifiedWindows": {"seven_day": {"utilization": 0.95}}})
     svc = brief_for(tmp_path, RecordingEngine("x"), Phone(), usage)
     svc.update(enabled=True, hour=8)
     assert not await svc.run_if_due(at(9)) and svc.history() == [] and svc.due(at(9))
