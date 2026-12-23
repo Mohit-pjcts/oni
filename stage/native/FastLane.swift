@@ -28,6 +28,8 @@ import ApplicationServices
 /// private but long-stable (used by many window managers): the CGWindowID of an AXWindow element
 @_silgen_name("_AXUIElementGetWindow")
 func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
+@_silgen_name("_AXUIElementCreateWithRemoteToken")
+func _AXUIElementCreateWithRemoteToken(_ data: CFData) -> Unmanaged<AXUIElement>?
 
 let out = FileHandle.standardOutput
 let writeLock = NSLock()
@@ -99,6 +101,29 @@ struct Target {
   }
 }
 
+/// Windows found on another Space, by CGWindowID. An app lists only the windows of the Space in view.
+var foundElsewhere: [CGWindowID: AXUIElement] = [:]
+
+/** The agent's window when it is on another Space (or behind a full-screen app). macOS leaves it out of the app's window list
+ * and out of hit-testing, but answers for the element itself, so it is found by trying the app's first element numbers. */
+func elsewhere(_ t: Target) -> AXUIElement? {
+  guard t.windowId != 0 else { return nil } // only an exact id proves it is that window
+  if let w = foundElsewhere[t.windowId], t.isTargetWindow(w) { return w }
+  foundElsewhere[t.windowId] = nil
+  let start = CFAbsoluteTimeGetCurrent()
+  var token = Data(count: 20) // pid, 0, "coco", element number
+  token.replaceSubrange(0..<4, with: withUnsafeBytes(of: t.pid) { Data($0) })
+  token.replaceSubrange(8..<12, with: withUnsafeBytes(of: Int32(0x636f_636f)) { Data($0) })
+  for n in UInt64(0)..<2000 {
+    if CFAbsoluteTimeGetCurrent() - start > 0.25 { return nil }
+    token.replaceSubrange(12..<20, with: withUnsafeBytes(of: n) { Data($0) })
+    guard let e = _AXUIElementCreateWithRemoteToken(token as CFData)?.takeRetainedValue() else { continue }
+    AXUIElementSetMessagingTimeout(e, 0.2)
+    if attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) { foundElsewhere[t.windowId] = e; return e }
+  }
+  return nil
+}
+
 /** the element the agent meant, in the agent's window: hit-test at its centre and walk up, else a pruned search of that window */
 func locate(_ t: Target) -> (AXUIElement, String)? {
   let app = AXUIElementCreateApplication(t.pid)
@@ -115,7 +140,7 @@ func locate(_ t: Target) -> (AXUIElement, String)? {
   }
   // covered by another window, the hit-test landed on a sibling, or the element is taller than what is visible (a
   // long document's text area): search the agent's window only, descending only into elements that overlap the target
-  guard let win = ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: { t.isTargetWindow($0) }) else { return nil }
+  guard let win = ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: { t.isTargetWindow($0) }) ?? elsewhere(t) else { return nil }
   let start = CFAbsoluteTimeGetCurrent()
   var budget = 5000
   func search(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
