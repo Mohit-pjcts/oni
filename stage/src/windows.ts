@@ -134,6 +134,7 @@ export class OniWindows {
     if (have) {
       const own = this.all.find((w) => w.windowId === have.windowId)!, { win, fresh } = own;
       own.fresh = false;
+      this.opened.set(have.windowId, performance.now());
       if (this.extensions.has(app)) await this.extensions.ask(app, "go", { win, url: urls[0], fresh });
       else if (app === "Safari") await this.tell(app, `set URL of current tab of window id ${win} to ${JSON.stringify(urls[0])}`);
       else throw new NoExtension(app);
@@ -154,12 +155,16 @@ export class OniWindows {
       own.windowId = win.windowId;
       driver.own?.(win.windowId);
       this.all.push(own);
+      this.opened.set(win.windowId, performance.now());
       this.save();
       return win;
     }
     void this.shut(own).catch(() => undefined);
     throw new Error(`${app} opened no window that can be read`);
   }
+
+  /** when each window was last sent to an address */
+  private readonly opened = new Map<number, number>();
 
   /** waits until the page of one of these windows has loaded, at most `longest` ms, without reading it */
   async arrive(windowId: number, longest: number): Promise<void> {
@@ -176,11 +181,14 @@ export class OniWindows {
     if (shown) try {
       const t = performance.now(), ms = () => Math.round(performance.now() - t);
       await this.extensions.ask(own.app, "turn", { win: own.win });
-      while (ms() < 700) {
+      // opened only now: opening it once more would start the load from the beginning (live: a site that takes 3 s took 12)
+      const recent = performance.now() - (this.opened.get(windowId) ?? -Infinity) < 15_000;
+      while (ms() < (recent ? 2500 : 700)) {
         if (await shown()) { console.log(`[page] shown after turning to it again (${ms()} ms)`); return true; }
         await Bun.sleep(60);
       }
-      console.log(`[page] not shown by turning to it again (${ms()} ms): its address is opened`);
+      console.log(`[page] not shown by turning to it again (${ms()} ms)${recent ? "" : ": its address is opened"}`);
+      if (recent) return true;
     } catch { /* an older extension: by its address */ }
     try {
       const url = await this.tell(own.app, `get URL of active tab of window id ${own.win}`);
