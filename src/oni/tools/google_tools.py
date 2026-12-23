@@ -70,8 +70,8 @@ def explained(server: str, error: str) -> str:
     if not _SIGNED_OUT.search(error):
         return error
     name, folder = _SIGN_IN_AGAIN[server]
-    return (f"{name} is signed out: Google no longer accepts the saved sign-in. Every {name} tool fails until Mohit signs in again, so do "
-            f"not try another one. Tell him: run `npm run auth` in the {folder} folder in Terminal and sign in to Google in the browser.")
+    return (f"{name} is signed out: Google no longer accepts the saved sign-in. Every {name} tool that needs his account fails until Mohit "
+            f"signs in again, so do not try another one. Tell him: run `npm run auth` in the {folder} folder in Terminal and sign in to Google in the browser.")
 
 
 def _text(result: Any) -> str:
@@ -97,7 +97,10 @@ class McpBridge:
                 await session.initialize()
                 result = await session.call_tool(tool, args)
                 text = _text(result)
-                return f"Error: {explained(server, text or tool + ' failed')}" if getattr(result, "is_error", False) else text
+                if getattr(result, "is_error", False):
+                    return f"Error: {explained(server, text or tool + ' failed')}"
+                # the Gmail server hands its own failures over as an ordinary short answer. A mail that talks about such an error is longer
+                return f"Error: {explained(server, text[6:].strip())}" if text.startswith("Error:") and len(text) < 300 else text
 
         try:
             return await asyncio.wait_for(go(), timeout=CALL_TIMEOUT_S)
