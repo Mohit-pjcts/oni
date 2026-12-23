@@ -130,6 +130,22 @@ def test_search_conversations_ranks_by_terms_and_filters_space(tmp_path: Path) -
     assert search(store, "zebra").startswith("No earlier messages")
 
 
+def test_an_old_message_with_every_word_beats_newer_ones_with_a_common_word_and_can_be_read_whole(tmp_path: Path) -> None:
+    from oni.tools.conversation_tools import read, search
+
+    store = ThreadStore(tmp_path / "t.sqlite")
+    s = store.session_for("Oni")
+    store.append(s.id, "user", "What about the ferry?")
+    wanted = store.append(s.id, "assistant", "The report on the ferry: " + "detail " * 200 + "end")
+    for i in range(230):
+        store.append(s.id, "user", f"report number {i}")
+    out = search(store, "ferry report", limit=3)
+    assert "The report on the ferry" in out.splitlines()[1] and "3 of 202" in out
+    whole = read(store, getattr(wanted, "id", wanted))
+    assert whole.count("detail") == 200 and "What about the ferry?" in whole and "report number 0" in whole
+    assert read(store, 99_999).startswith("Error: there is no message")
+
+
 def test_stream_jump_to_date_reads_forward(tmp_path: Path) -> None:
     store = ThreadStore(tmp_path / "t.sqlite")
     s = store.session_for("Oni")

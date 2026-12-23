@@ -38,9 +38,7 @@ def send_imessage(
     recipient: str,
     message: str,
 ) -> str:
-    """Send an iMessage via Messages.app. There is no way to read past
-    message content with this tool — only sending is supported (see this
-    module's own docstring for why).
+    """Send an iMessage via Messages.app (read_imessages reads the history).
 
     Args:
         recipient: Phone number or email address the recipient uses for

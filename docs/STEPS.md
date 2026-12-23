@@ -1802,3 +1802,5 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A number had to be written exactly as in Messages. 23 of the 50 saved numbers have spaces, so those people had "no messages". Numbers are compared by their
   digits, without the country code only when a single chat fits. Email addresses count too.
 - Contacts and Photos answered nothing at all when nothing was found, and cut at 10 and 30 without a word. Both say so now.
+- `search_conversations` gave snippets of 360 characters and no way to the rest. With `message` it returns one message whole, between its neighbours. Of a common
+  word only the newest 200 messages were counted, so an older message with every word lost to newer ones with one; rare words weigh more now.
