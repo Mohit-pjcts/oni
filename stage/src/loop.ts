@@ -2073,7 +2073,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const actMs = performance.now() - t1;
     task.counts.actions += results.filter((r) => !blockedBy(r)).length;
     logStep(desc, results, actMs);
-    prev.push(desc);
+    // a refusal is final: the quick model tried the same button up to four times and the job ended there (live, a cookie notice)
+    const noWay = piloting && desc.startsWith("blocked");
+    prev.push(!noWay ? desc : desc + (searching && /^blocked: Enter would submit this web form/.test(desc)
+      ? " (this will not change: open the site's own search address with open_url instead)" : " (this will not change: leave it and go on without it)"));
     if (piloting && (desc.startsWith("blocked") || desc.startsWith("typing "))) {
       // the pilot sees why in what was done so far, and decides anew; a goal the safety rules do not allow ends here
       plan = []; planPos = 0; printBefore = undefined;
