@@ -1650,6 +1650,6 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Mohit chose ElevenLabs. Scribe v2 Realtime and v3 Live were compared on 12 recordings (four orders, three Mac voices): both wrote all 12 right, first
   words after 2.2 s and 0.6 s. v3 Live it is. 125 s of speech cost 11 credits. Recordings by Mac voices are easier than a person in a room.
 - The sound goes overlay -> Stage -> ElevenLabs, so the key stays in Stage. The Mac's recognition runs beside it and takes over at once.
-  Stage's own key has no Speech to Text permission, so until Mohit gives it that, the Mac's recognition is what runs.
+  Stage's own key had no Speech to Text permission; Mohit chose to give Stage Oni's key instead of changing that key.
 - A pause is now read from the sound, and a number gets a second to end. The same words written another way ("317", "three hundred and seventeen")
   are not carried out twice. Text that Stage typed itself is replaced when the search is corrected.

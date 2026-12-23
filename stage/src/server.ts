@@ -520,7 +520,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           console.log(`[hotkey] "${String(m.text ?? "").slice(0, 80)}"`);
           let text = String(m.text ?? "");
           void (async () => {
-            if (m.spoken && ears) { const e = ears; text = (await e.finish()) ?? text; if (ears === e) ears = undefined; console.log(`[ears] "${text.slice(0, 80)}"`); }
+            if (m.spoken && ears) { const e = ears; if (!e.failed) speaking?.talk.closing(); text = (await e.finish()) ?? text; if (ears === e) ears = undefined; console.log(`[ears] "${text.slice(0, 80)}"`); }
             if (!text.trim()) return unheard();
             if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
         } else if (m.type === "tap") { holdOver = true; ears?.drop(); ears = undefined; } // a tap, to type: nothing was said

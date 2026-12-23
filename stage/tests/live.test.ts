@@ -80,6 +80,26 @@ test("the same words written another way are not new, a changed one is", () => {
   expect(t.fresh).toBe("370 times 26");
 });
 
+test("a sum said in words is read in digits, other words stay as they are", () => {
+  const t = new LiveTalk();
+  t.hear("Work out three hundred and seventeen times twenty-six, then subtract one hundred.");
+  expect(t.text).toBe("Work out 317 times 26, then subtract 100.");
+  t.hear("open the first one and search for seven brides");
+  expect(t.text).toBe("open the first one and search for seven brides");
+});
+
+test("after the keys are let go nothing starts until the last words are here", async () => {
+  const t = new LiveTalk();
+  t.hear("tell me how many repositories I");
+  t.closing();
+  let early = false;
+  const go = t.next(never).then((x) => { early = true; return x; });
+  await Bun.sleep(500);
+  expect(early).toBe(false);
+  t.hear("tell me how many repositories I have", true);
+  expect(await go).toBe(true);
+});
+
 test("orders are told apart by a full stop or a comma too, but not inside a text to type", () => {
   expect(firstOrder("Open GitHub. Go to my profile").order).toBe("Open GitHub");
   expect(firstOrder("open YouTube, search for MrBeast").order).toBe("open YouTube");

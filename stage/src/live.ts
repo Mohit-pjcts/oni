@@ -19,7 +19,7 @@ const HANGING = /(?:^|\s)(?:and|then|and then|to|the|a|an|my|on|in|at|for|with|o
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** what speech recognition writes for some spoken words ("work out 317 times 26" arrives as "workout 317×26") */
-const spoken = (s: string) => flat(s
+const spoken = (s: string) => flat(digits(s)
   .replace(/\bworkout(?=\s+(?:\d|the\b|what\b|how\b))/gi, "work out")
   .replace(/(\d)\s*[×✕]\s*(?=\d|$)/g, "$1 times ").replace(/(\d)\s*÷\s*(?=\d|$)/g, "$1 divided by ")
   .replace(/(\d)\s*[+＋]\s*(?=\d|$)/g, "$1 plus ").replace(/(\d)\s*[−–]\s*(?=\d|$)/g, "$1 minus "));
@@ -27,15 +27,15 @@ const spoken = (s: string) => flat(s
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 /** the words with where each one ends, written one way: "Work out three hundred and seventeen," is the same as "workout 317" */
-function canon(text: string): { w: string; end: number }[] {
-  const out: { w: string; end: number }[] = [];
-  let num: { total: number; now: number; end: number } | undefined;
-  const flush = () => { if (num) out.push({ w: String(num.total + num.now), end: num.end }); num = undefined; };
+function canon(text: string): { w: string; end: number; from?: number }[] {
+  const out: { w: string; end: number; from?: number }[] = [];
+  let num: { total: number; now: number; end: number; from: number } | undefined;
+  const flush = () => { if (num) out.push({ w: String(num.total + num.now), end: num.end, from: num.from }); num = undefined; };
   for (const m of text.toLowerCase().matchAll(/[\p{L}\p{N}']+(?:[.,]\d+)*/gu)) {
     const w = m[0].replace(/(\d),(?=\d)/g, "$1"), end = m.index! + m[0].length;
     const one = ONES.indexOf(w), ten = TENS.indexOf(w);
-    if (one >= 0) { if (num && num.now % 10 === 0 && one < 10 && num.now % 100 !== 10) { num.now += one; num.end = end; } else if (num && num.now % 100 === 0) { num.now += one; num.end = end; } else { flush(); num = { total: 0, now: one, end }; } }
-    else if (ten >= 0) { if (num && num.now % 100 === 0) { num.now += (ten + 2) * 10; num.end = end; } else { flush(); num = { total: 0, now: (ten + 2) * 10, end }; } }
+    if (one >= 0) { if (num && num.now % 10 === 0 && one < 10 && num.now % 100 !== 10) { num.now += one; num.end = end; } else if (num && num.now % 100 === 0) { num.now += one; num.end = end; } else { flush(); num = { total: 0, now: one, end, from: m.index! }; } }
+    else if (ten >= 0) { if (num && num.now % 100 === 0) { num.now += (ten + 2) * 10; num.end = end; } else { flush(); num = { total: 0, now: (ten + 2) * 10, end, from: m.index! }; } }
     else if (num && w === "hundred") { num.now *= 100; num.end = end; }
     else if (num && w === "thousand") { num.total += num.now * 1000; num.now = 0; num.end = end; }
     else if (num && w === "and" && num.now % 100 === 0 && /^\W*(?:\p{L}+)/u.test(text.slice(end)) && [...ONES, ...TENS].includes(text.slice(end).match(/\p{L}+/u)?.[0]?.toLowerCase() ?? "")) continue;
@@ -45,9 +45,18 @@ function canon(text: string): { w: string; end: number }[] {
   return out;
 }
 
+/** a sum said in words, in digits ("three hundred and seventeen times twenty-six"): the calculator is worked by code, which reads those */
+function digits(text: string): string {
+  if (!/\b(?:times|plus|minus|divided by|multiplied by|subtract|percent)\b/i.test(text)) return text;
+  let out = text;
+  for (const { w, end, from } of canon(text).reverse()) if (from !== undefined) out = out.slice(0, from) + w + out.slice(end);
+  return out;
+}
+
 export class LiveTalk {
   private words = "";
   private ended = false;
+  private last = false;
   private heardAt = 0; // when the last new word arrived
   private soundAt?: number; // when the voice was last heard; undefined: only the words are known
   private seen = 0; // how many characters the agent has acted on (or looked at)
@@ -81,6 +90,9 @@ export class LiveTalk {
   /** a piece of sound arrived: is there a voice in it? */
   sound(loud: boolean) { if (loud || this.soundAt === undefined) this.soundAt = performance.now(); }
 
+  /** the keys were let go, and the last words are still being written out: nothing more is started until they are here */
+  closing() { this.last = true; }
+
   /** the agent has read everything up to here */
   markSeen(upTo = this.words.length) { this.seen = Math.min(upTo, this.words.length); }
 
@@ -93,6 +105,7 @@ export class LiveTalk {
   /** there is something new that can be acted on: whole words, not breaking off in the middle of an instruction, after a short pause */
   private get ready() {
     if (this.ended) return true;
+    if (this.last) return false;
     // the next order has begun, so the one before it is complete: no pause is needed (people rarely pause between two)
     const one = firstOrder(this.fresh);
     if (one.more && !HANGING.test(one.order) && performance.now() - this.heardAt >= 60) return true;
