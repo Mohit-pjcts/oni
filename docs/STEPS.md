@@ -1712,3 +1712,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A button named only "Submit search" may be pressed: it hands nothing in. Every other submit still needs the goal to ask for it.
 - Text is never set from outside in a hidden page's large editor (a message box): the site could send something else than it shows.
 - One run each, before and after: IMDb search failed after 27 s, now 13.8 s; team search failed, now 10.1 s; form with two drop-downs failed, now 12.6 s.
+- **Enter does nothing in a hidden page**: the search box's own button is pressed instead, when exactly one near the box says so, under the rules of every
+  click. This saves the model a turn (one run each: IMDb 13.8 to 8.6 s, Gutenberg 8.8 to 4.6 s, team search 10.1 to 6.2 s). For some minutes the live Stage
+  pressed that button 60 times over and gave up, because the press was not recorded as done; found by the first live run and corrected.
+- A remembered job stops being replayed at the first step that fails. Search had been pressed after a choice that did not happen.
+- Five kinds of pages not tried before all worked, among them the motorcycle site on which real jobs had failed (8.6 s).
+- Restarting Stage by hand more than 3 times in 5 minutes makes Oni wait before it brings it back. That is meant for a crash; it recovers by itself.

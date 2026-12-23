@@ -587,7 +587,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (web) looks.push(`${Math.round(performance.now() - t)}:${Math.round(n.ms)} ${n.elements.length}${pageLoading(n) ? " loading" : ""}${pageReady(n) ? " ready" : ""}${now !== printBefore ? " changed" : ""}${same ? " same" : ""}`);
       print = now; o = n;
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
-      const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
+      const patience = web ? (/^(click|press return|press the search|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
       const changed = !acted || (now !== printBefore && !late(now));
       if (until && changed && arrived(now) && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
@@ -1059,7 +1059,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (r) return r;
       continue;
     }
-    if (planActive() && planPos >= plan!.length && !waitedAfterSend && /^(press return|confirm )/.test(prev[prev.length - 1] ?? "")) {
+    if (planActive() && planPos >= plan!.length && !waitedAfterSend && /^(press return|press the search|confirm )/.test(prev[prev.length - 1] ?? "")) {
       waitedAfterSend = true;
       update("waiting for the app to respond");
       await sleep(3000);
