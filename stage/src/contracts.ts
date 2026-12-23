@@ -58,6 +58,8 @@ export interface Driver {
   openQuick?(bundleId: string, urls: string[]): Promise<void>;
   /** optional: a browser page that reads as empty although it has loaded, made readable again (see wakePage) */
   wakePage?(app: string, title: string): Promise<boolean>;
+  /** optional: this window is Oni's own. Often it was never in view, and then only the native helper can read it */
+  own?(windowId: number): void;
   /** optional: close a drop-down menu that still hangs a Chromium browser. true: it answers */
   closeMenu?(agent: AgentName, w: WindowRef, app: string): Promise<boolean>;
   observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number; /** always through Cua */ exact?: boolean }): Promise<Observation>;

@@ -587,7 +587,7 @@ export function webPlan(goal: string): PlanStep[] | null {
   // "in Brave, search for X": the comma left behind kept the search words from being stripped (live: Google got
   // ", search for the population of Hong Kong Then: tell me the number", and an LLM had to redo the search)
   const g = goal.replace(APP_WORDS, " ").replace(/\s+/g, " ").replace(/^[\s,;:.-]+/, "").trim();
-  const site = g.match(/\b(?:open|go to|visit)\s+((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)/i);
+  const site = g.match(/(?:\b(?:open|go to|visit)|^(?:on|at|from))\s+((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)/i);
   // a site the goal names is opened even when the goal asks a question about it ("go to news.ycombinator.com and tell
   // me the top story"): the answer is read off THAT page. Live, the question sent the whole sentence to Google instead,
   // and the "answer" came from a search engine's AI summary. (A goal that searches the site is a search, below)

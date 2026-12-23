@@ -97,3 +97,12 @@ test("the extension hears when a job begins and ends in a window: a page that la
   await w.open(driver, "a", BRAVE, "https://example.com");
   expect(asked.map((m) => m.do + (m.fresh ? " fresh" : ""))).toEqual(["open", "go", "rest", "go fresh"]);
 });
+
+test("a page a click led to is opened again by its address, and only in Oni's own window", async () => {
+  const w = keeper(), own: number[] = [];
+  const { windowId } = await w.open({ ...driver, own: (id: number) => own.push(id) } as any, "a", BRAVE, "https://github.com");
+  expect(own).toEqual([windowId]);
+  expect(await w.wake(windowId)).toBe(true);
+  expect(scripts.at(-1)).toContain("URL of active tab");
+  expect(await w.wake(1)).toBe(false);
+});

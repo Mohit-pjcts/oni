@@ -546,9 +546,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const changed = !acted || (now !== printBefore && !late(now));
       if (until && changed && arrived(now) && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
-        // a page in Oni's own window comes by itself in up to 1.7 s; asking for it sooner stops it from loading (measured)
+        // in Oni's own window: an opened page comes by itself in up to 1.7 s, and asking sooner stops it from loading. One that a
+        // click led to does not come at all while the window is out of view (measured)
         const own = !!ctx.wakeOwn && win.windowId === ownId;
-        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (own ? 2500 : 500)) {
+        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (!own ? 500 : going || !acted ? 2500 : 300)) {
           woken = true;
           if (own && (await ctx.wakeOwn!(win.windowId))) continue;
           if (!allowForeground) continue; // the other way is a script, and a script that loads a page brings the browser forward (live)

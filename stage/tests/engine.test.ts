@@ -282,6 +282,7 @@ test("compilers: calculator, web, writing, finder (and they refuse what they don
   expect(calculatorPlan("15% of 2480", calcItems)!.map((s) => s.target).join(" ")).toBe("All Clear 2 4 8 0 Multiply 1 5 Divide 1 0 0 Equals");
   expect(calculatorPlan("what is the meaning of life", calcItems)).toBeNull();
   expect(webPlan("look up the University of Hong Kong on Wikipedia and tell me the year it was founded")![0]!.text).toBe("https://en.wikipedia.org/w/index.php?search=the%20University%20of%20Hong%20Kong");
+  expect(webPlan("On books.example.com, go to the Mystery category and report how many books it has")![0]!.text).toBe("https://books.example.com");
   expect(webPlan("find the population of Hong Kong")![0]!.text).toContain("google.com/search?q=the%20population%20of%20Hong%20Kong");
   expect(writePlan("write 'The demo starts at 3pm'", [])![0]!.text).toBe("The demo starts at 3pm");
   expect(writePlan("create a note titled 'Groceries' with milk and eggs", [])![0]!.text).toBe("Groceries\n• milk\n• eggs");

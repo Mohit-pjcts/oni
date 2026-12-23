@@ -26,17 +26,6 @@ const DO = {
     await drop(old);
     return {};
   },
-  // a page that was not described at all: the same page, with its history, in a new tab
-  wake: async ({ win }) => {
-    await adopt(win);
-    const old = await active(win);
-    if (!(await kept).has(old)) return {};
-    const copy = await chrome.tabs.duplicate(old);
-    await ours(copy.id);
-    await chrome.tabs.update(copy.id, { active: true });
-    await drop(old);
-    return {};
-  },
   update: async () => { setTimeout(() => chrome.runtime.reload(), 100); return {}; }, // Stage has put a newer version in this folder
   rest: async ({ win }) => { await adopt(win); return {}; }, // a job ended: what its pages opened is Oni's, what comes from now on is not
   close: async ({ win }) => {

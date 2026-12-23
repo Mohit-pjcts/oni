@@ -235,6 +235,9 @@ export class CliDriver implements Driver {
     if (r.exit !== 0) throw new Error(`open failed: ${r.err.slice(0, 160)}`);
   }
 
+  private readonly ownWindows = new Set<number>();
+  own(windowId: number): void { this.ownWindows.add(windowId); }
+
   async wakePage(app: string, title: string): Promise<boolean> {
     return (await import("./apps.ts")).wakePage(app, title);
   }
@@ -253,6 +256,7 @@ export class CliDriver implements Driver {
     if (!opts?.maxDepth && !opts?.exact) {
       const o = await (BROWSER.test(w.app) ? this.observeFast(agent, w) : this.observeApp(agent, w));
       if (o && !("noPage" in o)) return o;
+      if (o && this.ownWindows.has(w.windowId)) return o.noPage; // Cua needs up to 8 s to find out that it cannot (live)
       const old = await this.observeCua(agent, w, opts);
       // Cua cannot find a window made behind a full-screen app; the helper can, and a browser window whose page sleeps is still a window
       return o && !old.elements.length ? o.noPage : old;

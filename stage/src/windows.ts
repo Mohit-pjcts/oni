@@ -109,6 +109,7 @@ export class OniWindows {
     if (!win) { this.all = this.all.filter((w) => w !== own); this.save(); return undefined; } // the user closed it
     if (own.until !== Infinity) own.fresh = true;
     own.until = Infinity;
+    driver.own?.(win.windowId);
     return win;
   }
 
@@ -151,6 +152,7 @@ export class OniWindows {
       const win = (await windowsOf(driver, app)).find((w) => !old.has(w.windowId));
       if (!win) continue;
       own.windowId = win.windowId;
+      driver.own?.(win.windowId);
       this.all.push(own);
       this.save();
       return win;
@@ -159,11 +161,16 @@ export class OniWindows {
     throw new Error(`${app} opened no window that can be read`);
   }
 
-  /** a page in one of these windows stays without content: load it once more. false: not one of these windows */
+  /** A page that a click led to stays without content in a window out of view (live: 19 s and more), and nothing done to that tab
+   * changes it. Its address in a new tab is there in 0.2 s. false: not one of these windows */
   async wake(windowId: number): Promise<boolean> {
     const own = this.all.find((w) => w.windowId === windowId && this.extensions.has(w.app));
-    if (own) await this.extensions.ask(own.app, "wake", { win: own.win }).catch(() => undefined);
-    return !!own;
+    if (!own) return false;
+    try {
+      const url = await this.tell(own.app, `get URL of active tab of window id ${own.win}`);
+      if (/^https?:/.test(url)) await this.extensions.ask(own.app, "go", { win: own.win, url });
+    } catch { /* the page is read as it is */ }
+    return true;
   }
 
   /** a job of this chat ended: its windows stay until the chat is done, or the user keeps them */

@@ -303,7 +303,7 @@ def _email_goal(app: str, goal: str) -> bool:
 _WEB_OPEN = re.compile(r"\bhttps?://|\b(?:brave|google chrome|chrome|safari|firefox|microsoft edge|arc)\b|com\.(?:brave|google\.chrome|apple\.safari)", re.IGNORECASE)
 QUIET_WEB = (
     "Not run: `open` brings the browser to the front and can move Mohit to another desktop. Use the backstage tool: it has a "
-    "browser window of its own behind his (leave_open=true when he wants the page to stay). Only if he asked to have it in "
+    "browser window of its own behind his. Only if he asked to have it in "
     "front of him now, run the same command again."
 )
 
