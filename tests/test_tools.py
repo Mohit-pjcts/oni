@@ -65,8 +65,9 @@ async def test_the_most_used_tools_come_with_their_schemas(tmp_path):
     tools = {t.name: t for t in await build_server(ctx).list_tools()}
     marked = {n for n, t in tools.items() if (t.meta or {}).get("anthropic/alwaysLoad")}
     assert marked == ALWAYS_LOADED and set(tools) >= ALWAYS_LOADED
-    # Only tools that fail when called blind earn the tokens (read_vault_note checks its arguments itself).
-    assert all(tools[n].input_schema.get("required") for n in ALWAYS_LOADED - {"read_vault_note"})
+    assert "backstage" in marked  # every job on the screen began with looking this one up
+    # Every message carries them, so they stay few and small.
+    assert sum(len(json.dumps(tools[n].model_dump(mode="json", exclude_none=True))) for n in marked) / 4 < 8000
 
 
 def test_a_background_job_sees_and_reaches_only_its_own_tools(tmp_path):

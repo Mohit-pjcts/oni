@@ -44,12 +44,15 @@ log = logging.getLogger(__name__)
 MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools]
 
 # Claude Code normally shows the model tool NAMES only, and the model then guesses the arguments of its first call. These
-# are the tools it calls most among those that cannot work without arguments, so their schemas are always sent. Every one
-# costs tokens in every session: `list_board_tasks` and the like need no arguments and are not worth it.
+# are the tools it calls most, so their schemas are always sent. Every one costs (cached) tokens in every session.
 ALWAYS_LOADED = frozenset({
     "search_vault", "read_vault_note", "vault_writeback", "search_conversations", "contacts_search", "send_imessage",
     "schedule_add", "schedule_task", "add_board_task", "move_board_task", "google_calendar_create_event",
     "reminders_create", "notify_me",
+    # Looked up again and again in real use, at a model call (about 1.5 s) each time, even those that need no arguments.
+    "backstage", "backstage_look", "iphone", "open_app", "schedule_list", "list_board_tasks", "list_scheduled_tasks",
+    "reminders_list", "calendar_list_events", "google_calendar_events", "google_calendar_now", "list_inbox_threads",
+    "search_emails", "read_imessages", "list_chats", "read_chat", "send_message", "compose_whatsapp",
 })
 TOOLS_HEADER = "x-oni-tools"  # the only tools a restricted caller (a background job) may see, comma-separated
 
