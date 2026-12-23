@@ -37,6 +37,7 @@ trailer from the session reminder.
 
 - **Spend:** RunPod never asks but is hard-capped at $20/month (`oni.tools.runpod`
   ledger fails closed). ElevenLabs uses plan credits only, never overage.
+  Mohit can switch Oni's own caps off and on in the Cost tab (`oni.caps`); never switch one yourself.
 - **Loopback-only** for any endpoint exposing full tool I/O or screen contents.
 - **SQLite stores use WAL mode.** Tool errors are data, not exceptions. Paid calls are
   never silently retried (idempotency key per job).

@@ -578,7 +578,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 |---|---|
 | RunPod `$20/month`, 2 pods, 6 hours per pod | `spend.py`, `tools/runpod_tools.py` |
 | ElevenLabs credits only, floor of 3,000 for Talk | `voice.py` (`ONI_VOICE_MIN_CREDITS`) |
-| Background work pauses above 70% of Claude's 5-hour window, or 90% of the week | `usage.py` |
+| Background work pauses above 70% of Claude's 5-hour window, or 90% of the week, unless switched off in Cost | `usage.py`, `caps.py` |
 | 40 model turns per message | `engine/claude.py` |
 | 3 waiting Claude processes (one of them on a guess), 10 minutes each | `engine/live.py` |
 | 3 concurrent turns overall | `stream.py` |

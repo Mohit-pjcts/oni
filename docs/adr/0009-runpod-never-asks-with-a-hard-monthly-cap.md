@@ -15,3 +15,6 @@ billable calls are never retried.
 be detected for pods. The deadline is the backstop. Rate tables are conservative planning numbers,
 unverified against live prices. ElevenLabs follows the same fail-closed stance on included credits
 (no overage), with a 300-credit reserve.
+
+Amended 2026-12-23: Mohit can switch the cap off, and on again, in the Cost tab (`oni.caps`). It is on unless he did. Spending is
+counted either way, and a missing or damaged settings file means the cap is on.

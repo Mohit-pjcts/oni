@@ -1545,3 +1545,11 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Tokens: two research turns were over 90% of what Sonnet 5.6 had used. All 77 lookups in them were different, so that was work and not waste:
   the planned Haiku researcher and limit on lookups were dropped. What goes is waste only: no memory pass after a conversation that held nothing
   but scheduled tasks, and no more tries at a site that never opens.
+
+## 99. Switches for the caps in the Cost tab (2026-12-23)
+
+- Mohit asked to be able to switch the caps, and to have Claude's off for now, because they have a limit reset to use. Each card has the switch for
+  its own cap: Claude's 5-hour pause, Claude's weekly pause, Codex's share kept for conversations, ElevenLabs' reserve, RunPod's monthly cap.
+- They are Oni's own lines only. Claude's and Codex's real limits still apply, and ElevenLabs still never goes into overage. RunPod is the one that
+  can cost money, so switching that one off asks first; spending is still counted, so the cap holds again the moment it is back on.
+- A file (`caps.json`) that both processes read each time. Only a clear `false` is off: a missing or broken file means every cap is on.
