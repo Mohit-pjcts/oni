@@ -425,3 +425,21 @@ def test_photos_search_passes_query_as_argv() -> None:
         mac_tools.photos_search(query="beach 2023")
 
     assert calls == [["osascript", "-e", photos._PHOTOS_SEARCH, "beach 2023"]]
+
+
+def test_reminders_of_every_list_come_with_their_due_time_the_soonest_first() -> None:
+    rows = "Home\x1f\x1fno date\x1eWork\x1f2020-1-2-32400\x1flate\x1eHome\x1f2999-1-2-0\x1ftwo\nlines\x1e"
+    with patch.object(reminders, "run_osascript", return_value=rows) as ran:
+        said = reminders.reminders_list()
+    assert ran.call_args.args[1] == [""]
+    assert said.splitlines() == ["- late [Work], due Thu 2 Jan 2020 09:00 (overdue)", "- two lines [Home], due Wed 2 Jan 2999", "- no date [Home]"]
+    with patch.object(reminders, "run_osascript", return_value=""):
+        assert reminders.reminders_list("Home") == "No open reminders in Home."
+
+
+def test_a_reminder_for_a_day_is_not_overdue_on_that_day() -> None:
+    from datetime import datetime
+
+    day = datetime(2026, 12, 23)
+    assert "overdue" not in reminders._due(day, datetime(2026, 12, 23, 18))
+    assert "overdue" in reminders._due(day, datetime(2026, 12, 24))

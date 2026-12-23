@@ -152,7 +152,7 @@ class FakeMac:
 
     def _reminders(self, script: str, args: list[str]) -> tuple[str, str | None]:
         if "make new reminder" not in script:
-            return "\n".join(self.world.reminders), self.world.act("reminder.list", list=args[0])
+            return "".join(f"Reminders\x1f\x1f{title}\x1e" for title in self.world.reminders), self.world.act("reminder.list", list=args[0])
         at = _argv_date(args[3:7]).isoformat() if len(args) >= 7 else None
         error = self.world.act("reminder.create", title=args[1], list=args[0], notes=args[2], at=at)
         if not error:

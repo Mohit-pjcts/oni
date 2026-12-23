@@ -1788,3 +1788,5 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - The brief says which source it could not read. Before, a missing inbox looked like an empty one.
 - Looked at and left alone: Oni's own turns of 22 and 23 December react after 2 to 3 s and simple ones end after 2 to 8 s. The one vault search of 120 s fell into a
   network failure at 12:37 while the old code asked Hugging Face, which step 111 removed.
+- Reminders: Oni read only the default list, which is empty, and got "(done)" back; no due dates either. It now reads all lists with their due times, the
+  soonest first, in 1.0 s. The morning brief, which is asked for due reminders, had none to report.

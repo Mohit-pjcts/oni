@@ -2,27 +2,41 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfoNotFoundError
 
 from oni.tools.mac_tools.commands import iso_datetime_argv, run_osascript
 
+# Whole columns at once: asking reminder by reminder is one message to the app each. The fields are split by control characters, which
+# no title holds, and a date is spelled out in numbers because its text follows the Mac's language.
 _REMINDERS_LIST = """
 on run argv
     set listName to item 1 of argv
+    set fieldEnd to character id 31
+    set rowEnd to character id 30
+    set output to ""
     tell application "Reminders"
         if listName is "" then
-            set targetList to default list
+            set targetLists to lists
         else
-            set targetList to list listName
+            set targetLists to {list listName}
         end if
-        set output to ""
-        repeat with r in (reminders of targetList whose completed is false)
-            set output to output & (name of r) & "\n"
+        repeat with l in targetLists
+            set listTitle to name of l
+            tell (reminders of l whose completed is false) to set {titles, dues} to {name, due date}
+            repeat with i from 1 to count of titles
+                set d to item i of dues
+                set dueText to ""
+                if d is not missing value then set dueText to ((year of d) as text) & "-" & ((month of d as integer) as text) & "-" & ((day of d) as text) & "-" & ((time of d) as text)
+                set output to output & listTitle & fieldEnd & dueText & fieldEnd & (item i of titles) & rowEnd
+            end repeat
         end repeat
-        return output
     end tell
+    return output
 end run
 """
+
+MOST_SHOWN = 100
 
 _REMINDERS_CREATE = """
 on run argv
@@ -85,12 +99,38 @@ end run
 
 
 def reminders_list(list_name: str = "") -> str:
-    """List incomplete reminders in a Reminders list.
+    """List Mohit's open reminders with their list and due time, the soonest first; those without a date come last.
 
     Args:
-        list_name: The Reminders list to read, or empty for the default list.
+        list_name: One Reminders list, or empty for all of them.
     """
-    return run_osascript(_REMINDERS_LIST, [list_name])
+    out = run_osascript(_REMINDERS_LIST, [list_name], empty_ok=True)
+    if out.startswith("Error"):
+        return out
+    rows = [_reminder(row) for row in out.split("\x1e") if row.count("\x1f") >= 2]
+    if not rows:
+        return f"No open reminders in {list_name}." if list_name else "No open reminders in any list."
+    rows.sort(key=lambda r: (r[0] is None, r[0] or datetime.max))
+    lines = [f"- {title} [{where}]{_due(due, datetime.now())}" for due, where, title in rows]
+    more = len(lines) - MOST_SHOWN
+    return "\n".join(lines[:MOST_SHOWN]) + (f"\n({more} more are not shown: ask for one list by name)" if more > 0 else "")
+
+
+def _due(due: datetime | None, now: datetime) -> str:
+    if due is None:
+        return ""
+    if due.time() == time.min:  # a day without a time: it is due until that day is over
+        return f", due {due:%a %-d %b %Y}" + (" (overdue)" if due.date() < now.date() else "")
+    return f", due {due:%a %-d %b %Y %H:%M}" + (" (overdue)" if due < now else "")
+
+
+def _reminder(row: str) -> tuple[datetime | None, str, str]:
+    where, due, title = row.split("\x1f", 2)
+    at = None
+    if due:
+        year, month, day, seconds = (int(n) for n in due.split("-"))
+        at = datetime(year, month, day) + timedelta(seconds=seconds)
+    return at, where, " ".join(title.split())
 
 
 def reminders_create(
