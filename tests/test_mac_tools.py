@@ -75,6 +75,14 @@ def test_open_app_uses_plain_open_cli_not_osascript() -> None:
     assert calls == [["open", "-a", "Safari"]]
 
 
+def test_close_window_passes_app_and_title_as_argv_and_takes_no_path() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.close_window(app="/private/tmp/Made.app").startswith("Error") and calls == []
+        mac_tools.close_window(app="Brave Browser", title='YouTube" & quit')
+
+    assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'YouTube" & quit']
+
+
 def test_music_play_song_passes_song_and_artist_as_argv() -> None:
     with _capture_subprocess_calls() as calls:
         mac_tools.music_play_song(song="Dream Brother", artist="Jeff Buckley")
