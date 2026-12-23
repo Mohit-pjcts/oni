@@ -131,7 +131,8 @@ export class OniWindows {
     if (have) {
       const { win } = this.all.find((w) => w.windowId === have.windowId)!;
       if (this.extensions.has(app)) await this.extensions.ask(app, "go", { win, url: urls[0] });
-      else await this.tell(app, `set URL of ${app === "Safari" ? "current tab" : "active tab"} of window id ${win} to ${JSON.stringify(urls[0])}`);
+      else if (app === "Safari") await this.tell(app, `set URL of current tab of window id ${win} to ${JSON.stringify(urls[0])}`);
+      else throw new NoExtension(app);
       return have;
     }
     if (app !== "Safari" && !this.extensions.has(app)) throw new NoExtension(app);

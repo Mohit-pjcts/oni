@@ -551,6 +551,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (own ? 2500 : 500)) {
           woken = true;
           if (own && (await ctx.wakeOwn!(win.windowId))) continue;
+          if (!allowForeground) continue; // the other way is a script, and a script that loads a page brings the browser forward (live)
           const title = (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
           await driver.wakePage(task.app, title ?? n.window.title).catch(() => false);
         }
