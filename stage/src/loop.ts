@@ -784,7 +784,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     let turn: PilotTurn;
     // a step from memory that failed: what came after it last time does not follow (live: Search was pressed without the choice before it)
     if (/FAILED|no longer on the screen|^\(did not |^blocked:/.test(prev[prev.length - 1] ?? "")) trail?.leave();
-    const known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
+    let known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
+    // the route begins with the address that is open already (a site's search, since its address is known): on to what came after it
+    if (known?.length === 1 && known[0]!.do === "open_url" && prev[prev.length - 1]?.startsWith(`open ${known[0]!.text}`)) {
+      trail!.did(known, o.elements, seen);
+      known = trail!.next(o.elements, seen);
+    }
     if (known) early.take();
     if (known) turn = { status: "continue", steps: known, answer: "", evidence: "", costUsd: 0, ms: 0, model: "memory" };
     else try {
