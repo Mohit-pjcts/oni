@@ -271,6 +271,19 @@ export function fingerprint(obs: Observation, goal: string): string {
   return els.filter((e) => shown(e) && (!page || !browserOwn(e) || inWebPage(els, e, byIndex))).map((e) => `${e.role}:${e.label ?? ""}=${e.value ?? ""}`).join("|") + `#${obs.window.title}`;
 }
 
+/**
+ * What changed between two fingerprints of a page that was only just opened is a late part of it, and not an answer to the
+ * click on `label`: one or two controls, none of them the one clicked. (Live, GitHub: a download button appeared right after
+ * the click on the user menu, passed for the menu, and the model was asked again before the menu was there.)
+ */
+export function latePart(before: string, now: string, label: string): boolean {
+  const title = (x: string) => x.slice(x.lastIndexOf("#") + 1), parts = (x: string) => new Set(x.slice(0, x.lastIndexOf("#")).split("|"));
+  if (title(before) !== title(now)) return false;
+  const a = parts(before), b = parts(now);
+  const other = [...a].filter((x) => !b.has(x)).concat([...b].filter((x) => !a.has(x)));
+  return other.length > 0 && other.length <= 2 && !(label && other.some((x) => x.includes(label)));
+}
+
 /** the words given as proof are on the window (at least 60% of them), so "done" was read and not assumed */
 export function evidenceShown(evidence: string, text: string): boolean {
   // the model adds words of its own around the quote ('"Travel 11 results." shown on the category page'): the quote is what counts

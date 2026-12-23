@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
@@ -501,6 +501,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return undefined;
   };
 
+  let pageAt = -Infinity; // when the page now shown came up: its last parts arrive for a few seconds more
   /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
   const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean) => {
     const web = BROWSERS.test(task.app);
@@ -512,9 +513,16 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const titled = (x: string | undefined) => x?.slice(x.lastIndexOf("#") + 1);
     const going = /^open https?:/.test(prev[prev.length - 1] ?? "");
     const arrived = (now: string) => !going || titled(now) !== titled(printBefore);
-    if (until && print !== printBefore && arrived(print) && until(o)) return o;
+    const clicked = prev[prev.length - 1]?.match(/^click '(.+)'/)?.[1];
+    // a link leads to another page, and a menu that closes, or the last parts of this page, are not it yet (live, GitHub's Profile)
+    const lastClick = clicksMade[clicksMade.length - 1];
+    const link = !!clicked && lastClick?.label === clicked && lastClick.role === "AXLink";
+    const late = (now: string) => web && acted && !!clicked && printBefore !== undefined && performance.now() - t < 700 && titled(now) === titled(printBefore)
+      && (link || (t - pageAt < 4000 && latePart(printBefore, now, clicked)));
+    const shown = (x: typeof o) => { if (going || titled(print) !== titled(printBefore)) pageAt = performance.now(); return x; };
+    if (until && print !== printBefore && arrived(print) && until(o)) return shown(o);
     // the read just taken already shows the next page, and the browser has stopped loading: another read says the same (0.7 s)
-    if (web && acted && print !== printBefore && arrived(print) && pageReady(o) && !pageLoading(o)) return o;
+    if (web && acted && print !== printBefore && !late(print) && arrived(print) && pageReady(o) && !pageLoading(o)) return shown(o);
     while (performance.now() - t < (web ? 9000 : 1500) && !signal.aborted) {
       await sleep(web ? 100 : 120);
       const n = await driver.observe(agent, win, slowOpts);
@@ -527,7 +535,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       print = now; o = n;
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
       const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
-      const changed = !acted || now !== printBefore;
+      const changed = !acted || (now !== printBefore && !late(now));
       if (until && changed && arrived(now) && until(n)) break; // the one control that was asked for is there: the rest of the page may still be loading
       if (web && !pageReady(n)) {
         if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > 500) {
@@ -540,9 +548,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       if (web && !changed && pageLoading(n)) continue; // the next page is on its way: what is shown is still the old one
       if (web && changed && !same && performance.now() - t > 5000) break; // a page that never sits still (a feed, an advert)
       if (web && acted && changed && arrived(now) && !pageLoading(n)) break; // the next page is there and the browser has stopped loading
-      if (same && (!acted || (now !== printBefore && arrived(now)) || performance.now() - t > patience)) break;
+      if (same && (!acted || (changed && arrived(now)) || performance.now() - t > patience)) break;
     }
-    return o;
+    return shown(o);
   };
   /** wait until a page shows something else, or `ms` have gone by; an app's window is slower to read, so there it is just the time */
   const reacted = async (o: Awaited<ReturnType<Driver["observe"]>>, ms: number) => {
