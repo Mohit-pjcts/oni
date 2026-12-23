@@ -54,3 +54,10 @@ test("when no tool call ever comes, the error still carries what was paid", asyn
   expect(String(err.message)).toContain("returned no tool call");
   expect(err.costUsd).toBeCloseTo((1000 * 2 + 20 * 10) / 1e6, 12);
 });
+
+test("a used-up API credit is told apart from a blip", async () => {
+  const { outOfCredit } = await import("../src/llm.ts");
+  expect(outOfCredit(new Error('400 {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}'))).toBe(true);
+  expect(outOfCredit(new Error("529 overloaded"))).toBe(false);
+  expect(outOfCredit(undefined)).toBe(false);
+});

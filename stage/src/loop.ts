@@ -16,7 +16,7 @@ import { siteGoal, asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FI
 import { searches } from "./searches.ts";
 import { addressOf, controlFor, evidenceShown, fingerprint, hostOf, sameTitle, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
 import { BlankSites, linkAddress } from "./links.ts";
-import { LLM_BRAIN_MODEL } from "./llm.ts";
+import { LLM_BRAIN_MODEL, OUT_OF_CREDIT, outOfCredit } from "./llm.ts";
 import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
 import { groundedIn } from "./jevhelper.ts";
@@ -809,8 +809,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const ask = () => helper.pilot!(input);
       const before = early.take(input);
       ahead = before?.ahead ?? 0;
-      turn = await (before?.turn ?? ask()).catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
+      turn = await (before?.turn ?? ask()).catch(async (e) => { if (outOfCredit(e)) throw e; await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
+      if (outOfCredit(e)) return finish("error", OUT_OF_CREDIT);
       return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
     }
     if (!known) {

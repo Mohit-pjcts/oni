@@ -21,6 +21,10 @@ function getClient(): Anthropic {
 export const createMessage = (params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> =>
   getClient().messages.create(params, { timeout: 180_000 });
 
+/** the prepaid API credit is used up: asking again cannot help, only the user can */
+export const outOfCredit = (e: unknown) => /credit balance is too low/i.test(String((e as any)?.message ?? e));
+export const OUT_OF_CREDIT = "Stage's Anthropic API credit is used up, so it cannot plan steps. Jobs it knows by heart still work. Credit is added under Billing at platform.claude.com, for the account of the key in stage/.env";
+
 /** tests only: a stand-in for the Anthropic client (no network) */
 export function setClientForTests(c: unknown) { client = c as Anthropic | null; noForcedTool.clear(); }
 
