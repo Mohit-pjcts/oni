@@ -358,7 +358,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
         try {
           await runTask({
             runId: o.runId, driver: o.driver, brain: o.makeBrain(), helper: o.helper, log: o.log, signal: o.signal, win, routes: o.routes,
-            allowForeground: o.front ?? false, ownWindow: own && ((urls) => own.open(o.driver, chat, app.name, urls)), wakeOwn: own && ((id) => own.wake(id)), isOwn: !!had || !!none, onUpdate: () => o.onUpdate?.(tasks),
+            allowForeground: o.front ?? false, ownWindow: own && ((urls) => own.open(o.driver, chat, app.name, urls)), wakeOwn: own && ((id, shown) => own.wake(id, shown)), isOwn: !!had || !!none, onUpdate: () => o.onUpdate?.(tasks),
           }, task);
         } finally {
           own?.rest(chat, app.name, { ok: task.status === "done", keep: !!o.keep || openOnly(task.goal) });

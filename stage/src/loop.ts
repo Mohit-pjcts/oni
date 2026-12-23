@@ -86,7 +86,7 @@ export interface TaskCtx {
   /** the chat's own browser window (src/windows.ts): addresses open there, and never in the user's tabs */
   ownWindow?: (urls: string) => Promise<WindowRef>;
   /** load the page in the chat's own window once more (false: this window is not one of them) */
-  wakeOwn?: (windowId: number) => Promise<boolean>;
+  wakeOwn?: (windowId: number, shown?: () => Promise<boolean>) => Promise<boolean>;
   /** `win` is that window already: an earlier job of the chat made it */
   isOwn?: boolean;
   maxSteps?: number;
@@ -341,6 +341,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
    * EVERY click the agent makes goes through here: the Send rule, the irreversible rule (also for a dialog's OK) and
    * Stop are checked right before acting, whoever chose the target (jev, a plan, a search result, code).
    */
+  /** is there a page in the window by now? */
+  const described = async () => (await driver.observe(agent, win)).elements.some((e) => e.role === "AXWebArea");
   let byAddress = false; // the last click was made by opening the link's address (src/links.ts)
   const blankSites = ctx.blankSites ?? new BlankSites();
   /** a click on a link left the page out of view without a description: this site's links are opened by address from now on */
@@ -429,7 +431,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         o = await driver.observe(agent, win, slowOpts);
         if (!blank(o) || (performance.now() - t > 200 && !pageLoading(o))) break;
       }
-      if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId); }
+      if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId, described); }
       title = (await liveTitle()) ?? title;
     }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {
@@ -590,7 +592,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           woken = true;
           if (own && acted) cameBlank(n.elements);
           if (own) looks.push(`${Math.round(performance.now() - t)}: woken`);
-          if (own && (await ctx.wakeOwn!(win.windowId))) continue;
+          if (own && (await ctx.wakeOwn!(win.windowId, described))) continue;
           if (!allowForeground) continue; // the other way is a script, and a script that loads a page brings the browser forward (live)
           const title = (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
           await driver.wakePage(task.app, title ?? n.window.title).catch(() => false);

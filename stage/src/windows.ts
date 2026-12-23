@@ -162,10 +162,20 @@ export class OniWindows {
   }
 
   /** A page that a click led to stays without content in a window out of view (live: 19 s and more), and nothing done to that tab
-   * changes it. Its address in a new tab is there in 0.2 s. false: not one of these windows */
-  async wake(windowId: number): Promise<boolean> {
+   * changes it. Turning to an empty tab and back may, and keeps the page as it is (`shown` tells); if not, its address in a new
+   * tab is there in 0.2 s, but what a form led to is lost by that. false: not one of these windows */
+  async wake(windowId: number, shown?: () => Promise<boolean>): Promise<boolean> {
     const own = this.all.find((w) => w.windowId === windowId && this.extensions.has(w.app));
     if (!own) return false;
+    if (shown) try {
+      const t = performance.now(), ms = () => Math.round(performance.now() - t);
+      await this.extensions.ask(own.app, "turn", { win: own.win });
+      while (ms() < 700) {
+        if (await shown()) { console.log(`[page] shown after turning to it again (${ms()} ms)`); return true; }
+        await Bun.sleep(60);
+      }
+      console.log(`[page] not shown by turning to it again (${ms()} ms): its address is opened`);
+    } catch { /* an older extension: by its address */ }
     try {
       const url = await this.tell(own.app, `get URL of active tab of window id ${own.win}`);
       if (/^https?:/.test(url)) await this.extensions.ask(own.app, "go", { win: own.win, url });

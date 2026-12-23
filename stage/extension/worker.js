@@ -49,6 +49,15 @@ const DO = {
     await done;
     return {};
   },
+  // the page that is there is shown anew, without loading it again: what a form led to would be lost by that
+  turn: async ({ win }) => {
+    const page = await active(win);
+    const empty = (await chrome.tabs.create({ windowId: win, url: "about:blank", active: true })).id;
+    await ours(empty);
+    await chrome.tabs.update(page, { active: true });
+    await chrome.tabs.remove(empty);
+    return {};
+  },
   update: async () => { setTimeout(() => chrome.runtime.reload(), 100); return {}; }, // Stage has put a newer version in this folder
   rest: async ({ win }) => { await adopt(win); return {}; }, // a job ended: what its pages opened is Oni's, what comes from now on is not
   close: async ({ win }) => {
