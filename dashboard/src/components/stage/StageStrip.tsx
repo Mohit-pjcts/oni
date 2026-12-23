@@ -32,8 +32,8 @@ export function StageStrip({ api, bus }: { api: OniApi; bus: LiveBus }) {
   const [glance, dismiss] = useStageGlance(bus);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const acting = glance?.phase === "acting";
-  useEffect(() => { if (!acting) { setStopping(false); setError(null); } }, [acting]);
+  const acting = glance?.phase === "acting", run = acting ? glance.run_id : null;
+  useEffect(() => { setStopping(false); setError(null); }, [run]);  // a new run has a Stop of its own
   if (!glance) return null;
 
   const task = glance.tasks.find((t) => t.status === "running") ?? glance.tasks.at(-1);

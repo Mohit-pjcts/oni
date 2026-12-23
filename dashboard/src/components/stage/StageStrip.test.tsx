@@ -49,6 +49,14 @@ it("keeps showing new work that starts before the last result has left", () => {
   expect(host.textContent).toContain("Working in Safari");
 });
 
+it("gives the next run a Stop that can be pressed, even when it follows at once", async () => {
+  tell(acting);
+  await act(async () => { button("Stop")!.click(); });
+  expect(button("Stop")!.disabled).toBe(true);
+  tell({ ...acting, run_id: "run-2" });
+  expect(button("Stop")!.disabled).toBe(false);
+});
+
 it("stops Stage, and says so when it could not", async () => {
   tell(acting);
   stopStage.mockRejectedValueOnce(new Error("502"));
