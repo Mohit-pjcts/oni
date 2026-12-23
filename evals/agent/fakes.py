@@ -113,6 +113,8 @@ class FakeMac:
     def run(self, argv: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
         words = [str(a) for a in argv] if isinstance(argv, (list, tuple)) else [str(argv)]
         program = Path(words[0]).name
+        if program == "pgrep":  # is the app a script talks to running? On this Mac, always
+            return subprocess.CompletedProcess(argv, 0, "", "")
         if program == "osascript":
             scripts = [words[i + 1] for i, w in enumerate(words) if w == "-e"]
             out, error = self.script("\n".join(scripts), words[1 + 2 * len(scripts):])
