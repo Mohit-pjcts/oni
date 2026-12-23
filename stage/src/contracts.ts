@@ -212,6 +212,7 @@ export type LogLine =
       items: Item[]; decision: Decision; acted: string; results: ActionResult[];
       ms: { observe: number; decide: number; act: number }; truncated?: boolean;
     }
+  | { type: "wait"; runId: string; t: string; taskId: string; agent: AgentName; ms: number; looks: string[] }
   | { type: "helper"; runId: string; t: string; taskId: string; agent: AgentName; what: "plan" | "write" | "verify"; detail: string; costUsd: number; ms: number; /** the model was asked this long before the page had settled (ms) */ ahead?: number }
   | { type: "task_end"; runId: string; t: string; task: Task }
   | { type: "run_end"; runId: string; t: string; totals: RunTotals; tasks: Task[] };

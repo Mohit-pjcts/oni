@@ -527,6 +527,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const t = performance.now();
     let print = fingerprint(o, task.goal);
     let since = t; // how long it has looked like this
+    const looks: string[] = []; // what the wait was made of, for the job's record: when, how long the read took, what it showed
     let woken = false;
     // an address was opened: only another title means its page is here (live: a menu closing on the old page passed for it)
     const titled = (x: string | undefined) => x?.slice(x.lastIndexOf("#") + 1);
@@ -538,7 +539,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const link = !!clicked && lastClick?.label === clicked && lastClick.role === "AXLink";
     const late = (now: string) => web && acted && !!clicked && printBefore !== undefined && performance.now() - t < 700 && titled(now) === titled(printBefore)
       && (link || (t - pageAt < 4000 && latePart(printBefore, now, clicked)));
-    const shown = (x: typeof o) => { if (going || titled(print) !== titled(printBefore)) pageAt = performance.now(); return x; };
+    const shown = (x: typeof o) => {
+      if (going || titled(print) !== titled(printBefore)) pageAt = performance.now();
+      if (web && looks.length) log.write({ type: "wait", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, ms: Math.round(performance.now() - t), looks: looks.slice(0, 40) });
+      return x;
+    };
     if (until && print !== printBefore && arrived(print) && until(o)) return shown(o);
     // the read just taken already shows the next page, and the browser has stopped loading: another read says the same (0.7 s)
     if (web && acted && print !== printBefore && !late(print) && arrived(print) && pageReady(o) && !pageLoading(o)) return shown(o);
@@ -551,6 +556,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // a page still loading can stand still for a moment between two parts of it: the same twice is not enough
       const same = now === print && (!web || !pageLoading(n) || performance.now() - since > 300);
       if (process.env.STAGE_LIVE_LOG) console.log(`  settle +${Math.round(performance.now() - t)} read ${n.ms} ms, ${n.elements.length} elements, same ${same}, changed ${now !== printBefore}, loading ${pageLoading(n)}, ready ${pageReady(n)}`);
+      if (web) looks.push(`${Math.round(performance.now() - t)}:${Math.round(n.ms)} ${n.elements.length}${pageLoading(n) ? " loading" : ""}${pageReady(n) ? " ready" : ""}${now !== printBefore ? " changed" : ""}${same ? " same" : ""}`);
       print = now; o = n;
       // a link or Enter usually loads another page: that gets longer to show than a button that changed nothing
       const patience = web ? (/^(click|press return|confirm|open )/.test(prev[prev.length - 1] ?? "") ? 2500 : 900) : 500;
@@ -562,6 +568,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         const own = !!ctx.wakeOwn && win.windowId === ownId;
         if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (!own ? 500 : going || !acted ? 2500 : 300)) {
           woken = true;
+          if (own) looks.push(`${Math.round(performance.now() - t)}: woken`);
           if (own && (await ctx.wakeOwn!(win.windowId))) continue;
           if (!allowForeground) continue; // the other way is a script, and a script that loads a page brings the browser forward (live)
           const title = (await driver.listWindows().catch(() => ({ windows: [] as any[] }))).windows.find((w: any) => w.window_id === win.windowId)?.title as string | undefined;
