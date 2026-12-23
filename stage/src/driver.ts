@@ -509,7 +509,8 @@ export class CliDriver implements Driver {
       const web = this.seen.get(token)?.page && !text.includes("\n") && text.length <= MAX_KEYS;
       const fast = await this.tryFast(agent, w, token, web ? "keys" : "type", text, web && replace);
       if (fast) return fast;
-      const put = web && this.ownWindows.has(w.windowId) ? await this.tryFast(agent, w, token, "fill", text, replace) : undefined;
+      // never a message box or another large editor: the site keeps its own record of what is in it, and would send something else
+      const put = web && this.seen.get(token)!.role !== "AXTextArea" && this.ownWindows.has(w.windowId) ? await this.tryFast(agent, w, token, "fill", text, replace) : undefined;
       if (put) return put;
     }
     this.noteCua(agent, token, "type");
