@@ -28,8 +28,8 @@ export function Ports({ ports }: { ports: Port[] }) {
     {ports.map(({ host, label, group, id }) => {
       const Icon = icons[group] ?? Boxes;
       return createPortal(
-        <button type="button" aria-label={`Explore ${label}`} aria-haspopup="dialog" onClick={() => choose(id)}>
-          <span><Icon aria-hidden /></span>{label}
+        <button type="button" title={label} aria-label={`Explore ${label}`} aria-haspopup="dialog" onClick={() => choose(id)}>
+          <span><Icon aria-hidden /></span><span className="map-caption">{label}</span>
         </button>, host, id);
     })}
     {active && <Dialog title={active.label} onClose={() => choose(undefined)} width="32rem">

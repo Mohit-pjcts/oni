@@ -180,7 +180,7 @@ export class MapView {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
       if (n.kind === "port") {
         // The camera positions the host. React owns its button and tool list.
-        const port = add("span", "map-port", "", Math.max(54, n.label.length * 8.4 + 10) * rem, 64 * rem,
+        const port = add("span", "map-port", "", Math.max(54, n.label.length * 8.1 + 6) * rem, 64 * rem,
           { at, rank: PORT_RANK, when: () => true, below: -20 * rem });
         port.el = port.make();
         ports.set(n.id, port.el);
@@ -219,6 +219,11 @@ export class MapView {
       const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
       let b = boxAt(y);
       if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
+      if (n.rank === PORT_RANK && taken.some((o) => clash(o, b))) {
+        // Keep the icon on its anchor even where neighbouring captions would overlap.
+        b = [x - 24, y, x + 24, y + 48];
+        n.el?.classList.add("is-compact");
+      } else n.el?.classList.remove("is-compact");
       if (taken.some((o) => clash(o, b))) {
         if (!lit || n.rank === PORT_RANK) continue;
         y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak

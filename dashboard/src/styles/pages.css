@@ -105,3 +105,15 @@
     .automation-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   }
 }
+
+@layer app {
+  /* Keep the primary action beside the title, leaving the full next line for context. */
+  @container shell (min-width: 23rem) and (max-width: 51.25rem) {
+    .page-head { gap: var(--s1) var(--s2); }
+    .page-head > div:first-child { display: contents; }
+    .page-head h1 { font-size: 1.625rem; }
+    .page-head p { order: 3; flex-basis: 100%; margin-top: 0; }
+    .page-head .actions { gap: var(--s1); }
+    .page-head .button { font-size: var(--text-s); gap: var(--s1); padding-inline: var(--s3); }
+  }
+}
