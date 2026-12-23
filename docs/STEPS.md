@@ -1572,5 +1572,7 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
     what sends, buys or deletes. The model still judges the result, so one question per job stays.
   - Measured on practice jobs, planned each time and then remembered: form 3.7 to 2.2 s, dropdown 4.1 to 2.4 s, price 4.2 to 2.9 s, category 4.2 to 2.4 s,
     two todos 4.8 to 3.0 s. 45 of 45 right. A model question fewer is also about $0.0004 less a job.
+  - Through the real Oni: a dropdown 6.0 then 5.4 s, a book's price 5.6 then 4.5 s, the second time with another value and one question instead of two.
+  - Tried and dropped: counting other words for the same job as a repeat ("tell me", "report"). On 455 recorded tasks it found not one more.
   - No gain where one question was enough already (a single click, the macOS version). Cost of remembering: a small file on this Mac, no model.
-- A proof the model gives is now judged by the words it quotes, not by its own words around them. One right answer in two had been sent back.
+- A proof the model gives is now judged by the words it quotes, not by its own words around them. In the category job every second right answer had been sent back.
