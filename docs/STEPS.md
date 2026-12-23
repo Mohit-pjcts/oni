@@ -1751,3 +1751,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   a check for humans, where Stage stops.
 - When Enter changed nothing in a hidden page, the model is told so and what to do instead.
 - The browser test "switches Space" failed once on GitHub without any change to the page: it pressed Enter before the palette had listed the Space. It waits now.
+
+## 115. Known searches are opened once (2026-12-23)
+
+- With the new search addresses a remembered job opened its search a second time (2 to 4 s lost). The address that is open already is recognised now, also
+  when the remembered job had typed the words.
+- One run each, before today's search work and after: Gutenberg 8.8 and 3.3 s, IMDb 13.8 and 3.6 s, PyPI 13.6 and 7.3 s. OpenRice works at times only: its
+  search box shows its prompt as text, and one run ended on an address the model had misspelt, which never answered.

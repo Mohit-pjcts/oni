@@ -786,7 +786,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (/FAILED|no longer on the screen|^\(did not |^blocked:/.test(prev[prev.length - 1] ?? "")) trail?.leave();
     let known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
     // the route begins with the search that is open already (its address is known by now): on to what came after it
-    const opens = (steps: PilotStep[]) => searchByAddress(steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
+    const opens = (steps: PilotTurn["steps"]) => searchByAddress(steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
     for (let one = known && opens(known); known && one?.length === 1 && one[0]!.do === "open_url" && prev[prev.length - 1]?.startsWith(`open ${one[0]!.text}`); one = known && opens(known)) {
       trail!.did(known, o.elements, seen);
       known = trail!.next(o.elements, seen);
