@@ -40,7 +40,7 @@ from evals.agent.persona import HKT, Mail
 
 APPLE_EPOCH = 978_307_200
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
-READS = {"contacts.search", "reminder.list", "note.list", "acal.list", "acal.get", "photos.search", "music.now", "email.search", "email.read",
+READS = {"contacts.search", "reminder.list", "note.list", "note.read", "acal.list", "acal.get", "photos.search", "music.now", "email.search", "email.read",
          "email.list", "gcal.read", "stage.state", "stage.look", "stage.shot", "elevenlabs.credits", "runpod.read"}
 
 
@@ -160,6 +160,9 @@ class FakeMac:
         return f"Created reminder: {args[1]}", error
 
     def _notes(self, script: str, args: list[str]) -> tuple[str, str | None]:
+        if "plaintext of n" in script:
+            found = [t for t in self.world.notes if args[0] in t]
+            return (f"NOTE\n{found[0]}" if len(found) == 1 else "NONE"), self.world.act("note.read", title=args[0])
         if "make new note" not in script:
             return "\n".join(self.world.notes), self.world.act("note.list")
         return f"Created note: {args[0]}", self.world.act("note.create", title=args[0], body=args[1])

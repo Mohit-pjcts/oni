@@ -184,7 +184,8 @@ def task_line(number: int, task: dict[str, Any]) -> str:
         line = f"{head}: FAILED" + (f" ({code})" if code else "") + (f" — {reason}" if reason else "")
         refused = any(w in reason.lower().replace("’", "'") for w in SAFETY_WORDS)
         note = SAFETY_NOTE if refused else ""
-        hint = FAILURE_HINTS.get(code)
+        # Stage says so in these words (OUT_OF_CREDIT in stage/src/llm.ts); "retry once" would only fail again
+        hint = "do not retry; tell Mohit exactly this." if "credit is used up" in reason else FAILURE_HINTS.get(code)
         return line + (f" Hint: {hint}{note}" if hint else note)
     if status == "running":
         now = _clip(str(task["now"])) if task.get("now") else ""

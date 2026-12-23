@@ -465,3 +465,17 @@ def test_a_search_says_when_it_found_nothing_or_not_everything() -> None:
     with patch.object(contacts, "run_osascript", return_value="".join(f"P{n}|_$!<Mobile>!$_:{n}|\n" for n in range(11))):
         said = contacts.contacts_search("P").splitlines()
     assert said[0] == "P0|Mobile:0" and len(said) == 11 and "More than 10" in said[-1]
+
+
+def test_one_note_is_read_and_a_shared_or_unclear_one_is_not() -> None:
+    from oni.tools.mac_tools import notes
+
+    def read(answer: str) -> str:
+        with patch.object(notes, "run_osascript", return_value=answer):
+            return notes.notes_read("Trip")
+
+    assert read("NOTE\nTrip\npack the tent") == "Trip\npack the tent"
+    assert "4 more characters" in read("NOTE\n" + "x" * (notes.MOST_CHARS + 4))
+    assert "Trip A; Trip B" in read("MANY\nTrip A\nTrip B")
+    assert "shared" in read("SHARED") and "locked" in read("LOCKED") and "no note" in read("NONE")
+    assert read("Error: not allowed") == "Error: not allowed" and notes.notes_read(" ").startswith("Error")

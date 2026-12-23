@@ -34,7 +34,7 @@ from oni.tools.mac_tools.music import (
     music_play_song,
     music_previous_track,
 )
-from oni.tools.mac_tools.notes import notes_create, notes_list
+from oni.tools.mac_tools.notes import notes_create, notes_list, notes_read
 from oni.tools.mac_tools.photos import photos_search
 from oni.tools.mac_tools.reminders import reminders_create, reminders_list
 
@@ -51,6 +51,7 @@ TOOLS = [
     reminders_list,
     reminders_create,
     notes_list,
+    notes_read,
     notes_create,
     photos_search,
     contacts_search,

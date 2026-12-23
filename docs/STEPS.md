@@ -1812,3 +1812,6 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - A brief that failed (a network that is gone at eight) was lost for the day. It is tried three times, 15 minutes apart and not in quiet hours; the bad news is
   sent after the last. A brief only reads, so a second run can do no harm. Automations and scheduled tasks may have acted and are still never run again.
 - Calendar alerts (switched off) read the calendar on the server's own loop: everything else would have waited up to 9 s at every check. They use a thread now.
+- `notes_read` reads one note of Apple's Notes by its title. Oni could list notes and make them, but not read one. A shared note is not read, because somebody
+  else may have written in it.
+- When Stage's credit is used up, Oni is told not to retry. The general advice for an engine error is "retry once".
