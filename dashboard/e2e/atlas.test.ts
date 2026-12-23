@@ -22,3 +22,28 @@ it("opens tool details from the map without running a tool", async () => {
     expect(await button.evaluate((el) => el === document.activeElement)).toBe(true);
   } finally { await page.context().close(); }
 });
+
+it("gives phone chat the full column and loads the map only on request", async () => {
+  const page = await chrome().newPage({ viewport: { width: 390, height: 844 } });
+  const graphs: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith("/vault/graph")) graphs.push(request.url()); });
+  try {
+    await page.goto(stack().url);
+    await settled(page).waitFor();
+    await page.waitForTimeout(300); // Wait past the desktop map loading delay.
+    const space = await page.evaluate(() => {
+      const bar = document.querySelector(".topbar")!.getBoundingClientRect();
+      const column = document.querySelector(".column")!.getBoundingClientRect();
+      return { gap: column.top - bar.bottom, height: column.height };
+    });
+    expect(space.gap).toBe(0);
+    expect(graphs).toHaveLength(0);
+    const toggle = page.getByRole("button", { name: "Open or close the map" });
+    await toggle.click();
+    await page.locator(".map-stage.is-ready .map-port.is-on button").first().waitFor();
+    expect(graphs.length).toBeGreaterThan(0);
+    await toggle.click();
+    await settled(page).waitFor();
+    expect(await page.locator(".map-stage").count()).toBe(0);
+  } finally { await page.context().close(); }
+});

@@ -48,10 +48,10 @@
 .map-port.is-on button { pointer-events: auto; }
 .map-port.is-compact .map-caption { display: none; }
 .map-port button > span:first-child {
-  display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--rule-2);
-  border-radius: 50%; color: var(--map-port); background: var(--raised); transition: background var(--quick), color var(--quick);
+  display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--rule-2);
+  border-radius: var(--radius-m); color: var(--ink); background: var(--raised); transition: background var(--quick), color var(--quick);
 }
-.map-port svg { width: 1.375rem; height: 1.375rem; }
+.map-port svg { width: 1.75rem; height: 1.75rem; stroke-width: 2; }
 .map-port button:is(:hover,:focus-visible) > span:first-child { background: var(--ink); color: var(--sea); }
 .map-port.is-lit button { color: var(--mark); font-weight: 650; }
 .map-port.is-lit button > span:first-child { border-color: var(--mark); background: var(--mark-wash); }
@@ -95,16 +95,16 @@
 @container shell (max-width: 108rem) { .topbar:has(.waiting) .usage { display: none; } }  /* a question matters more than a number */
 @container shell (max-width: 76rem) { .place[data-rest] { display: none; } .topbar-more { display: inline-flex; } }
 
-/* ---- phone: the map is the sky above the conversation, and folds away while you type. The places are under the thumb. ---- */
+/* On phones, the map opens separately from the conversation. */
 @container shell (max-width: 51.25rem) {
   .shell > * { --bar: 3.75rem; --edge: 1rem; --gutter: 2.625rem; --col: 100%; }
-  .topbar-places, .topbar-end > .usage, .topbar-theme { display: none; } .shell:not(:has([data-missing])) .topbar-map { display: contents; } .topbar { padding-right: var(--s2); } .shell[data-place=page] > .topbar { border-bottom: 0; }
+  .topbar-places, .topbar-end > .usage, .topbar-theme { display: none; } .shell[data-view=map] .topbar-map, .shell:not(:has([data-missing])) .topbar-map { display: contents; } .topbar { padding-right: var(--s2); } .shell[data-place=page] > .topbar { border-bottom: 0; }
   .wordmark svg { width: 1.625rem; height: 1.625rem; }
   .waiting { margin: 0; padding: 0 var(--s4); } .waiting-long { display: none; } .waiting-short { display: inline; }
   .shell[data-place=chat]:not([data-view=read]) > .notices { position: relative; top: auto; width: auto; }
-  .column, [data-view=read] > .column { width: auto; margin: 0; padding: 0; } .column { margin-top: clamp(4rem, 12dvh, 7rem); transition: margin-top var(--calm) var(--ease); }
-  .column::before { inset: -4rem 0 0; background: linear-gradient(transparent, var(--sea) 4rem); }
-  .shell[data-view=read] > .column, .shell:has([data-missing]) > .column, .shell:has(.composer textarea:focus) > .column, .shell:has(.stage-strip) > .column, .shell:has(.notice) > .column { margin-top: 0; }
+  .column, [data-view=read] > .column { width: auto; margin: 0; padding: 0; }
+  .column::before { display: none; }
+  .shell:not([data-view=map]) .ground { display: none; }
   .map-tools { left: auto; right: 1rem; bottom: 5.75rem; } .shell:not([data-view=map]) .map-tools { display: none; }
   .map-territory { font-size: 0.8125rem; } .map-stage::after { display: none; }
   .phonebar { position: relative; z-index: 30; flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 0.25rem 0.25rem max(0.25rem, env(safe-area-inset-bottom)); background: var(--raised); border-top: 1px solid var(--rule); }

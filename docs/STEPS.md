@@ -1465,3 +1465,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Calendar hid course controls off the right edge and the agenda below the fold. On phones, filters now wrap behind a button showing how many are off. A shorter month uses dots, diamonds and squares. Picking a date reveals the agenda on short screens.
 - Checked the agenda at 390 × 844, filter targets and date selection at 320 × 640, and always-visible filters on desktop. Used invented demo data only.
 - TypeScript, served build, 91 unit and 39 browser checks passed. Lint reported three existing warnings. One Space switch timed out on the first run and passed unchanged both separately and in the complete rerun.
+
+## 93. Prioritize visible content and avoid unused map work (2026-12-23)
+
+- Based this on the dense map and Calendar fixes, excluding the illustrated redesign. Increased monochrome tool glyphs from 22 to 28 px at default size and strengthened contrast without reducing the 48 px targets.
+- Phone chat starts without mounting the map. The header opens it on demand and closing it releases the renderer. Desktop retains the map alongside chat.
+- In the 390 × 844 Chrome demo the gap above chat fell from 101 px to zero and startup vault graph requests fell from one to zero. Opening the map still loaded the graph. TypeScript, served build and 14 focused browser checks passed, including the dense map, Stage, note links and sizes.

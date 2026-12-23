@@ -1,3 +1,4 @@
+import { isPhone } from "@/lib/phone";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Health, PendingApproval } from "./api";
 import { InterruptGate } from "./components/chat/InterruptGate";
@@ -78,7 +79,8 @@ export default function App() {
   const [dialog, setDialog] = useState<"palette" | "keys" | "approvals" | null>(null);
   const [single, setSingle] = useRemembered("oni-single-keys", true);
   const [opened, setOpened] = useState<Tab[]>([tab]);
-  const [mapWanted, setMapWanted] = useState(false);
+  const [desktopMap, setDesktopMap] = useState(false);
+  const mapWanted = view === "map" || desktopMap;
   const column = useRef<HTMLElement>(null);
   const voice = useVoice(oni);
 
@@ -89,8 +91,16 @@ export default function App() {
   const toggleMap = useCallback(() => { setTab("chat"); setView(view === "map" ? "both" : "map"); }, [view, setView, setTab]);
 
   useEffect(() => { setOpened((o) => (o.includes(tab) ? o : [...o, tab])); document.title = tab === "chat" ? "Oni" : `${PLACES.find((p) => p.value === tab)!.label} · Oni`; }, [tab]);
-  // The conversation paints first; the map's code follows once the page is quiet.
-  useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setMapWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
+  // A phone only needs the graph and GPU while the full map is open.
+  useEffect(() => {
+    if (!chat || view === "read") return;
+    const update = () => setDesktopMap(!isPhone());
+    const scale = new MutationObserver(update);
+    scale.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    const id = setTimeout(update, 60);
+    window.addEventListener("resize", update);
+    return () => { clearTimeout(id); scale.disconnect(); window.removeEventListener("resize", update); };
+  }, [chat, view]);
   // Ready before they are asked for: opening a page is then instant, and still works if Oni has stopped answering by then.
   useEffect(() => { const id = setTimeout(() => { for (const page of Object.values(PAGES)) void page.preload(); }, 2500); return () => clearTimeout(id); }, []);
   useEffect(() => { if (dialog === "approvals" && !approvals.length) setDialog(null); }, [dialog, approvals.length]);
