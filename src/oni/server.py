@@ -15,7 +15,9 @@ import fcntl
 import importlib.util
 import logging
 import os
+import signal
 import socket
+import sys
 from contextlib import asynccontextmanager
 from typing import IO
 
@@ -41,6 +43,7 @@ from oni.engine.claude import ClaudeEngine
 from oni.engine.codex import CodexEngine
 from oni.engine.failover import FailoverEngine
 from oni.events import Event
+from oni.family import Family
 from oni.job_routes import build_job_router
 from oni.lessons import Lessons
 from oni.local_only import OTHER_ORIGINS, require_mohits_click
@@ -296,7 +299,10 @@ def main() -> None:
         log.error("port %d is taken: is Oni already running?", s.server_port)  # there may be too old to read the result
         raise SystemExit(1)
     setup_tracing()
-    uvicorn.run(create_app(settings=s), host=s.server_host, port=s.server_port, log_level="info")
+    # uvicorn passes a SIGTERM on after its own shutdown: as an exit, not a death, so that the family is taken along
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    with Family(s):
+        uvicorn.run(create_app(settings=s), host=s.server_host, port=s.server_port, log_level="info")
 
 
 if __name__ == "__main__":

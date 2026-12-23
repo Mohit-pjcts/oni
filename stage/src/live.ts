@@ -55,6 +55,7 @@ function digits(text: string): string {
 
 export class LiveTalk {
   private words = "";
+  private base = ""; // what earlier holds said, when the user goes on while the job still runs
   private ended = false;
   private last = false;
   private heardAt = 0; // when the last new word arrived
@@ -72,7 +73,7 @@ export class LiveTalk {
 
   /** the whole transcript so far, each time it grows or is corrected (speech recognition rewrites its last words) */
   hear(text: string, final = false) {
-    const t = spoken(text);
+    const t = flat(`${this.base} ${spoken(text)}`);
     if (t !== this.words) {
       // rewritten earlier than what was acted on: everything from there on is new again. Only written in another way (a comma,
       // "317" for "three hundred and seventeen") is not: that would be done twice
@@ -85,6 +86,17 @@ export class LiveTalk {
     }
     if (final && !this.ended) { this.ended = true; this.endedAt = performance.now(); }
     for (const w of [...this.waiting]) w();
+  }
+
+  /** nothing more will be said */
+  end() { if (!this.ended) { this.ended = true; this.endedAt = performance.now(); } for (const w of [...this.waiting]) w(); }
+
+  /** the user speaks again while the job of the last words still runs: it is one conversation */
+  reopen() {
+    this.base = this.words && !/[.!?]$/.test(this.words) ? `${this.words}.` : this.words;
+    this.words = this.base;
+    this.ended = this.last = false;
+    this.soundAt = undefined;
   }
 
   /** a piece of sound arrived: is there a voice in it? */
@@ -227,6 +239,10 @@ export function lastOrder(words: string): string {
   for (let one = firstOrder(rest); one.more; one = firstOrder(rest)) rest = rest.slice(one.length);
   return rest;
 }
+
+/** said while a job runs: it goes on with that job. A question about something else goes to Oni */
+export const goesOnWith = (words: string) =>
+  startsLive(words, true) || /^\W*(?:no|nope|wait|actually|instead|not|then|and|now|also|sorry|i mean|undo|play|write|say|send|add|choose|pick|find|tell me|read|how many|which)\b/i.test(words);
 
 const STARTS = /^(?:open(?: up)?|launch|start|switch to|go to|go back|bring up|visit|click|tap|press|hit|scroll|tick|untick|uncheck|select|type)\b\s*(\S+)?/i;
 const NOT_THE_SCREEN = /^(?:a|an|the|my)?\s*(?:timer|reminder|alarm|conversation|chat|thread|new chat|project)\b/i;

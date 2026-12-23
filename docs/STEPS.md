@@ -1665,3 +1665,17 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   `/hotkey/stop` now exist (this Mac only). The window's title is not passed on, because a web page writes it.
 - What a message says is not typed where its receiver is chosen ("Hi." went into Instagram's "To:").
 - Names can still be misheard ("Veritasium" came out as "Berettassium").
+
+## 108. "Oni", "sleep", and one life for all of Oni's programs (2026-12-23)
+
+- Mohit asked for a wake word, a sleep word, and for every program of Oni to live and die with Oni.
+- **Waking.** The overlay keeps the microphone open. The first 2.5 s of whatever is said after a silence go to the Mac's own recogniser. On 30 recordings
+  (five Mac voices) it wrote "Oni" as "only", "honey", "funny" or "Annie" more often than not, so it is only a wide first filter. What passes goes to
+  ElevenLabs, whose finished text decides: 15 of 15 calls right, 0 of 11 other sentences taken for one. So a sentence that begins with "only", "honey" or
+  "open" does reach ElevenLabs before it is dropped; everything else said in the room stays on the Mac.
+- **Awake.** Every sentence is for Oni, without the name, until "sleep" (alone or after an order), two minutes without a word, or the screen is locked.
+  What is said while a job still runs goes on with that job.
+- The menu of the overlay turns it off. With a Bluetooth headset the Mac's own microphone is kept open instead, so music does not lose its quality.
+- **One life** (`oni.family`). `oni-server` starts oni-tools and Stage, brings back one that crashed (three times in five minutes at most), and takes them
+  along. Each also watches Oni's process and ends when it is gone, so a crash leaves nothing. Stage takes its overlay along, and Cua's helper if Stage's
+  start brought that up. A second Oni with a data folder of its own never touches Stage.

@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import INVALID_PARAMS
 
 from oni.config import LOOPBACK_HOSTS, get_settings
+from oni.family import end_with_parent
 from oni.media import SPACE_MEDIA
 from oni.spaces import SpaceRegistry
 from oni.tools import (
@@ -139,6 +140,7 @@ def main() -> None:
     settings = get_settings()
     if settings.tools_host not in LOOPBACK_HOSTS:
         raise SystemExit("oni-tools must bind a loopback address")
+    end_with_parent()
     ctx = ToolContext.build(settings)
     ctx.vault.index.warm_in_background()
     asyncio.run(serve(ctx))

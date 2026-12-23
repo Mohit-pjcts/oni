@@ -9,8 +9,8 @@ cd "$(dirname "$0")/.."
 APP="overlay/build/Stage Overlay.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -swift-version 5 overlay/Overlay.swift -o "$APP/Contents/MacOS/StageOverlay" \
-  -framework AppKit -framework AVFoundation -framework Speech -framework NaturalLanguage -framework ScreenCaptureKit
+swiftc -O -swift-version 5 -parse-as-library overlay/Overlay.swift overlay/Wake.swift -o "$APP/Contents/MacOS/StageOverlay" \
+  -framework AppKit -framework AVFoundation -framework Speech -framework NaturalLanguage -framework ScreenCaptureKit -framework CoreAudio -framework AudioToolbox
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,7 +23,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Stage listens only while you hold Control + Option, to hear your question.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Stage listens while you hold Control + Option, and for the word “Oni” if you leave that on in its menu.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Stage uses this Mac to write out what you say when ElevenLabs cannot be reached.</string>
 </dict>
 </plist>

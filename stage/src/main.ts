@@ -38,9 +38,23 @@ if (!server) {
 mkdirSync(dirname(SERVER_FILE), { recursive: true, mode: 0o700 });
 writeFileSync(SERVER_FILE, JSON.stringify({ port: server.port, token, pid: process.pid }), { mode: 0o600 });
 chmodSync(SERVER_FILE, 0o600); // an older file keeps its old mode on overwrite
-const cleanUp = () => { try { rmSync(SERVER_FILE, { force: true }); } catch { /* gone */ } process.exit(0); };
+const panel = server;
+let leaving = false;
+/** everything Stage started goes with it: the overlay with its microphone, and Cua's helper when Stage's start brought that up */
+const cleanUp = () => {
+  if (leaving) return;
+  leaving = true;
+  panel.quitOverlays();
+  try { rmSync(SERVER_FILE, { force: true }); } catch { /* gone */ }
+  const cua = Number(process.env.STAGE_STARTED_CUA);
+  if (cua > 1) try { process.kill(cua, "SIGTERM"); } catch { /* gone */ }
+  setTimeout(() => process.exit(0), 150); // the overlay's message has to leave first
+};
 process.on("SIGINT", cleanUp);
 process.on("SIGTERM", cleanUp);
+// started by Oni: when Oni is gone, even by a crash, so is Stage
+const oni = Number(process.env.ONI_PARENT_PID);
+if (oni > 1) setInterval(() => { try { process.kill(oni, 0); } catch (e: any) { if (e?.code === "ESRCH") cleanUp(); } }, 1000);
 
 console.log(`Stage panel  http://127.0.0.1:${server.port}/?token=${token}`);
 console.log(`Stage server file: ${SERVER_FILE}`);
@@ -48,7 +62,13 @@ console.log(`Browser extension: ${writeExtension(server.port!, token)}`);
 // the overlay reads the token from SERVER_FILE itself (never from its arguments, which other processes can see)
 const overlay = join(import.meta.dir, "..", "overlay", "build", "Stage Overlay.app");
 if (process.env.OVERLAY !== "off" && existsSync(overlay)) {
-  Bun.spawn(["open", "-g", overlay, "--args", "--port", String(server.port)]);
+  // one that is only just quitting (Stage was restarted) swallows the first "open"
+  void (async () => {
+    for (let i = 0; i < 5 && !leaving && !panel.overlays(); i++) {
+      Bun.spawn(["open", "-g", overlay, "--args", "--port", String(panel.port)]);
+      for (let t = 0; t < 40 && !panel.overlays(); t++) await Bun.sleep(100);
+    }
+  })();
   console.log("Onstage: hold Control + Option to talk, tap it to type (overlay in the menu bar)");
 } else if (!existsSync(overlay)) console.log("Onstage and the agent widgets need the overlay: build it once with  bash scripts/build-overlay.sh");
 console.log(`TypeSafe key ${process.env.TYPESAFE_API_KEY ? "set" : "MISSING"} · Anthropic key ${process.env.ANTHROPIC_API_KEY ? "set" : "MISSING"}`);

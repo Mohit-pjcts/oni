@@ -247,16 +247,17 @@ def _restart_servers() -> bool:
     settings = get_settings()
     logs = Path.home() / "Library/Logs/Oni"
     logs.mkdir(parents=True, exist_ok=True)
-    for name, port in (("oni-tools", settings.tools_port), ("oni-server", settings.server_port)):
+    ports = (settings.server_port, settings.tools_port)  # the server first: it would bring its tools back
+    for port in ports:
         for pid in _listeners(port):
             os.kill(pid, signal.SIGTERM)
         if not _wait(lambda port=port: not _listeners(port), 20, 0.3):
             for pid in _listeners(port):
                 os.kill(pid, signal.SIGKILL)
-        with (logs / f"{name}.log").open("ab") as out:
-            _leave([str(Path(sys.executable).parent / name)], out)
-        if not _wait(lambda port=port: bool(_listeners(port)), WELL_SECONDS, 0.5):
-            return False
+    with (logs / "oni-server.log").open("ab") as out:
+        _leave([str(Path(sys.executable).parent / "oni-server")], out)  # starts the tools and Stage itself (oni.family)
+    if not _wait(lambda: all(_listeners(port) for port in ports), WELL_SECONDS, 0.5):
+        return False
     return _wait(lambda: (_health() or {}).get("status") == "ok", WELL_SECONDS)
 
 

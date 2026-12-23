@@ -13,7 +13,8 @@ import { folderIn } from "./fsops.ts";
 import { LLM_BRAIN_MODEL, hasClaude } from "./llm.ts";
 import { RunLogger } from "./logger.ts";
 import { Ears, earsReady, keyterms } from "./ears.ts";
-import { LiveTalk, isEmailSend, startsLive } from "./live.ts";
+import { LiveTalk, goesOnWith, isEmailSend, startsLive } from "./live.ts";
+import { afterName, thenSleep } from "./wake.ts";
 import { planTasks, runCommand, runLive, type PlannedTask } from "./manager.ts";
 import { Routes } from "./routes.ts";
 import { OniWindows } from "./windows.ts";
@@ -392,7 +393,13 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   }
 
   /** the hold of the talk key that is being carried out while the user speaks */
-  let speaking: { talk: LiveTalk; done: Promise<RunRecord> } | undefined;
+  type Live = { talk: LiveTalk; done: Promise<RunRecord>; hold: number; again?: boolean };
+  let speaking: Live | undefined;
+  /** the job of spoken orders that still runs, whether or not the user is speaking */
+  let running: Live | undefined;
+  let hold = 0; // counts the holds: only the last one of a job reports how it went
+  /** hands-free: "call" = the overlay thinks it heard "Oni", "awake" = Oni is listening until "sleep" */
+  let hands: "call" | "awake" | undefined;
   /** who listens to the hold that is going on; undefined: the overlay's own words are used */
   let ears: Ears | undefined;
   let terms: string[] = keyterms([]);
@@ -402,7 +409,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     if (holdOver) return;
     if (!heardAny) {
       heardAny = true;
-      ears = newEars({ onText: (t) => { if (ears?.failed) return; hearing(t.slice(0, 4000)); toOverlays({ type: "words", text: t }); }, onSound: (loud) => speaking?.talk.sound(loud), onFail: () => toOverlays({ type: "words", text: "" }) });
+      ears = newEars({ onText: (t) => { if (!ears?.failed) partly(t.slice(0, 4000)); }, onSound: (loud) => speaking?.talk.sound(loud), onFail: () => toOverlays({ type: "words", text: "" }) });
     }
     ears?.hear(pcm);
   }
@@ -410,6 +417,22 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   let inBrowserAt = -Infinity; // when the last spoken orders ended in a browser: "look up X" goes on there
 
   let holdOver = true; // no words of a hold that has ended (or was handed on) may start anything
+
+  /** the words of a hold without the name and without "sleep". undefined: this was not said to Oni */
+  function meant(raw: string, mac: boolean): { text: string; sleep: boolean } | undefined {
+    if (!hands) return { text: raw, sleep: false };
+    const rest = afterName(raw, mac) ?? (hands === "awake" ? raw : undefined);
+    return rest === undefined ? undefined : thenSleep(rest);
+  }
+  function partly(raw: string, mac = false) {
+    if (holdOver) return;
+    const m = meant(raw, mac);
+    if (m) { if (m.text.trim()) hearing(m.text); if (!mac) toOverlays({ type: "words", text: m.text.trim() || raw }); return; }
+    // not said to Oni: nothing more of it is listened to
+    if (raw.trim().split(/\s+/).length >= 4) notCalled();
+    else if (!mac) toOverlays({ type: "words", text: raw, unsure: true });
+  }
+  function notCalled() { holdOver = true; ears?.drop(); ears = undefined; onstage.discard(); toOverlays({ type: "notcalled" }); }
 
   /**
    * the words so far, sent while the talk key is still held. An order for the screen starts the agents at once (live mode);
@@ -423,22 +446,34 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       if (/^\W*stop\W*$/i.test(speaking.talk.fresh)) stop();
       return;
     }
+    if (!holdOver && running && goesOnWith(text) && !isEmailSend(text)) {
+      running.talk.reopen();
+      running.hold = hold; running.again = true;
+      speaking = running;
+      return speaking.talk.hear(text);
+    }
     if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text, performance.now() - inBrowserAt < 180_000) || isEmailSend(text) || guard("jev")) return;
+    console.log("[live] started while the user is speaking");
+    speaking = startLive(text);
+  }
+
+  function startLive(text: string): Live {
     busy = true;
     onstage.discard();
     const talk = new LiveTalk();
     talk.hear(text);
-    console.log("[live] started while the user is speaking");
     const { done } = execute(text, "jev", "hotkey", { live: talk });
-    speaking = { talk, done };
+    const job: Live = { talk, done, hold };
+    running = job;
     void done.then((r) => { inBrowserAt = /safari|chrome|brave|arc|edge|firefox/i.test(r.tasks[0]?.app ?? "") ? performance.now() : -Infinity; }, () => undefined);
-    void done.finally(() => { busy = false; changed(); });
+    void done.finally(() => { busy = false; if (running === job) running = undefined; changed(); });
+    return job;
   }
 
   /** let go without a word */
   function unheard() {
     holdOver = true; ears?.drop(); ears = undefined;
-    hear(null); speaking?.talk.hear(speaking.talk.text, true); speaking = undefined;
+    hear(null); speaking?.talk.end(); speaking = undefined;
     toOverlays({ type: "unheard" });
   }
 
@@ -449,8 +484,16 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     const s = speaking;
     if (!s) return false;
     speaking = undefined;
+    const mine = hold;
     s.talk.hear(text, true);
     const rec = await s.done;
+    if (s.hold !== mine) return true; // the user went on with it in a later hold, which reports
+    // the job ended in the moment in which the user went on: what it did not hear is done now
+    if (s.again && s.talk.fresh && goesOnWith(s.talk.fresh) && rec.status === "finished" && rec.tasks[0]?.status === "done") {
+      const left = s.talk.fresh;
+      speaking = startLive(left);
+      return heardAll(left, cursor);
+    }
     const t = rec.tasks[0];
     const reason = t?.exception?.reason ?? "";
     // not for the screen after all, or an email that needs the user's yes: Oni has both the words and what was already done
@@ -513,20 +556,27 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         if (typeof raw !== "string") return sound(raw);
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
-        if (m.type === "begin") { holdOver = false; heardAny = false; ears?.drop(); ears = undefined; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
+        if (m.type === "begin") { hold++; hands = m.hands === "call" || m.hands === "awake" ? m.hands : undefined; holdOver = false; heardAny = false; ears?.drop(); ears = undefined; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
         else if (m.type === "stop") stop(); // the overlay's menu: Stop agents
         else if (m.type === "step") onstage.go(m.go === "back" ? "back" : m.go === "repeat" ? "repeat" : "next"); // ⌃⌥ → / ←
         else if (m.type === "dismiss") onstage.dismiss(); // Esc twice
         else if (m.type === "key") console.log(`[keys] ${String(m.what ?? "").slice(0, 60)}`);
         else if (m.type === "ask") {
           console.log(`[hotkey] "${String(m.text ?? "").slice(0, 80)}"`);
-          let text = String(m.text ?? "");
+          let text = String(m.text ?? ""), byEars = false;
           void (async () => {
-            if (m.spoken && ears) { const e = ears; if (!e.failed) speaking?.talk.closing(); text = (await e.finish()) ?? text; if (ears === e) ears = undefined; console.log(`[ears] "${text.slice(0, 80)}"`); }
+            if (m.spoken && ears) { const e = ears; if (!e.failed) speaking?.talk.closing(); const t = await e.finish(); byEars = t !== undefined; text = t ?? text; if (ears === e) ears = undefined; console.log(`[ears] "${text.slice(0, 80)}"`); }
+            if (holdOver && hands) return; // it was found out already that this was not said to Oni
+            if (hands) {
+              const said = meant(text, !byEars);
+              if (!said) return notCalled();
+              if (said.sleep) toOverlays({ type: "sleep" }); else toOverlays({ type: "awake" });
+              text = said.text;
+            }
             if (!text.trim()) return unheard();
             if (!(await heardAll(text, m.cursor))) await hotkey(text, m.cursor); })().catch((e) => console.error("[hotkey]", e));
-        } else if (m.type === "tap") { holdOver = true; ears?.drop(); ears = undefined; } // a tap, to type: nothing was said
-        else if (m.type === "partial" && (!ears || ears.failed)) hearing(String(m.text ?? "").slice(0, 4000));
+        } else if (m.type === "tap") { holdOver = true; ears?.drop(); ears = undefined; speaking?.talk.end(); speaking = undefined; } // a tap, to type: nothing was said
+        else if (m.type === "partial" && (!ears || ears.failed)) partly(String(m.text ?? "").slice(0, 4000), true);
         else if (m.type === "unheard") unheard();
       },
     },
@@ -843,5 +893,5 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       return new Response("not found", { status: 404 });
     },
   });
-  return server;
+  return Object.assign(server, { overlays: () => overlays.size, quitOverlays: () => toOverlays({ type: "quit" }) });
 }

@@ -1,7 +1,6 @@
-//! Oni desktop shell. Owns the backend lifecycle: starts `oni-server` and `oni-tools` if nothing is
-//! already listening on their ports, opens the window on the dashboard the backend serves
-//! (`npm run build:served`), and stops only the processes IT started when the app quits.
-//! Stage (the computer-use service) is separate and is not started here.
+//! Oni desktop shell. Starts `oni-server` if nothing is listening on its port, opens the window on the
+//! dashboard the backend serves (`npm run build:served`), and stops the server when the app quits, if it
+//! started it. The server brings up and takes along everything else: the tools and Stage (`oni.family`).
 
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -11,7 +10,6 @@ use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER_PORT: u16 = 8765;
-const TOOLS_PORT: u16 = 8770;
 
 struct Managed(Mutex<Vec<Child>>);
 
@@ -38,6 +36,19 @@ fn spawn(bin: &str, root: &PathBuf) -> Option<Child> {
         .ok()
 }
 
+/// Ask first, so that it can take the others along; `kill` is for one that does not answer.
+fn stop(child: &mut Child) {
+    let _ = Command::new("/bin/kill").arg(child.id().to_string()).status();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+}
+
 fn wait_for(port: u16, timeout: Duration) -> bool {
     let start = Instant::now();
     while start.elapsed() < timeout {
@@ -55,12 +66,9 @@ pub fn run() {
         .setup(|app| {
             let root = project_root();
             let managed = app.state::<Managed>();
-            // Tools first: the backend's engine connects to them when a turn starts.
-            for (bin, port) in [("oni-tools", TOOLS_PORT), ("oni-server", SERVER_PORT)] {
-                if !listening(port) {
-                    if let Some(child) = spawn(bin, &root) {
-                        managed.0.lock().unwrap().push(child);
-                    }
+            if !listening(SERVER_PORT) {
+                if let Some(child) = spawn("oni-server", &root) {
+                    managed.0.lock().unwrap().push(child);
                 }
             }
             let url = if wait_for(SERVER_PORT, Duration::from_secs(30)) {
@@ -81,7 +89,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             if let Some(m) = handle.try_state::<Managed>() {
                 for child in m.0.lock().unwrap().iter_mut() {
-                    let _ = child.kill();
+                    stop(child);
                 }
             }
         }

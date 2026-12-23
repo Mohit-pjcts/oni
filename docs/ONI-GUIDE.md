@@ -64,7 +64,7 @@ Oni is several cooperating processes, not one program.
 | Process | Port | Started by | Job |
 |---|---|---|---|
 | **oni-server** (FastAPI) | `127.0.0.1:8765` | `oni-server` | The backend API. Serves the dashboard, runs turns, owns stores and the Stream scheduler. |
-| **oni-tools** (MCP server) | `127.0.0.1:8770` | `oni-tools` | All of Oni's tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
+| **oni-tools** (MCP server) | `127.0.0.1:8770` | by oni-server, with Stage (`oni.family`); alone: `oni-tools` | All of Oni's tools, as one standalone Model Context Protocol server over streamable HTTP. Also runs the RunPod watchdog. |
 | **Claude engine** | child process | by oni-server: kept 10 minutes between a Space's messages (3 at most), one per job | The Claude Code runtime driven through `claude-agent-sdk`, mounted on oni-tools. |
 | **Codex engine** | child process | per turn, while Claude cannot answer | `codex app-server` on your ChatGPT login. |
 | **Stage** | `127.0.0.1:3000` | separately (TypeScript, in [`stage/`](../stage/README.md)) | The computer-use engine. Oni talks to it over HTTP (`STAGE_URL`). |
