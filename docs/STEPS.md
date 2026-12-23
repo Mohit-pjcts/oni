@@ -1591,3 +1591,16 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Jobs, before and after: packing list 13.2 to 3.7 s, sum 1.4 to 0.5 s, weather 12.0 to 5.0 s. Every job right.
 - Not solved: macOS slows apps whose window cannot be seen, for example behind a full-screen app. System Settings then answers in 1 s, not 0.15 s.
   An event, `taskpolicy` and asking for several elements at once did not change that.
+
+## 102. Sites he is signed in to (2026-12-23)
+
+- Checked through the running Stage, reading only: Instagram, GitHub, YouTube and Gmail gave an answer; Moodle's session had run out, and Stage said so
+  and stopped at the login.
+- "Open my profile, do not open any chat" on Instagram opened the inbox, because the word chat was in it. What a goal rules out no longer picks the
+  page it starts on.
+- A page that was just opened still gets its last parts. One of them passed for the menu that was clicked, and a closing menu passed for the next page,
+  so the model was asked too early and clicked again. Stage now waits up to 0.7 s more in those two cases.
+- One run each, before and after: Instagram 22.4 to 8.7 s ($0.029 to $0.001), GitHub 10.7 to 8.0 s, YouTube and Gmail the same. Seven practice jobs on
+  other sites are as fast as before and all right.
+- Oni changed its own code when asked in a chat, on a separate copy: a field in `/health` with a test, live 77 s after the question.
+- The eval case `tool-error` closes the way through Stage too, so it is a dead end again: 2 of 2.
