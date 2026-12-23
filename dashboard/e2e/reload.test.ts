@@ -9,6 +9,7 @@ describe("the conversation later on", () => {
     await settled(page).waitFor();
     await page.keyboard.press("Meta+k");
     await page.getByRole("combobox").fill("kelpie");
+    await page.getByRole("option", { name: /kelpie/i }).first().waitFor(); // Enter takes what is listed by then
     await page.keyboard.press("Enter");
     await expect.poll(() => page.locator("[data-testid=tab-Kelpie] [aria-selected=true]").count()).toBe(1);
     await expect.poll(() => page.locator(".space-chip").allTextContents().then((all) => all.length > 0 && all.slice(0, -1).every((t) => t === "Kelpie"))).toBe(true);
