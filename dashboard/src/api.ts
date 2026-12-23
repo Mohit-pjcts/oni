@@ -2,7 +2,7 @@
 
 type EventType =
   | "turn_started" | "text" | "text_delta" | "thinking" | "tool_use" | "tool_result" | "approval_request"
-  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action" | "vault_touch" | "stage";
+  | "approval_resolved" | "taint" | "usage" | "result" | "error" | "engine_switch" | "phone_action" | "vault_touch";
 
 export interface OniEvent {
   type: EventType;
@@ -27,14 +27,6 @@ export interface Health {
 }
 /** Claude cannot run: `login` needs Mohit, `engine` clears by itself. Times are unix seconds. */
 export interface Outage { kind: "login" | "engine"; since: number; message: string; next_probe_at: number }
-/** What Stage, the part of Oni that uses the Mac's screen, hears and does right now (the `stage` events of /live). */
-export interface StageGlance {
-  phase: "off" | "idle" | "listening" | "acting" | "done" | "failed" | "stopped";
-  words: string | null;  // what is being said, while the talk key is held
-  run_id: string | null;
-  tasks: { app: string | null; status: string; goal: string | null; now: string | null; answer: string | null }[];
-  steps: string[];  // the latest few, oldest first
-}
 interface PreApproval { tool: string; recipients: string[] }
 export interface AutomationRun { started_at: number; status: string; summary: string; thread_id: string | null }
 export interface Automation { id: string; name: string; goal: string; hour: number | null; pre_approved: PreApproval[]; enabled: boolean; last_run: AutomationRun | null }
@@ -140,7 +132,6 @@ export class OniApi {
   media = (space?: string) => this.json<MediaItem[]>(`/media${space ? `?space=${encodeURIComponent(space)}` : ""}`);
   /** Where the file itself is served, to this Mac only. */
   mediaFile = (path: string) => `${this.base}/media/file?path=${encodeURIComponent(path)}`;
-  stopStage = () => this.json<{ stopped: boolean }>("/stage/stop", "POST");
   /** Every turn's activity as small display-only events (loopback-only). Never ends until aborted. */
   live = (signal?: AbortSignal) => this.stream("/live", { signal });
 

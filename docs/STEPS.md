@@ -1479,3 +1479,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Measured on the real data: the page was already quick (chat in 0.17 s, a page change under 0.03 s, 0.3% idle processor time), so no
   speed is claimed for the desktop. A phone gains 101 px of conversation and no longer loads the map until it is opened.
 - The illustrated redesign (`atlas-illustrated`) was turned down and is not merged.
+
+## 95. The page is back to how it was this morning (2026-12-23)
+
+- Mohit asked for the front end they had before today's work. `dashboard/` is the same as in `3d691e5`; steps 85 to 94 no longer apply
+  to the page. The work stays in the history up to `6ff79d6`.
+- Only the page went back. Stage in this repo and Oni's `stage` events on `/live` stay; the page ignores those events.

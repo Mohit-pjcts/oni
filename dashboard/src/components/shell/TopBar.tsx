@@ -14,13 +14,7 @@ export function TopBar({ tab, onChange, health, reading, onReading, onMap, onPal
   const folded = REST.find((p) => p.value === tab);
   return (
     <header className="topbar">
-      <span className="wordmark">
-        <svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor">
-          <path d="M4 15C5 8 14 2 21 3S35 13 32 21 21 34 13 32 1 24 4 15Z" />
-          <path d="M9 16C11 10 16 7 21 8S29 15 27 20 20 29 14 27 7 22 9 16Z" />
-          <circle cx="18" cy="18" r="4" fill="currentColor" stroke="none" />
-        </svg>Oni
-      </span>
+      <span className="wordmark">Oni</span>
       <nav aria-label="Places" className="topbar-places">
         {PLACES.map((p, i) => (
           <button key={p.value} type="button" className="place" data-rest={i >= PRIMARY.length || undefined} aria-current={tab === p.value ? "page" : undefined} data-testid={`nav-rail-${p.value}`} onClick={() => onChange(p.value)}>{p.label}</button>

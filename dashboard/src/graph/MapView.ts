@@ -6,15 +6,12 @@ import { Pace } from "./pace";
 import type { Box, Relief } from "./atlas";
 import { MapGL, type Lines, type Marks, type Rgb } from "./gl";
 
-export interface MapNode { id: string; label: string; kind: "note" | "home" | "port" | "tool"; r: number; }
+export interface MapNode { id: string; label: string; kind: "note" | "home" | "port" | "tool"; r: number; /** For a port on the north or south coast: how far out its name goes, past its piers. */ out?: number }
 export interface Territory { id: string; label: string; space: string | null; nodes: number[] }
 export interface World { nodes: MapNode[]; xy: Float32Array; links: [number, number][]; piers: [number, number][]; territories: Territory[]; relief: Relief; box: Box }
 export interface MapTheme { land: string[]; contour: number; contourAlpha: number; coast: number; link: number; linkAlpha: number; node: number; port: number }
 interface Insets { top: number; right: number; bottom: number; left: number }
 interface View { x: number; y: number; s: number }
-const PORT_RANK = 2000;
-type Rect = [number, number, number, number];
-const clash = (a: Rect, b: Rect) => b[0] < a[2] && b[2] > a[0] && b[1] < a[3] && b[3] > a[1];
 interface Name {
   /** Made when the name is first shown: a Vault of thousands would otherwise put thousands of hidden words in the page. */
   el: HTMLElement | null; make: () => HTMLElement; w: number; h: number; at: () => [number, number]; rank: number; when: (zoom: number) => boolean; on: boolean; below: number;
@@ -44,7 +41,6 @@ export class MapView {
   private whole = 1;
   /** True until someone takes the camera: a resize then keeps the whole map in view. */
   private resting = true;
-  private labelSizes: ResizeObserver | null = null;
   private ro: ResizeObserver | null = null;
   private cleanup: (() => void)[] = [];
   private calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -88,13 +84,12 @@ export class MapView {
 
   // ---- what is drawn -----------------------------------------------------------------------------------------------
 
-  setWorld(world: World) {
+  setWorld(world: World): void {
     const first = !this.world;
     this.world = world; this.stale = true; this.lit.clear(); this.hover = -1;
-    const ports = this.makeNames();
+    this.makeNames();
     if (first || this.resting) this.overview(0);
     this.request();
-    return ports;
   }
 
   setTheme(theme: MapTheme): void { this.theme = theme; this.stale = true; this.request(); }
@@ -149,20 +144,7 @@ export class MapView {
 
   // ---- names --------------------------------------------------------------------------------------------------------
 
-  private makeNames() {
-    const ports = new Map<string, HTMLElement>();
-    // Measure only when labels change size (including font load), never during a flight.
-    this.labelSizes?.disconnect();
-    const labels = new Map<Element, Name>();
-    this.labelSizes = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const n = labels.get(entry.target), size = entry.borderBoxSize[0];
-        if (!n || !size) continue;
-        n.w = Math.ceil(size.inlineSize) + 2;
-        n.h = Math.ceil(size.blockSize) + 1;
-      }
-      this.request();
-    });
+  private makeNames(): void {
     for (const n of this.names) n.el?.remove();
     this.names = [];
     const w = this.world!, xy = w.xy, rem = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;  // names grow with the text size
@@ -185,32 +167,22 @@ export class MapView {
         land.x0 = Math.min(land.x0, xy[2 * i]); land.x1 = Math.max(land.x1, xy[2 * i]); land.y0 = Math.min(land.y0, xy[2 * i + 1]); land.y1 = Math.max(land.y1, xy[2 * i + 1]);
       }
       // Above its northernmost note, clear of the dots.
-      const name = add("button", "map-territory", t.label, (t.label.length * 11.6 + 14) * rem, 24 * rem, { at: () => [x, land.y0], rank: (t.space ? 1500 : 1000) + Math.min(499, t.nodes.length), when: () => true, below: -25 * rem, land });
+      const name = add("button", "map-territory", t.label, t.label.length * 11.6 * rem + 14, 22 * rem, { at: () => [x, land.y0], rank: 1000 + t.nodes.length, when: () => true, below: -25 * rem, land });
       const el = name.el = name.make() as HTMLButtonElement;  // made at once: the keyboard reaches them whether or not they are in view
-      labels.set(el, name); this.labelSizes.observe(el);
       el.type = "button";
       if (t.space) { el.setAttribute("aria-label", `Show ${t.space} only`); el.addEventListener("click", () => this.onTerritory?.(t)); }
       else el.disabled = true;
     }
     w.nodes.forEach((n, i) => {
       const at = (): [number, number] => [xy[2 * i], xy[2 * i + 1]];
-      if (n.kind === "port") {
-        // The camera positions the host. React owns its button and tool list.
-        const port = add("span", "map-port", "", (n.label.length * 9 + 24) * rem, 44 * rem,
-          { at, rank: PORT_RANK, when: () => true, below: 0 });
-        port.el = port.make();
-        labels.set(port.el, port); this.labelSizes!.observe(port.el);
-        ports.set(n.id, port.el);
-      }
+      if (n.kind === "port") add("span", "map-port", n.label, n.label.length * 7.4 * rem + 8, 18 * rem, { at: () => [at()[0], at()[1] + (n.out ?? 0)], rank: 500, when: () => true, below: !n.out ? 7 : n.out < 0 ? -18 : 2 });
       else if (n.kind === "note") add("span", "map-note", n.label, n.label.length * 7.2 * rem + 8, 18 * rem, { at, rank: n.r, when: (z) => z > 1.55, below: 8 });
     });
-    return ports;
   }
 
   private placeNames(): void {
     const { x: vx, y: vy, s } = this.view, W = this.screen.width, H = this.screen.height, zoom = s / this.whole;
-    const taken: Rect[] = [];
-    const edge = W - this.insets.right + (this.insets.right > 60 ? 42 : 0);
+    const taken: [number, number, number, number][] = [];
     const order = new Map([...this.lit].map((i, k) => [i, k] as const)), nodeOf = this.nodeOf, turn = (n: Name) => { const i = nodeOf.get(n); return i === undefined ? Infinity : order.get(i) ?? Infinity; };
     // Off-screen names are dropped before the sort: on a big Vault that is nearly all of them.
     const near = (n: Name) => { const [x, y] = n.at(); return n.land || (vx + x * s > -40 && vx + x * s < W + 40 && vy + y * s > -40 && vy + y * s < H + 40); };
@@ -218,68 +190,27 @@ export class MapView {
     const show = new Set<Name>(), xy = this.world!.xy, dots: number[] = [];
     if (zoom > 1.55) for (let i = 0; i < xy.length; i += 2) { const x = vx + xy[i] * s, y = vy + xy[i + 1] * s; if (x > 0 && y > 0 && x < W && y < H) dots.push(x, y); }
     const covers = (b: number[]) => { for (let i = 0; i < dots.length; i += 2) if (dots[i] > b[0] - 3 && dots[i] < b[2] + 3 && dots[i + 1] > b[1] && dots[i + 1] < b[3] + 2) return true; return false; };
-    // A territory button must never intercept a click on an active note pin.
-    const pins: Rect[] = [];
-    for (const i of this.lit) {
-      const [x, y] = this.project(i);
-      pins.push([x - 15, y - 15, x + 15, y + 15]);
-    }
     for (const { n, lit } of ranked) {
       if (show.size >= MAX_NAMES) break;
       const [wx, wy] = n.at();
       let x = vx + wx * s;
       let y = vy + wy * s + n.below;
-      const land = n.land;
-      if (x < -40 || x > W + 40 || (!land && (y < this.insets.top - 8 || y > H + 20))) continue;
-      const boxAt = (cx: number, top: number): Rect => [cx - n.w / 2, top, cx + n.w / 2, top + n.h];
-      const free = (box: Rect) => !taken.some((o) => clash(o, box));
-      let b = boxAt(x, y);
-      if (n.rank === PORT_RANK) {
-        const top = this.insets.top, bottom = H - this.insets.bottom + 8 - n.h;
-        if (x < 0 || x > edge || y < top - n.h || y > bottom + n.h) continue;
-        x = clamp(x, n.w / 2 + 2, edge - n.w / 2 - 2);
-        // Centred on its harbour, or under the number of the step that used it; a neighbour in the way moves it up or down.
-        const home = lit ? y + 15 : y - n.h / 2;
-        const at = [0, 1, -1, 2, -2].map((k) => clamp(home + k * (n.h / 2 + 2), top, bottom)).find((ty) => free(boxAt(x, ty)));
-        if (at === undefined) continue;
-        y = at; b = boxAt(x, y);
-      } else if (land) {
-        const top = vy + land.y0 * s, bottom = vy + land.y1 * s;
-        const mid = (top + bottom - n.h) / 2;
-        const inside = (land.x1 - land.x0) * s > n.w * 0.8 && bottom - top > n.h * 2.4;
-        // Prefer the original anchor, then nearby bands and short sideways shifts.
-        const bands = [inside ? mid : y, inside ? y : bottom + 4, inside ? bottom + 4 : mid, top, bottom - n.h];
-        // Try the edges of nearby obstacles, leaving at most two rows
-        // between a label and its land. The nearest free place wins.
-        const xs = [x], minY = Math.max(this.insets.top, top - 3 * n.h - 4);
-        const maxY = Math.min(H - this.insets.bottom - n.h, bottom + 2 * n.h + 4);
-        if (minY > maxY || n.w + 4 > edge) continue;
-        const obstacles = pins.length ? taken.concat(pins) : taken;
-        for (const [left, above, right, below] of obstacles) {
-          if (right < x - 1.3 * n.w || left > x + 1.3 * n.w || below < minY || above > maxY + n.h) continue;
-          xs.push(left - n.w / 2 - 1, right + n.w / 2 + 1);
-          bands.push(below + 1, above - n.h - 1);
-        }
-        bands.push(top - n.h - 1, minY, maxY);
-        let best = Infinity;
-        for (const candidate of xs) {
-          const cx = clamp(candidate, n.w / 2 + 2, edge - n.w / 2 - 2);
-          if (Math.abs(cx - x) > n.w * 0.8) continue;
-          for (const ty of bands) {
-            if (ty < minY || ty > maxY) continue;
-            const distance = (cx - x) ** 2 + (ty - bands[0]) ** 2;
-            if (distance >= best) continue;
-            const box = boxAt(cx, ty);
-            if (!obstacles.some((o) => clash(o, box))) { best = distance; b = box; }
-          }
-          if (best === 0) break;
-        }
-        if (best === Infinity) continue;
-        x = (b[0] + b[2]) / 2; y = b[1];
-      } else if (!free(b)) {
+      const land = n.land, inside = !!land && (land.x1 - land.x0) * s > n.w * 0.8 && (land.y1 - land.y0) * s > n.h * 2.4;
+      if (inside) y = vy + ((land!.y0 + land!.y1) / 2) * s - n.h / 2;
+      if (x < -40 || y < this.insets.top - 8 || x > W + 40 || y > H + 20) continue;
+      const boxAt = (top: number): [number, number, number, number] => [x - n.w / 2, top, x + n.w / 2, top + n.h];
+      const clash = (o: number[], b: number[]) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
+      let b = boxAt(y);
+      if (land && taken.some((o) => clash(o, b))) { y = vy + (inside ? land.y0 : land.y1) * s + (inside ? n.below : 4); b = boxAt(y); }
+      if (n.rank === 500 && taken.some((o) => clash(o, b))) {  // a harbour's name moves around its quay, and out to sea, before it gives way
+        const quay = x, out = clamp(quay + (quay < vx + ((this.world!.box.x0 + this.world!.box.x1) / 2) * s ? -0.5 : 0.5) * n.w, n.w / 2 + 2, W - Math.max(0, this.insets.right - 36) - n.w / 2 - 2), over = vy + wy * s + (n.below < 0 ? 4 : -n.h - 12);
+        for (const [ax, ay] of [[quay, over], [out, y], [out, over]]) { x = ax; b = boxAt(ay); if (!taken.some((o) => clash(o, b))) { y = ay; break; } }
+        if (taken.some((o) => clash(o, b))) { x = quay; b = boxAt(y); }
+      }
+      if (taken.some((o) => clash(o, b))) {
         if (!lit) continue;
-        y = vy + wy * s - n.h - 13; b = boxAt(x, y);
-        if (!free(b)) continue;
+        y = vy + wy * s - n.h - 13; b = boxAt(y);  // a visited place whose name has no room below has it above, or lets the number speak
+        if (taken.some((o) => clash(o, b))) continue;
       }
       if (!lit && n.rank < 100 && covers(b)) continue;  // a name never hides another note
       taken.push(b); show.add(n);
@@ -443,7 +374,7 @@ export class MapView {
   destroy(): void {
     this.gone = true;
     if (this.raf) cancelAnimationFrame(this.raf);
-    this.labelSizes?.disconnect(); this.ro?.disconnect(); this.cleanup.forEach((f) => f());
+    this.ro?.disconnect(); this.cleanup.forEach((f) => f());
     this.names.forEach((n) => n.el?.remove()); this.hoverName.remove();
     this.gl.destroy();
   }
