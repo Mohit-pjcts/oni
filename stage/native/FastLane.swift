@@ -139,10 +139,28 @@ func number(_ e: AXUIElement) -> UInt64 {
   return d.subdata(in: 12..<20).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
 }
 
+/// The highest element number seen in each app: new windows come after it. Kept in a file for the next start of this helper, which
+/// would otherwise begin at the main window, in a browser that has been open for days half a million numbers too early.
+var highest: [pid_t: UInt64] = [:]
+let highestFile = URL(fileURLWithPath: CommandLine.arguments[0] + ".last")
+func started(_ pid: pid_t) -> Int { Int(NSRunningApplication(processIdentifier: pid)?.launchDate?.timeIntervalSince1970 ?? 0) }
+func known(_ pid: pid_t) -> UInt64 {
+  if let n = stored({ highest[pid] }) { return n }
+  let kept = (try? JSONSerialization.jsonObject(with: Data(contentsOf: highestFile))) as? [String: NSNumber]
+  let n = kept?["\(pid)-\(started(pid))"]?.uint64Value ?? 0
+  stored { highest[pid] = max(n, highest[pid] ?? 0) }
+  return n
+}
+func seen(_ pid: pid_t, _ n: UInt64) {
+  guard n > known(pid) else { return }
+  stored { highest[pid] = n }
+  if let d = try? JSONSerialization.data(withJSONObject: ["\(pid)-\(started(pid))": NSNumber(value: n)]) { try? d.write(to: highestFile) }
+}
+
 /** The agent's window when it is on another Space (or behind a full-screen app). macOS leaves it out of the app's window list
- * and out of hit-testing, but answers for the element itself, so it is found by trying element numbers. An app counts its
- * elements up as it makes them: its first windows are among the first ones, a window made just now is close to the last
- * (live: number 440,637 of 440,747 in a browser that had been open for days). */
+ * and out of hit-testing, but answers for the element itself, so it is found by trying element numbers (about 65 in a
+ * millisecond). An app counts its elements up as it makes them: its first windows are among the first ones, a window made just now
+ * is close to the last (live: number 581,141 in a browser that had been open for days). */
 func elsewhere(_ t: Target) -> AXUIElement? {
   guard t.windowId != 0 else { return nil } // only an exact id proves it is that window
   if let w = stored({ foundElsewhere[t.windowId] }), t.isTargetWindow(w) { return w }
@@ -150,26 +168,46 @@ func elsewhere(_ t: Target) -> AXUIElement? {
   func isIt(_ n: UInt64) -> AXUIElement? {
     guard let e = element(t.pid, n), attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) else { return nil }
     stored { foundElsewhere[t.windowId] = e }
+    seen(t.pid, n)
     return e
   }
-  let start = CFAbsoluteTimeGetCurrent()
-  for n in UInt64(0)..<2000 where CFAbsoluteTimeGetCurrent() - start < 0.25 { if let w = isIt(n) { return w } }
-  // the last number: the highest one in the main window, and on from there until nothing answers any more
-  let app = AXUIElementCreateApplication(t.pid)
-  AXUIElementSetMessagingTimeout(app, 0.2)
-  guard let main = attr(app, kAXMainWindowAttribute) ?? attr(app, kAXFocusedWindowAttribute) else { return nil }
   let from = CFAbsoluteTimeGetCurrent()
-  var last: UInt64 = 0, walked = 0, level = [main as! AXUIElement]
-  while !level.isEmpty, walked < 400, CFAbsoluteTimeGetCurrent() - from < 0.2 {
-    var next: [AXUIElement] = []
-    for e in level where walked < 400 { walked += 1; last = max(last, number(e)); next += attr(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
-    level = next
+  let hint = known(t.pid)
+  // on from the last number known until nothing answers any more, looking at each on the way; then back from there
+  if hint > 0 {
+    var n = hint, last = hint, silent = 0
+    while silent < 20_000, CFAbsoluteTimeGetCurrent() - from < 0.8 {
+      n += 1
+      guard let e = element(t.pid, n), let role = attr(e, kAXRoleAttribute) as? String else { silent += 1; continue }
+      last = n; silent = 0
+      if role == kAXWindowRole, let w = isIt(n) { return w }
+    }
+    seen(t.pid, last)
+    n = hint
+    while n > 0, CFAbsoluteTimeGetCurrent() - from < 1.4 { if let w = isIt(n) { return w }; n -= 1 }
   }
-  var n = last, silent = 0
-  while silent < 2000, CFAbsoluteTimeGetCurrent() - from < 0.5 { n += 1; if let e = element(t.pid, n), attr(e, kAXRoleAttribute) != nil { last = n; silent = 0 } else { silent += 1 } }
-  n = last
-  while n > 0, CFAbsoluteTimeGetCurrent() - from < 0.9 { if let w = isIt(n) { return w }; n -= 1 }
+  let first = CFAbsoluteTimeGetCurrent()
+  for n in UInt64(0)..<2000 where CFAbsoluteTimeGetCurrent() - first < 0.25 { if let w = isIt(n) { return w } }
+  survey(t.pid, from: hint)
   return nil
+}
+
+/// All windows of an app, once and beside the requests: nothing is known of where its numbers have got to. The caller reads again soon
+var surveying: Set<pid_t> = []
+func survey(_ pid: pid_t, from: UInt64) {
+  guard stored({ surveying.insert(pid).inserted }) else { return }
+  DispatchQueue.global(qos: .userInitiated).async {
+    let start = CFAbsoluteTimeGetCurrent()
+    var n = from, silent = 0
+    while silent < 150_000, CFAbsoluteTimeGetCurrent() - start < 30 {
+      n += 1
+      guard let e = element(pid, n), let role = attr(e, kAXRoleAttribute) as? String else { silent += 1; continue }
+      silent = 0
+      var id: CGWindowID = 0
+      if role == kAXWindowRole, _AXUIElementGetWindow(e, &id) == .success { stored { foundElsewhere[id] = e }; seen(pid, n) }
+    }
+    _ = stored { surveying.remove(pid) }
+  }
 }
 
 /// the agent's window
@@ -545,6 +583,10 @@ func handle(_ r: [String: Any]) {
 }
 
 reply(["ready": true, "trusted": AXIsProcessTrusted()])
+// a browser that this helper knows nothing of yet: its windows are looked for now, not when a job is waiting for one
+for a in NSWorkspace.shared.runningApplications where (a.bundleIdentifier ?? "").range(of: "brave|chrome|edgemac|vivaldi|safari$", options: [.regularExpression, .caseInsensitive]) != nil {
+  if a.activationPolicy == .regular, known(a.processIdentifier) == 0 { survey(a.processIdentifier, from: 0) }
+}
 let work = DispatchQueue(label: "fastlane", attributes: .concurrent)
 while let line = readLine() {
   guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }

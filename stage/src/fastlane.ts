@@ -65,6 +65,7 @@ export class FastLane {
   private state: "starting" | "on" | "off" = "starting";
   private ready: Promise<void>;
   reason = "";
+  private restarts = 0;
 
   constructor() {
     this.ready = this.start().catch((e) => this.off(String(e?.message ?? e)));
@@ -90,7 +91,8 @@ export class FastLane {
     if (process.env.FAST_INPUT === "off") return this.off("FAST_INPUT=off");
     if (process.platform !== "darwin") return this.off("macOS only");
     // (re)build when missing or older than its source: a few seconds, once
-    if (!existsSync(BIN) || statSync(BIN).mtimeMs < statSync(SRC).mtimeMs) {
+    const stale = !existsSync(BIN) || statSync(BIN).mtimeMs < statSync(SRC).mtimeMs;
+    if (stale) {
       mkdirSync(join(ROOT, "native", "build"), { recursive: true });
       const b = Bun.spawnSync(["swiftc", "-O", "-swift-version", "5", SRC, "-o", BIN, "-framework", "AppKit", "-framework", "ApplicationServices"], { stderr: "pipe" });
       if (b.exitCode !== 0) return this.off(`could not build the helper: ${b.stderr.toString().split("\n").find((l) => /error/.test(l)) ?? "swiftc failed"}`);
@@ -98,11 +100,16 @@ export class FastLane {
     const proc = Bun.spawn([BIN], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
     this.proc = proc;
     const first = new Promise<any>((resolve) => this.readLines(proc, resolve));
-    const hello = await Promise.race([first, Bun.sleep(3000).then(() => undefined)]);
+    const hello = await Promise.race([first, Bun.sleep(stale ? 20_000 : 5000).then(() => undefined)]);
+    // macOS checks a program that was only just built before it runs for the first time: that alone took over 3 s (live)
     if (!hello?.ready) return this.off("the helper didn't start");
     if (!hello.trusted) return this.off("no Accessibility permission for the app that runs Backstage (System Settings › Privacy & Security › Accessibility)");
     this.state = "on";
-    proc.exited.then(() => { if (this.state === "on") this.off("the helper exited"); });
+    proc.exited.then(() => {
+      if (this.state !== "on") return;
+      this.off("the helper exited");
+      if (this.restarts++ < 5) setTimeout(() => { this.state = "starting"; this.start().catch((e) => this.off(String(e?.message ?? e))); }, 1000).unref?.();
+    });
     console.log("[fast lane] on: clicks and native text fields go straight through accessibility; Cua for the rest");
   }
 
