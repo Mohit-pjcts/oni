@@ -8,6 +8,7 @@ import { isPhone } from "@/lib/phone";
 import { recall, remember } from "@/lib/remember";
 import { streamApi } from "@/lib/stream";
 import type { VoiceControls } from "@/useVoice";
+import { ModelChip } from "./ModelChip";
 import type { Outgoing } from "./model";
 import { getReady, sent } from "./ready";
 import { AUTO, SpaceChip, spaceLabel } from "./SpaceChip";
@@ -72,7 +73,10 @@ export function Composer({ tab, likely, isRunning, voice, onSend, onError }: {
                   else if (e.key === "Escape") input.current?.blur();
                 }} />
       <div className="composer-row">
-        <SpaceChip value={target} auto={chip === AUTO} allowAuto onChange={(c) => edit({ chip: c })} />
+        <span className="composer-chips">
+          <SpaceChip value={target} auto={chip === AUTO} allowAuto onChange={(c) => edit({ chip: c })} />
+          <ModelChip onError={onError} />
+        </span>
         <span className="composer-actions">
           <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
           <IconButton label="Attach files" onClick={() => picker.current?.click()}>{uploading ? <Loader2 className="spin" aria-hidden /> : <Paperclip aria-hidden />}</IconButton>

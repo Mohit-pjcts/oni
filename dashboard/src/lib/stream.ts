@@ -30,6 +30,8 @@ export interface StreamPage {
 interface SendResult { message_id: number; space: string; route: string; score: number; position: number; suggest: { name: string; description: string } | null }
 export interface StreamEvent { type: string; space: string | null; message_id: number | null; data: Record<string, any>; ts: number }
 export interface ConversationTurn { index: number; user: { content: string } | null; events: TraceEvent[]; reply: string | null }
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export interface ModelChoice { model: string; effort: Effort; models: { id: string; name: string }[]; efforts: Effort[] }
 export interface Example { id: number; text: string; source: string; created_at: number }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -67,6 +69,9 @@ export const streamApi = {
   page: (opts: { after?: number; before?: number | null; limit?: number; space?: string | null; q?: string | null; since?: number | null } = {}) =>
     call<StreamPage>("GET", `/stream${q({ after: opts.after, before: opts.before, limit: opts.limit ?? 40, space: opts.space, q: opts.q, since: opts.since })}`),
   turn: (turnId: string) => call<ConversationTurn>("GET", `/stream/turn/${encodeURIComponent(turnId)}`),
+  model: () => call<ModelChoice>("GET", "/model"),
+  /** Counts from the next message, in every Space. */
+  setModel: (change: { model?: string; effort?: Effort }) => call<ModelChoice>("PUT", "/model", change),
   /** You are about to write: let Oni get a session ready, in the Space the draft points to or else in this one. Costs no model call. */
   warm: (space: string, draft = "") => call<{ warm: boolean }>("POST", `/stream/warm${q({ space })}`, { text: draft }),
   correct: (messageId: number, space: string) => call<{ message_id: number; space: string; queued: boolean; files: string[] }>("PATCH", `/stream/${messageId}`, { space }),
