@@ -261,7 +261,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   let piloting = false;
   let pilotTurns = 0;
   let pilotNote: string | undefined; // what the next call must know (a rejected answer, why the last plan failed)
-  let pilotStrong = false; // the cheap model went round in circles: the better one gets the rest of this task
+  let pilotStrong = false; // the cheap model went round in circles: the better one gets it moving again (or ends it)
+  let strongUsed = false, strongAll = 0;
   let pilotBlocked = 0;
   let pilotRead: AxElement[] | undefined; // the read its steps were chosen on
   let pilotMiss = 0; // reads in a row that did not show the next step's control
@@ -731,15 +732,20 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
     }
     if (pilotTurns >= pilotMax) return finish("not_achieved", `not finished after ${pilotMax} looks at the window${pilotNote ? `: ${pilotNote}` : ""}`);
-    // the stronger model costs ~20 times as much: what it cannot do in a few looks it does not do in ten (live: $0.06 on a search
-    // that never answered)
-    if (pilotStrong && ++strongLooks > (live ? 12 : 4)) return finish("not_achieved", `could not finish this: ${pilotNote ?? prev[prev.length - 1] ?? "the screen did not react"}`);
     const acted = printBefore !== undefined;
     const early = askEarly();
     let ahead = 0;
     const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted, undefined, early.look) : first;
     if (signal.aborted) return finish("stopped", "stopped by the user");
     const print = fingerprint(o, task.goal);
+    // the stronger model got it moving: the cheap one goes on from here (live, a list with filters: every step of the better one
+    // worked, and its looks ran out in the middle of them)
+    if (pilotStrong && acted && print !== printBefore) { pilotStrong = false; strongLooks = 0; }
+    // it costs ~20 times as much: what it cannot do in a few looks it does not do in ten (live: $0.06 on a search that never answered)
+    if (pilotStrong) {
+      strongUsed = true;
+      if (++strongLooks > (live ? 12 : 4) || ++strongAll > (live ? 24 : 8)) return finish("not_achieved", `could not finish this: ${pilotNote ?? prev[prev.length - 1] ?? "the screen did not react"}`);
+    }
     if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
     printBefore = undefined;
     pilotRead = o.elements;
@@ -800,7 +806,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         if (!proven && ++unproven < 2) reject(`"${turn.evidence.slice(0, 120)}" is not on the screen: do what is missing, or quote the exact words that show it`);
         else {
           say("verify", `pilot → achieved: ${turn.answer} (evidence${proven ? "" : ", not found on the screen"}: ${turn.evidence.slice(0, 200)})`);
-          trail?.worked(proven && !stepsWrong && !pilotStrong && !prev.some((x) => /nothing on the screen changed|FAILED|no longer on the screen|did not |uncertain/.test(x)));
+          trail?.worked(proven && !stepsWrong && !strongUsed && !prev.some((x) => /nothing on the screen changed|FAILED|no longer on the screen|did not |uncertain/.test(x)));
           return finish(null, "", (turn.answer || "done") + (proven ? "" : " (done, but the screen does not confirm it)"));
         }
       }
