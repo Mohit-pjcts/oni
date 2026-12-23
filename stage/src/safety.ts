@@ -204,6 +204,24 @@ export function clickBlocked(target: { role: string; label: string; token?: stri
 }
 
 /**
+ * The button that runs the search of this field: in the nearest part of the page around it that has buttons, the one that says so
+ * ("Search", "Submit search"; "Go" next to a box that is itself called a search). undefined: none, or more than one.
+ */
+export function searchButton(els: AxElement[], fieldToken: string | undefined): AxElement | undefined {
+  const field = fieldToken ? els.find((e) => e.token === fieldToken) : undefined;
+  if (!field || els.some((e) => DIALOG.has(e.role))) return undefined;
+  const up = ancestors(els, field), web = up.findIndex((a) => a.role === "AXWebArea");
+  const find = /\b(?:search|find)\b/i.test(field.label ?? "") || field.role === "AXSearchField";
+  for (const a of up.slice(0, web + 1)) {
+    const buttons = inside(els, a).filter((e) => e.role === "AXButton" && e.token);
+    if (!buttons.length) continue;
+    const named = buttons.filter((b) => /^(?:submit )?search$/i.test((b.label ?? "").trim()) || (find && /^go!?$/i.test((b.label ?? "").trim())));
+    if (named.length) return named.length === 1 ? named[0] : undefined;
+  }
+  return undefined;
+}
+
+/**
  * Return / AXConfirm presses whatever is the default: a sheet's or dialog's default button ("Delete", "Replace",
  * "Pay"), or a web form's submit. The default button isn't exposed, so ANY button there that the agent may not click
  * blocks Enter. `fieldToken` is the field Enter goes to, if known.

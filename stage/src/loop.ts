@@ -21,7 +21,7 @@ import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from 
 import { groundedIn } from "./jevhelper.ts";
 import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
 import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
-import { secretText, addressBarForbidden, clickBlocked, editAllowed, enterForbidden, typingForbidden } from "./safety.ts";
+import { secretText, addressBarForbidden, clickBlocked, editAllowed, enterForbidden, searchButton, typingForbidden } from "./safety.ts";
 import { isSaveNameField, macFront, panelWindowOf, parseChord, runSaveDialog, type SaveDeps } from "./savedialog.ts";
 
 export const MAX_STEPS = 25;
@@ -341,6 +341,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
    * EVERY click the agent makes goes through here: the Send rule, the irreversible rule (also for a dialog's OK) and
    * Stop are checked right before acting, whoever chose the target (jev, a plan, a search result, code).
    */
+  /** in Oni's own window out of view Enter does nothing: the search box's own button is pressed, under the rules of every click */
+  const pressSearch = async (els: AxElement[], field: string | undefined): Promise<boolean> => {
+    const b = win.windowId === ownId ? searchButton(els, field) : undefined;
+    return !!b && (await guardedClick(b.token!, b.label!, b.role, els)).ok;
+  };
   /** is there a page in the window by now? */
   const described = async () => (await driver.observe(agent, win)).elements.some((e) => e.role === "AXWebArea");
   let byAddress = false; // the last click was made by opening the link's address (src/links.ts)
@@ -1789,6 +1794,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           (SEARCH_GOAL.test(task.goal) && /\(no label\)$/.test(purpose) && chosen.role !== "AXTextArea");
         const submitSearch = async (): Promise<string> => {
           if (!searchBox || messageField || plan?.[planPos + 1]?.action === "press_enter" || signal.aborted || submittedSearch.has(`${id}|${typed}`)) return "";
+          if (await pressSearch(obs.elements, chosen.token)) { submittedSearch.add(`${id}|${typed}`); return ", then pressed its search button"; }
           if (enterForbidden(obs.elements, chosen.token, task.goal)) return "";
           submittedSearch.add(`${id}|${typed}`);
           results.push(await submitField(chosen.token!, chosen.actions));
@@ -1981,6 +1987,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         }
         // Enter on a field that supports AXConfirm needs no keyboard at all (keys are refused when an app has 2 windows)
         const field = isTextInput(chosen) ? chosen : p.items.find((i) => isTextInput(i) && i.state === "filled" && i.actions?.includes("AXConfirm") && !addressBarOf(i.token, obs.elements));
+        if (k === "return" && (await pressSearch(obs.elements, field?.token ?? enterIn?.token))) { desc = `press the search button of '${(field ?? enterIn)!.text}'`; break; }
         // SAFETY: Return / AXConfirm press the default button: a dialog's "Delete" / "Replace", a web form's "Pay"
         const noEnter = k === "return" ? enterForbidden(obs.elements, field?.token ?? enterIn?.token, task.goal) : null;
         if (noEnter) { desc = `blocked: ${noEnter}`; break; }

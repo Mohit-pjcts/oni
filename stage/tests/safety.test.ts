@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AxElement } from "../src/contracts.ts";
 import { sendIntent, unquoted } from "../src/compile.ts";
 import { fromThisComputer } from "../src/localonly.ts";
-import { addressBarForbidden, clickForbidden, editAllowed, sendForbidden, typingForbidden } from "../src/safety.ts";
+import { addressBarForbidden, clickForbidden, searchButton, editAllowed, sendForbidden, typingForbidden } from "../src/safety.ts";
 import { FileOps, safeRoot } from "../src/fsops.ts";
 
 const req = (headers: Record<string, string>, method = "POST") => new Request("http://127.0.0.1:3000/api/run", { method, headers });
@@ -236,4 +236,18 @@ test("a search box's own submit button may be pressed, any other submit may not"
   const goal = "search for Inception and report its rating";
   for (const l of ["Submit search", "Submit Search", "Submit your search query", "Search submit"]) expect(clickForbidden(l, goal)).toBeNull();
   for (const l of ["Submit", "Submit form", "Submit search and pay", "Submit application", "Submit review", "Submit search party application"]) expect(clickForbidden(l, goal)).not.toBeNull();
+});
+
+test("the search button is the one that belongs to the box, and only one that says so", () => {
+  const page = (box: string, ...buttons: string[]) => [
+    { index: 0, depth: 0, role: "AXWebArea", label: "Page", actions: [] },
+    { index: 1, parent: 0, depth: 1, role: "AXGroup", actions: [] },
+    { index: 2, parent: 1, depth: 2, role: "AXTextField", label: box, token: "box", actions: [] },
+    ...buttons.map((label, i) => ({ index: 3 + i, parent: 1, depth: 2, role: "AXButton", label, token: `b${i}`, actions: ["AXPress"] })),
+  ] as unknown as AxElement[];
+  expect(searchButton(page("Search PyPI", "Donate", "Search"), "box")?.token).toBe("b1");
+  expect(searchButton(page("Search books", "Go!"), "box")?.token).toBe("b0");
+  expect(searchButton(page("Amount", "Go!"), "box")).toBeUndefined();
+  expect(searchButton(page("Search", "Search", "Search"), "box")).toBeUndefined();
+  expect(searchButton(page("Message", "Send"), "box")).toBeUndefined();
 });
