@@ -1426,3 +1426,10 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Style the Stage activity from front-live. Keep Stop in reach, preserve the current action on phones,
   and move the map below the strip. Give alerts their own row. In a crowded map, keep a tool icon
   when its caption would collide. Tested on isolated demo ports with synthetic data.
+
+### Keep speech from shifting the page (2026-12-23)
+
+- Reserve two lines of speech and one current action while listening and acting. Only pulse with motion
+  enabled. The dedicated demo test measured identical strip heights during listening, first action and
+  third step at 1440×900 and 390×844 and checked the reduced-motion setting. All three targeted browser
+  tests passed, including Stop and Atlas keyboard navigation.
