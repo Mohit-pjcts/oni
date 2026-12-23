@@ -1500,3 +1500,30 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Stage clicked through Cua (0.6 s each) whenever an app's window was on another desktop, because macOS lists only the windows of the
   desktop in view. The fast lane now finds such a window by its accessibility element. Three Calculator jobs: 11.3 s before, 4.3 s after.
 - Not solved: one read of a Safari window takes 2 to 3 s, which is most of the time of a web job.
+
+## 97. Web jobs in 5 seconds instead of 14 (2026-12-23)
+
+- Mohit: "I need web jobs to be quick. Those are what matter the most." The twelve practice jobs, each checked on the page itself:
+
+  | | before | after |
+  |---|---|---|
+  | Safari, 5 jobs, typical | 14 s | 5.5 s |
+  | Brave in front, 7 jobs, typical | 10.3 s | 4.6 s |
+  | Brave in front, slowest | 34 s | 7.1 s |
+  | Brave behind another app, 3 jobs, typical | 20.8 s | 6.1 s |
+
+- Reading a page: Cua asks for every detail of every element on its own, and for the whole menu bar. The fast lane now reads browser windows
+  with one call per element: Safari 2.3-3.2 s -> 0.07-1.2 s, Brave 0.4-0.9 s -> 0.02-0.27 s. Checked against Cua on six public pages in both
+  browsers: the same controls and text in the same order, and more on the two long pages that Cua cuts off. Cua still reads all other apps, and
+  a browser whenever this fails.
+- Clicks go to the element that was read, not to a place on the screen. Typing, Return and drop-downs in a page are native too (0.1-0.4 s, was
+  1.4 s for a word). What decided the details: setting the focus of an element brings Safari to the front, pressing the field does not; a
+  Chromium window that can't be seen sleeps and gets its keys later, so there the old way stays.
+- Waiting: Stage now looks again every 0.1 s instead of sleeping for a fixed 1 to 2 s. The cursor glides beside the click, not before it.
+- A page opens the quick way in Chromium when nobody has touched the Mac for 4 s (was 60 s). The browser comes to the front for 0.2 s and the
+  user's app is put back.
+- Found on the way: the name of the front app was no longer read on macOS 27, so after a drop-down job the user's app was not put back. And a
+  search done by address was only noted as "open ...", so the model searched again.
+- Smarter as well: of ten "(about)" links Haiku took the wrong one in half of the questions (21 of 42 right). Controls with the same name now say
+  "(the 3rd one)": 42 of 42.
+- Not faster: a low effort for Haiku (1.1 s a question either way). The model is now most of the time of a web job.

@@ -218,6 +218,8 @@ Every press flashes a ring in the agent's colour where it happened (fast-lane ac
 
 The remaining time per step is mostly reading the window (~0.15–0.4 s) and jev's decision (~0.6 s).
 
+**Browser windows** are read by the helper too (Safari 0.1–1.2 s instead of 2–3 s, Brave 0.02–0.3 s instead of 0.4–0.9 s), with the same elements, names and order as Cua's list. Clicks, typing, Return and drop-downs in a page then go to the very element that was read. Two limits decide when Cua takes over: Chromium browsers put a window that can't be seen to sleep, so keys are sent natively only while the browser is in front (Safari takes them anywhere); and any read or action that fails goes to Cua.
+
 Every run is logged as JSON lines in `runs/<runId>/steps.jsonl`: the controls seen, the probabilities, the action, the timings and the cost.
 
 ## LLM only where it's needed (`HELPER=jev`, the default)
