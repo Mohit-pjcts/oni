@@ -837,8 +837,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       await sleep(900);
       await restoreMinimized(task.app).catch(() => false); // the user minimised it during the task
       const ws = await windowsOf(driver, task.app).catch(() => [] as WindowRef[]);
-      // the same window again after a failed read only if there is no other one
-      win = (retry === 0 ? ws.find((w) => w.windowId === win.windowId) : ws.find((w) => w.windowId !== win.windowId)) ?? ws[0] ?? win;
+      // the same window again after a failed read only if there is no other one. In a browser the others are the user's own
+      // (live: Oni's window could not be read, and the job went on in theirs)
+      win = ctx.ownWindow ? ws.find((w) => w.windowId === win.windowId) ?? win : (retry === 0 ? ws.find((w) => w.windowId === win.windowId) : ws.find((w) => w.windowId !== win.windowId)) ?? ws[0] ?? win;
       task.windowId = win.windowId;
       obs = await driver.observe(agent, win, slowOpts);
     }

@@ -38,6 +38,8 @@ import ApplicationServices
 func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
 @_silgen_name("_AXUIElementCreateWithRemoteToken")
 func _AXUIElementCreateWithRemoteToken(_ data: CFData) -> Unmanaged<AXUIElement>?
+@_silgen_name("_AXUIElementRemoteTokenCreate")
+func _AXUIElementRemoteTokenCreate(_ element: AXUIElement) -> Unmanaged<CFData>?
 
 let out = FileHandle.standardOutput
 let writeLock = NSLock()
@@ -122,23 +124,51 @@ var foundElsewhere: [CGWindowID: AXUIElement] = [:]
 let storeLock = NSLock()
 func stored<T>(_ body: () -> T) -> T { storeLock.lock(); defer { storeLock.unlock() }; return body() }
 
+/// element `n` of an app, whether or not the app lists it anywhere
+func element(_ pid: pid_t, _ n: UInt64) -> AXUIElement? {
+  var token = Data(count: 20) // pid, 0, "coco", element number
+  token.replaceSubrange(0..<4, with: withUnsafeBytes(of: pid) { Data($0) })
+  token.replaceSubrange(8..<12, with: withUnsafeBytes(of: Int32(0x636f_636f)) { Data($0) })
+  token.replaceSubrange(12..<20, with: withUnsafeBytes(of: n) { Data($0) })
+  guard let e = _AXUIElementCreateWithRemoteToken(token as CFData)?.takeRetainedValue() else { return nil }
+  AXUIElementSetMessagingTimeout(e, 0.2)
+  return e
+}
+func number(_ e: AXUIElement) -> UInt64 {
+  guard let d = _AXUIElementRemoteTokenCreate(e)?.takeRetainedValue() as Data?, d.count >= 20 else { return 0 }
+  return d.subdata(in: 12..<20).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }
+}
+
 /** The agent's window when it is on another Space (or behind a full-screen app). macOS leaves it out of the app's window list
- * and out of hit-testing, but answers for the element itself, so it is found by trying the app's first element numbers. */
+ * and out of hit-testing, but answers for the element itself, so it is found by trying element numbers. An app counts its
+ * elements up as it makes them: its first windows are among the first ones, a window made just now is close to the last
+ * (live: number 440,637 of 440,747 in a browser that had been open for days). */
 func elsewhere(_ t: Target) -> AXUIElement? {
   guard t.windowId != 0 else { return nil } // only an exact id proves it is that window
   if let w = stored({ foundElsewhere[t.windowId] }), t.isTargetWindow(w) { return w }
   stored { foundElsewhere[t.windowId] = nil }
-  let start = CFAbsoluteTimeGetCurrent()
-  var token = Data(count: 20) // pid, 0, "coco", element number
-  token.replaceSubrange(0..<4, with: withUnsafeBytes(of: t.pid) { Data($0) })
-  token.replaceSubrange(8..<12, with: withUnsafeBytes(of: Int32(0x636f_636f)) { Data($0) })
-  for n in UInt64(0)..<2000 {
-    if CFAbsoluteTimeGetCurrent() - start > 0.25 { return nil }
-    token.replaceSubrange(12..<20, with: withUnsafeBytes(of: n) { Data($0) })
-    guard let e = _AXUIElementCreateWithRemoteToken(token as CFData)?.takeRetainedValue() else { continue }
-    AXUIElementSetMessagingTimeout(e, 0.2)
-    if attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) { stored { foundElsewhere[t.windowId] = e }; return e }
+  func isIt(_ n: UInt64) -> AXUIElement? {
+    guard let e = element(t.pid, n), attr(e, kAXRoleAttribute) as? String == kAXWindowRole, t.isTargetWindow(e) else { return nil }
+    stored { foundElsewhere[t.windowId] = e }
+    return e
   }
+  let start = CFAbsoluteTimeGetCurrent()
+  for n in UInt64(0)..<2000 where CFAbsoluteTimeGetCurrent() - start < 0.25 { if let w = isIt(n) { return w } }
+  // the last number: the highest one in the main window, and on from there until nothing answers any more
+  let app = AXUIElementCreateApplication(t.pid)
+  AXUIElementSetMessagingTimeout(app, 0.2)
+  guard let main = attr(app, kAXMainWindowAttribute) ?? attr(app, kAXFocusedWindowAttribute) else { return nil }
+  let from = CFAbsoluteTimeGetCurrent()
+  var last: UInt64 = 0, walked = 0, level = [main as! AXUIElement]
+  while !level.isEmpty, walked < 400, CFAbsoluteTimeGetCurrent() - from < 0.2 {
+    var next: [AXUIElement] = []
+    for e in level where walked < 400 { walked += 1; last = max(last, number(e)); next += attr(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+    level = next
+  }
+  var n = last, silent = 0
+  while silent < 2000, CFAbsoluteTimeGetCurrent() - from < 0.5 { n += 1; if let e = element(t.pid, n), attr(e, kAXRoleAttribute) != nil { last = n; silent = 0 } else { silent += 1 } }
+  n = last
+  while n > 0, CFAbsoluteTimeGetCurrent() - from < 0.9 { if let w = isIt(n) { return w }; n -= 1 }
   return nil
 }
 
@@ -338,6 +368,11 @@ func handle(_ r: [String: Any]) {
   let late = { nowMs() > deadline }
   if late() { return done(false, ["error": "deadline passed before start: skipped"]) }
   if op == "read" {
+    // a Chromium browser describes its pages only once an accessibility client has asked for them
+    if r["wake"] as? Bool == true {
+      let app = AXUIElementCreateApplication(pid_t(num("pid")))
+      for k in ["AXManualAccessibility", "AXEnhancedUserInterface"] { AXUIElementSetAttributeValue(app, k as CFString, kCFBooleanTrue) }
+    }
     guard let pid = (r["pid"] as? NSNumber)?.int32Value, let id = (r["windowId"] as? NSNumber)?.uint32Value, id != 0 else { return done(false, ["error": "bad request"]) }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 1.0)

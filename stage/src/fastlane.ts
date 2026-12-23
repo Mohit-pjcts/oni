@@ -129,12 +129,12 @@ export class FastLane {
   }
 
   /** everything in a window but mere boxes; undefined = read it through Cua */
-  async read(pid: number, windowId: number, budget = READ_BUDGET_MS): Promise<FastRead | undefined> {
+  async read(pid: number, windowId: number, budget = READ_BUDGET_MS, wake = false): Promise<FastRead | undefined> {
     if (!this.on || !this.proc || !windowId) return undefined;
     const id = this.next++;
     const t0 = performance.now();
     const answer = new Promise<any>((resolve) => this.reading.set(id, resolve));
-    this.proc.stdin.write(JSON.stringify({ id, op: "read", pid, windowId, budget }) + "\n");
+    this.proc.stdin.write(JSON.stringify({ id, op: "read", pid, windowId, budget, wake }) + "\n");
     this.proc.stdin.flush();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const j = await Promise.race([answer, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), budget + 1500); })]);

@@ -252,23 +252,29 @@ export class CliDriver implements Driver {
   async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number; exact?: boolean }): Promise<Observation> {
     if (!opts?.maxDepth && !opts?.exact) {
       const o = await (BROWSER.test(w.app) ? this.observeFast(agent, w) : this.observeApp(agent, w));
-      if (o) return o;
+      if (o && !("noPage" in o)) return o;
+      const old = await this.observeCua(agent, w, opts);
+      // Cua cannot find a window made behind a full-screen app; the helper can, and a browser window whose page sleeps is still a window
+      return o && !old.elements.length ? o.noPage : old;
     }
     return this.observeCua(agent, w, opts);
   }
 
   /** a browser window, read by the fast lane; undefined = read it through Cua */
-  private async observeFast(agent: AgentName, w: WindowRef): Promise<Observation | undefined> {
+  private async observeFast(agent: AgentName, w: WindowRef): Promise<Observation | { noPage: Observation } | undefined> {
     const safari = SAFARI.test(w.app);
-    if (!this.fast.on || (!safari && !this.woken.has(w.pid))) return undefined;
-    const r = await this.fast.read(w.pid, w.windowId);
+    if (!this.fast.on) return undefined;
+    const wake = !safari && !this.woken.has(w.pid);
+    const r = await this.fast.read(w.pid, w.windowId, undefined, wake);
     if (!r?.elements.length) return undefined;
+    if (wake) this.woken.set(w.pid, Date.now());
     const { elements, markdown } = fromFastRead(r);
     // no page in the window: the browser has stopped giving it out (Cua asks for it again), or it is only just loading
     const page = elements.find((e) => e.role === "AXWebArea");
-    if (!safari && !(page && elements.some((e) => e.parent === page.index)) && Date.now() - this.woken.get(w.pid)! > 3000) return undefined;
+    const asleep = !safari && !(page && elements.some((e) => e.parent === page.index)) && Date.now() - this.woken.get(w.pid)! > 3000;
     this.remember(w, elements, r.snap);
-    return { agent, window: titled(w, elements), elements, truncated: r.truncated, ms: r.ms, markdown };
+    const seen: Observation = { agent, window: titled(w, elements), elements, truncated: r.truncated, ms: r.ms, markdown };
+    return asleep ? { noPage: seen } : seen;
   }
 
   /**
