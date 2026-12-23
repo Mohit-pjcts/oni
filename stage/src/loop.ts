@@ -639,9 +639,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const seen = outline(o, task.goal);
     return [...seen.names].filter(([, n]) => bare(n) === bare(name)).map(([ref, n]) => ({ name: n, el: seen.refs.get(ref)! }));
   };
+  /** the site just opened, for a page so long that the read ended before the address bar */
+  const siteOpened = () => { try { return new URL(prev[prev.length - 1]?.match(/^open (https?:\/\/\S+)/)?.[1] ?? "").hostname.toLowerCase(); } catch { return undefined; } };
   /** what the pilot is asked about a window */
   const pilotInput = (o: Awaited<ReturnType<Driver["observe"]>>, text: string): PilotInput => ({
-    goal: task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: [...prev], note: pilotNote,
+    goal: task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS", siteOpened()) : undefined, history: [...prev], note: pilotNote,
     ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}),
   });
   /**
@@ -816,7 +818,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const steps: PlanStep[] = [];
     // typing puts the cursor in the field itself: a click on it first is a wasted read of the page
     turn.steps = turn.steps.filter((x, i, all) => !(x.do === "click" && all[i + 1]?.do === "type" && all[i + 1]!.ref === x.ref && x.ref !== undefined));
-    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role));
+    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
     let already = 0;
     for (const s of turn.steps) {
       if (s.do === "compute") {

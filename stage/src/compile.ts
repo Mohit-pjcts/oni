@@ -5,6 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { Item, PlanStep } from "./contracts.ts";
+import { searchOn } from "./pilot.ts";
 
 // ---------- shared text helpers ----------
 
@@ -580,6 +581,21 @@ const LEADING_SEARCH = /^(?:please\s+)?(?:look up|search(?: for)?)\b/i;
  */
 const PAGE_ACTION = /\b(click|tap|tick|choose|select|press|fill in)\b|\b(send|reply)\b.*\b(message|dm|text)\b|\b(chat|conversation|inbox)\b/i;
 
+/**
+ * "On https://en.wikipedia.org search for Lion Rock and report …": the address of that search, when the site has one. The home page,
+ * a look at it by the model and typing into its box cost 4 s more. Only plain words: "the newest one in my repositories" is a
+ * matter for the page.
+ */
+export function siteSearch(g: string): string | undefined {
+  const SITE = "(?:https?:\\/\\/)?([a-z0-9-]+(?:\\.[a-z0-9-]+)+)\\/?";
+  const m = g.match(new RegExp(`^(?:(?:on|at|open|go to|visit)\\s+)${SITE}[\\s,]+(?:and\\s+)?(?:then\\s+)?(?:search(?:\\s+for)?|look\\s+up)\\s+([\\s\\S]+)$`, "i")) ?? g.match(new RegExp(`^search\\s+${SITE}\\s+for\\s+([\\s\\S]+)$`, "i"));
+  if (!m) return undefined;
+  const quoted = m[2]!.match(/^(?:"([^"]+)"|“([^”]+)”|'([^']+)')(?=$|[\s,.;])/);
+  const words = quoted ? quoted[1] ?? quoted[2] ?? quoted[3]! : m[2]!.split(/[,.;:!?](?:\s|$)|\s+(?:and|then)\s+(?:then\s+)?(?:tell|report|give|let|say|show|list|read|open|click|play|pick|choose|find|check|count|sort|see)\b/i)[0]!.trim();
+  if (!words || (!quoted && (words.split(/\s+/).length > 7 || /^(?:the|an?|my|some|any|all|its?|this|that|videos?|repositor(?:y|ies)|articles?|pages?|products?|users?)\b|\b(?:in|within|on|from|under|by|with|below|above|sorted)\s/i.test(words)))) return undefined;
+  return searchOn(m[1]!.toLowerCase(), words);
+}
+
 /** a URL that already encodes the search: no search box, no pop-up suggestions */
 export function webPlan(goal: string): PlanStep[] | null {
   const sites = openSitesPlan(goal);
@@ -588,6 +604,8 @@ export function webPlan(goal: string): PlanStep[] | null {
   // ", search for the population of Hong Kong Then: tell me the number", and an LLM had to redo the search)
   const g = goal.replace(APP_WORDS, " ").replace(/\s+/g, " ").replace(/^[\s,;:.-]+/, "").trim();
   const site = g.match(/(?:\b(?:open|go to|visit)|^(?:on|at|from))\s+((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?)/i);
+  const found = siteSearch(g);
+  if (found) return [{ action: "open_url", text: found }];
   // a site the goal names is opened even when the goal asks a question about it ("go to news.ycombinator.com and tell
   // me the top story"): the answer is read off THAT page. Live, the question sent the whole sentence to Google instead,
   // and the "answer" came from a search engine's AI summary. (A goal that searches the site is a search, below)

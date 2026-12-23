@@ -217,8 +217,10 @@ export function hostOf(els: AxElement[]): string | undefined {
   return bar?.value?.trim().match(/^(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#:]|$)/i)?.[1]?.toLowerCase();
 }
 /** the address that searches the site for these words, when the site has one */
-export function searchAddress(els: AxElement[], words: string): string | undefined {
-  const host = hostOf(els);
+export function searchAddress(els: AxElement[], words: string, /** when the address bar was not read (a very long page) */ last?: string): string | undefined {
+  return searchOn(hostOf(els) ?? last, words);
+}
+export function searchOn(host: string | undefined, words: string): string | undefined {
   // only the plain web search of Google, never its mail or documents
   if (!host || !words.trim() || /^(mail|docs|drive|calendar|photos|accounts|music|studio)\./.test(host)) return undefined;
   return SEARCHES.find(([re]) => re.test(host))?.[1](encodeURIComponent(words.trim()), host);
@@ -233,9 +235,9 @@ export function searchDone(url: string): string {
   return ` (this typed "${words}" in the site's search box and pressed Enter: the search is done)`;
 }
 /** "type X in the site's search box, press Enter" becomes "open the site's search for X" */
-export function searchByAddress(steps: PilotStep[], els: AxElement[], /** what each step's control is: YouTube's search box has no name, later its own text */ role: (s: PilotStep) => string | undefined = () => undefined): PilotStep[] {
+export function searchByAddress(steps: PilotStep[], els: AxElement[], /** what each step's control is: YouTube's search box has no name, later its own text */ role: (s: PilotStep) => string | undefined = () => undefined, last?: string): PilotStep[] {
   const at = steps.findIndex((s, i) => s.do === "type" && (/\bsearch\b/i.test(s.name ?? "") || /^AX(?:ComboBox|SearchField)$/.test(role(s) ?? "")) && steps[i + 1]?.do === "press_enter");
-  const url = at < 0 ? undefined : searchAddress(els, steps[at]!.text ?? "");
+  const url = at < 0 ? undefined : searchAddress(els, steps[at]!.text ?? "", last);
   return url ? [...steps.slice(0, at).filter((s) => !(s.do === "click" && /\b(?:search|clear)\b/i.test(s.name ?? ""))), { do: "open_url", text: url }] : steps;
 }
 
