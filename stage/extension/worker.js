@@ -22,11 +22,19 @@ const loaded = (id) => new Promise((resolve) => {
 });
 
 const DO = {
+  // The first tab of a new window that nobody sees is often not described for 10 s, a tab made after it is at once: so the window
+  // starts with an empty tab, which goes as soon as the pages have theirs
   open: async ({ urls }) => {
-    const w = await chrome.windows.create({ ...(urls.length ? { url: urls } : {}), focused: false });
-    const ids = (await chrome.tabs.query({ windowId: w.id })).map((t) => t.id);
-    const done = urls.length ? loaded(ids[0]) : undefined;
-    await ours(...ids);
+    const w = await chrome.windows.create({ ...(urls.length ? { url: "about:blank" } : {}), focused: false });
+    const empty = (await chrome.tabs.query({ windowId: w.id })).map((t) => t.id);
+    await ours(...empty);
+    let done;
+    for (const [i, url] of urls.entries()) {
+      const { id } = await chrome.tabs.create({ windowId: w.id, url, active: i === 0 });
+      if (i === 0) done = loaded(id);
+      await ours(id);
+    }
+    if (urls.length) await chrome.tabs.remove(empty);
     await done;
     return { win: w.id };
   },
