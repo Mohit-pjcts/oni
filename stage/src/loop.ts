@@ -12,8 +12,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { NoExtension } from "./windows.ts";
-import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, hostOf, sameTitle, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
+import { siteGoal, asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
+import { searches } from "./searches.ts";
+import { addressOf, controlFor, evidenceShown, fingerprint, hostOf, sameTitle, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
 import { BlankSites, linkAddress } from "./links.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import type { Routes } from "./routes.ts";
@@ -218,6 +219,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     task.status = code ? "failed" : "done";
     if (code) task.exception = { code, reason };
     if (code && code !== "stopped") trail?.failed();
+    if (searching && !code) searches()?.learn(searching, [...prev.map((x) => x.match(/^open (https?:\/\/\S+)/)?.[1] ?? ""), ...wasAt]);
+    if (searching && code && code !== "stopped" && begun && prev[0]?.startsWith(`open ${begun}`)) searches()?.forget(searching);
     if (answer !== undefined) task.answer = answer;
     task.now = undefined;
     log.write({ type: "task_end", runId: ctx.runId, t: nowIso(), task });
@@ -225,6 +228,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     return task;
   };
 
+  // a search on a site the goal names: how the site does it by address is learned when the job works (src/searches.ts)
+  const searching = !live && BROWSERS.test(task.app) ? siteGoal(task.goal) : undefined;
+  const begun = searches()?.address(searching);
+  const wasAt = new Set<string>();
   // never for a message, or a folder's files: those are decided on what is there now
   const trail = ctx.routes && !live && !sendIntent(task.goal) && !PRIVATE_APPS.test(task.app) ? ctx.routes.start(task.app, task.goal) : undefined;
   const prev: string[] = [];
@@ -765,6 +772,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     let ahead = 0;
     const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted, undefined, early.look) : first;
     if (signal.aborted) return finish("stopped", "stopped by the user");
+    if (searching) wasAt.add(addressOf(o.elements) ?? "");
     const print = fingerprint(o, task.goal);
     // the stronger model got it moving: the cheap one goes on from here (live, a list with filters: every step of the better one
     // worked, and its looks ran out in the middle of them)
@@ -786,7 +794,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (/FAILED|no longer on the screen|^\(did not |^blocked:/.test(prev[prev.length - 1] ?? "")) trail?.leave();
     let known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
     // the route begins with the search that is open already (its address is known by now): on to what came after it
-    const opens = (steps: PilotTurn["steps"]) => searchByAddress(steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
+    const opens = (steps: PilotTurn["steps"]) => begun && steps.length === 2 && steps[0]!.do === "type" && steps[0]!.text === searching!.words && steps[1]!.do === "press_enter"
+      ? [{ do: "open_url" as const, text: begun }] : searchByAddress(steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
     for (let one = known && opens(known); known && one?.length === 1 && one[0]!.do === "open_url" && prev[prev.length - 1]?.startsWith(`open ${one[0]!.text}`); one = known && opens(known)) {
       trail!.did(known, o.elements, seen);
       known = trail!.next(o.elements, seen);
@@ -1247,7 +1256,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         acted = `open ${url} FAILED: ${String(e?.message ?? e).slice(0, 120)}`;
       }
       log.write({ type: "step", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, step, items: p.items, decision: codeDecision("open_url"), acted, results: [], ms: { observe: obs.ms, decide: 0, act: Math.round(performance.now() - t1) } });
-      prev.push(acted.includes("FAILED") ? acted : acted + searchDone(url));
+      prev.push(acted.includes("FAILED") ? acted : acted + searchDone(url, url === begun ? searching!.words : undefined));
       planPos++;
       if (task.app === "Maps" && /daddr=/.test(url)) {
         // a background Maps window takes 3-11 s to show a new route, and shows the OLD route's time meanwhile: wait for

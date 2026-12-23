@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { Item, PlanStep } from "./contracts.ts";
 import { searchOn } from "./pilot.ts";
+import { searches, type SiteGoal } from "./searches.ts";
 
 // ---------- shared text helpers ----------
 
@@ -581,19 +582,25 @@ const LEADING_SEARCH = /^(?:please\s+)?(?:look up|search(?: for)?)\b/i;
  */
 const PAGE_ACTION = /\b(click|tap|tick|choose|select|press|fill in)\b|\b(send|reply)\b.*\b(message|dm|text)\b|\b(chat|conversation|inbox)\b/i;
 
+/** the site a goal names and the words it searches there for ("On ikea.com.hk/en search for desk lamp and report …") */
+export function siteGoal(goal: string): SiteGoal | undefined {
+  const g = goal.replace(APP_WORDS, " ").replace(/\s+/g, " ").replace(/^[\s,;:.-]+/, "").trim();
+  const SITE = "(?:https?:\\/\\/)?([a-z0-9-]+(?:\\.[a-z0-9-]+)+)((?:\\/[\\w.~-]+)*)\\/?";
+  const m = g.match(new RegExp(`^(?:(?:on|at|open|go to|visit)\\s+)${SITE}[\\s,]+(?:and\\s+)?(?:then\\s+)?(?:search(?:\\s+for)?|look\\s+up)\\s+([\\s\\S]+)$`, "i")) ?? g.match(new RegExp(`^search\\s+${SITE}\\s+for\\s+([\\s\\S]+)$`, "i"));
+  if (!m) return undefined;
+  const quoted = m[3]!.match(/^(?:"([^"]+)"|“([^”]+)”|'([^']+)')(?=$|[\s,.;])/);
+  const words = quoted ? quoted[1] ?? quoted[2] ?? quoted[3]! : m[3]!.split(/[,.;:!?](?:\s|$)|\s+(?:and|then)\s+(?:then\s+)?(?:tell|report|give|let|say|show|list|read|open|click|play|pick|choose|find|check|count|sort|see)\b/i)[0]!.trim();
+  if (!words || (!quoted && (words.split(/\s+/).length > 7 || /^(?:the|an?|my|some|any|all|its?|this|that|videos?|repositor(?:y|ies)|articles?|pages?|products?|users?)\b|\b(?:in|within|on|from|under|by|with|below|above|sorted)\s/i.test(words)))) return undefined;
+  return { host: m[1]!.toLowerCase(), path: m[2] ?? "", words };
+}
 /**
- * "On https://en.wikipedia.org search for Lion Rock and report …": the address of that search, when the site has one. The home page,
+ * "On https://en.wikipedia.org search for Lion Rock and report …": the address of that search, when the site has a known one or a job that worked has shown it. The home page,
  * a look at it by the model and typing into its box cost 4 s more. Only plain words: "the newest one in my repositories" is a
  * matter for the page.
  */
-export function siteSearch(g: string): string | undefined {
-  const SITE = "(?:https?:\\/\\/)?([a-z0-9-]+(?:\\.[a-z0-9-]+)+)\\/?";
-  const m = g.match(new RegExp(`^(?:(?:on|at|open|go to|visit)\\s+)${SITE}[\\s,]+(?:and\\s+)?(?:then\\s+)?(?:search(?:\\s+for)?|look\\s+up)\\s+([\\s\\S]+)$`, "i")) ?? g.match(new RegExp(`^search\\s+${SITE}\\s+for\\s+([\\s\\S]+)$`, "i"));
-  if (!m) return undefined;
-  const quoted = m[2]!.match(/^(?:"([^"]+)"|“([^”]+)”|'([^']+)')(?=$|[\s,.;])/);
-  const words = quoted ? quoted[1] ?? quoted[2] ?? quoted[3]! : m[2]!.split(/[,.;:!?](?:\s|$)|\s+(?:and|then)\s+(?:then\s+)?(?:tell|report|give|let|say|show|list|read|open|click|play|pick|choose|find|check|count|sort|see)\b/i)[0]!.trim();
-  if (!words || (!quoted && (words.split(/\s+/).length > 7 || /^(?:the|an?|my|some|any|all|its?|this|that|videos?|repositor(?:y|ies)|articles?|pages?|products?|users?)\b|\b(?:in|within|on|from|under|by|with|below|above|sorted)\s/i.test(words)))) return undefined;
-  return searchOn(m[1]!.toLowerCase(), words);
+export function siteSearch(goal: string): string | undefined {
+  const g = siteGoal(goal);
+  return g && ((g.path ? undefined : searchOn(g.host, g.words)) ?? searches()?.address(g));
 }
 
 /** a URL that already encodes the search: no search box, no pop-up suggestions */

@@ -230,6 +230,8 @@ export function hostOf(els: AxElement[]): string | undefined {
   const bar = els.find((e) => TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? ""));
   return bar?.value?.trim().match(/^(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#:]|$)/i)?.[1]?.toLowerCase();
 }
+/** the address a browser window shows */
+export const addressOf = (els: AxElement[]) => els.find((e) => TEXT_INPUT.has(e.role) && /\b(address|smart search)\b/i.test(e.label ?? ""))?.value?.trim();
 /** the address that searches the site for these words, when the site has one */
 export function searchAddress(els: AxElement[], words: string, /** when the address bar was not read (a very long page) */ last?: string): string | undefined {
   return searchOn(hostOf(els) ?? last, words);
@@ -240,7 +242,8 @@ export function searchOn(host: string | undefined, words: string): string | unde
   return SEARCHES.find(([re]) => re.test(host))?.[1](encodeURIComponent(words.trim()), host);
 }
 /** what opening such an address did, in the words of the plan it stands for: told only "open …", the model searched again */
-export function searchDone(url: string): string {
+export function searchDone(url: string, /** when the address was learned */ learned?: string): string {
+  if (learned) return ` (this typed "${learned}" in the site's search box and pressed Enter: the search is done)`;
   let u: URL;
   try { u = new URL(url); } catch { return ""; }
   const host = u.hostname.toLowerCase();

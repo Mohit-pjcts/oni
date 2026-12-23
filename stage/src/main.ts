@@ -1,5 +1,6 @@
 // Starts Stage: the panel and local API on PORT (default 3000, or the next free port when PORT isn't set explicitly),
 // and the overlay (Onstage's voice and drawings, Backstage's agent widgets).
+import { Searches, useSearches } from "./searches.ts";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, renameSync, chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -59,6 +60,7 @@ if (oni > 1) setInterval(() => { try { process.kill(oni, 0); } catch (e: any) { 
 console.log(`Stage panel  http://127.0.0.1:${server.port}/?token=${token}`);
 console.log(`Stage server file: ${SERVER_FILE}`);
 console.log(`Browser extension: ${writeExtension(server.port!, token)}`);
+useSearches(new Searches()); // how sites are searched by address, learned from jobs that worked
 // What Stage says goes to a file from here on (after the address above, which holds the token). Only the last start and the one before are kept
 if (process.env.ONI_PARENT_PID) {
   const file = join(dirname(SERVER_FILE), "stage.log");
