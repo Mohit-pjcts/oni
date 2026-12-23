@@ -231,3 +231,9 @@ test("a browser's own address bar is recognised by its label, and never a field 
   const button = field("Address and search bar", false, "AXButton");
   expect(addressBarForbidden(button.els, button.e)).toBeNull();
 });
+
+test("a search box's own submit button may be pressed, any other submit may not", () => {
+  const goal = "search for Inception and report its rating";
+  for (const l of ["Submit search", "Submit Search", "Submit your search query", "Search submit"]) expect(clickForbidden(l, goal)).toBeNull();
+  for (const l of ["Submit", "Submit form", "Submit search and pay", "Submit application", "Submit review", "Submit search party application"]) expect(clickForbidden(l, goal)).not.toBeNull();
+});

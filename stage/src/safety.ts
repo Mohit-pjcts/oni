@@ -104,6 +104,9 @@ function goalAsks(goal: string, hit: { group: string; phrase: string }, label: s
   });
 }
 
+/** a search box's own button, by its whole label (live: IMDb's "Submit search"). "Submit" alone or with anything else is not one */
+const SEARCH_SUBMIT = /^(?:submit (?:the |your )?search(?: query)?|search submit)$/i;
+
 /** null when the click is fine; otherwise why not. Allowed when the goal itself asks for that action ("delete the draft") */
 export function clickForbidden(label: string, goal: string): string | null {
   if (/^(?:approve|allow once|always allow)\b/i.test(label.trim())) return "approval needs the user";
@@ -112,6 +115,7 @@ export function clickForbidden(label: string, goal: string): string | null {
       return "the user must complete a purchase";
     if (negatedAt(label, hit.at)) continue; // "Don't Allow", "Never Delete": a refusal, not the action
     if (hit.group === "accept" && /\bcookies?\b/i.test(label)) continue; // a cookie banner: no money, nothing lost
+    if (hit.group === "submit" && SEARCH_SUBMIT.test(label.trim())) continue; // it runs a search: nothing is handed in
     if (!goalAsks(goal, hit, label)) return `'${label.slice(0, 40)}' would ${hit.phrase.toLowerCase()}, and the goal does not ask for that`;
   }
   return null;
