@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { NoExtension } from "./windows.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
@@ -522,7 +522,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
 
   let pageAt = -Infinity; // when the page now shown came up: its last parts arrive for a few seconds more
   /** read the window until it has reacted to the last action and stopped changing; a page gets longer than an app */
-  const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean) => {
+  const settle = async (o: Awaited<ReturnType<Driver["observe"]>>, acted: boolean, until?: (o: Awaited<ReturnType<Driver["observe"]>>) => boolean, early?: (o: Awaited<ReturnType<Driver["observe"]>>) => void) => {
     const web = BROWSERS.test(task.app);
     const t = performance.now();
     let print = fingerprint(o, task.goal);
@@ -569,6 +569,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         }
         continue;
       }
+      if (web && changed && arrived(now)) early?.(n);
       if (web && !changed && pageLoading(n)) continue; // the next page is on its way: what is shown is still the old one
       if (web && changed && !same && performance.now() - t > 5000) break; // a page that never sits still (a feed, an advert)
       if (web && acted && changed && arrived(now) && !pageLoading(n)) break; // the next page is there and the browser has stopped loading
@@ -610,6 +611,41 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const seen = outline(o, task.goal);
     return [...seen.names].filter(([, n]) => bare(n) === bare(name)).map(([ref, n]) => ({ name: n, el: seen.refs.get(ref)! }));
+  };
+  /** what the pilot is asked about a window */
+  const pilotInput = (o: Awaited<ReturnType<Driver["observe"]>>, text: string): PilotInput => ({
+    goal: task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: [...prev], note: pilotNote,
+    ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}),
+  });
+  /**
+   * The pilot reads a page while the page is still being watched for more: about a second of thinking that used to begin only
+   * once the page sat still. Its answer counts only when the settled page gives it word for word the same question; otherwise
+   * it is thrown away (and paid for) and the pilot is asked again. The browser's own button does not count: it is called Stop
+   * until the page has loaded, and Reload from then on.
+   */
+  const question = (input: PilotInput) => JSON.stringify(input).replace(/button \\"(?:stop|reload)(?: loading)?(?: this page)?\\"/gi, "(reload)");
+  const askEarly = () => {
+    let asked: { key: string; at: number; turn: Promise<PilotTurn> } | undefined, times = 0;
+    const drop = (x: NonNullable<typeof asked>) => { void x.turn.then((t) => { task.counts.helperCalls++; task.cost.helperUsd += t.costUsd; noteLlm("look thrown away: the page went on changing"); }, () => {}); };
+    return {
+      look(o: Awaited<ReturnType<Driver["observe"]>>) {
+        if (live || fileOps || pilotStrong || times >= 2 || trail?.mayKnow(o.elements)) return;
+        const input = pilotInput(o, outline(o, task.goal).text), key = question(input);
+        if (asked?.key === key) return;
+        if (asked) drop(asked);
+        times++;
+        const turn = helper.pilot!(input);
+        turn.catch(() => {}); // it is asked again then
+        asked = { key, at: performance.now(), turn };
+      },
+      /** the answer to exactly this question, if it was asked already */
+      take(input?: PilotInput) {
+        const x = asked;
+        asked = undefined;
+        if (x && (!input || x.key !== question(input))) { drop(x); return undefined; }
+        return x && { turn: x.turn, ahead: Math.round(performance.now() - x.at) };
+      },
+    };
   };
   /** one call of the pilot on the window as it is now. A finished task, or undefined to carry on with the loop */
   const pilotTurn = async (first: Awaited<ReturnType<Driver["observe"]>>, stepNo: number): Promise<Task | undefined> => {
@@ -670,7 +706,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // that never answered)
     if (pilotStrong && ++strongLooks > (live ? 12 : 4)) return finish("not_achieved", `could not finish this: ${pilotNote ?? prev[prev.length - 1] ?? "the screen did not react"}`);
     const acted = printBefore !== undefined;
-    const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted) : first;
+    const early = askEarly();
+    let ahead = 0;
+    const o = settled ? first : acted || (pilotTurns === 0 && BROWSERS.test(task.app)) ? await settle(first, acted, undefined, early.look) : first;
     if (signal.aborted) return finish("stopped", "stopped by the user");
     const print = fingerprint(o, task.goal);
     if (acted && print === printBefore && prev.length) prev[prev.length - 1] += " → nothing on the screen changed";
@@ -682,10 +720,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     pilotTurns++;
     let turn: PilotTurn;
     const known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
+    if (known) early.take();
     if (known) turn = { status: "continue", steps: known, answer: "", evidence: "", costUsd: 0, ms: 0, model: "memory" };
     else try {
-      const ask = () => helper.pilot!({ goal: task.goal, app: task.app, title: o.window.title, outline: seen.text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS") : undefined, history: prev, note: pilotNote, ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(live ? { live: { fresh, final: live.final } } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}) });
-      turn = await ask().catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
+      const input: PilotInput = { ...pilotInput(o, seen.text), ...(live ? { live: { fresh, final: live.final } } : {}) };
+      const ask = () => helper.pilot!(input);
+      const before = early.take(input);
+      ahead = before?.ahead ?? 0;
+      turn = await (before?.turn ?? ask()).catch(async () => { await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
       return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
     }
@@ -696,7 +738,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     if (signal.aborted) return finish("stopped", "stopped by the user");
     const p = perceive(o, task.goal);
-    const say = (what: "plan" | "verify", detail: string) => log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what, detail: detail.slice(0, 900), costUsd: turn.costUsd, ms: turn.ms });
+    const say = (what: "plan" | "verify", detail: string) => log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what, detail: detail.slice(0, 900), costUsd: turn.costUsd, ms: turn.ms, ...(ahead ? { ahead } : {}) });
     pilotNote = undefined;
     if (live) {
       live.markSeen(heard);

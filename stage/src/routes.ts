@@ -131,6 +131,11 @@ export class Trail {
     if (look && look.host === host && look.steps.every((s) => replayable(s, this.route!))) this.routes.missed(this.route!); // it should have fitted
     return undefined;
   }
+  /** may `next` know this screen's steps? Asked before the page has settled, and changes nothing */
+  mayKnow(els: AxElement[]): boolean {
+    if (!this.replaying) return false;
+    return !!(this.looks.length ? this.route : this.routes.find(this.app, this.goal, hostOf(els) ?? ""))?.looks[this.looks.length];
+  }
   private onScreen(s: RouteStep, seen: Seen): PilotStep | undefined {
     const text = s.text === undefined ? {} : { text: fill(s.text, this.values, s.do === "open_url") };
     if (s.name === undefined) return { do: s.do, ...text };
