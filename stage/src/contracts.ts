@@ -65,6 +65,8 @@ export interface Driver {
   observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number; /** always through Cua */ exact?: boolean }): Promise<Observation>;
   /** foreground=true briefly fronts the window for the click (Cua's delivery_mode): the fallback when a background click is refused or lands nowhere */
   click(agent: AgentName, w: WindowRef, token: string, foreground?: boolean): Promise<ActionResult>;
+  /** optional: where a link of a web page leads, and the address of that page */
+  linkOf?(w: WindowRef, token: string): Promise<{ url?: string; page?: string } | undefined>;
   /** optional: a key chord ("cmd","shift","g"). Foreground fronts the window briefly, which native menu key-equivalents need */
   hotkey?(agent: AgentName, w: WindowRef, keys: string[], token?: string, foreground?: boolean): Promise<ActionResult>;
   /** optional: a real click at a control's screen position (screen points). Last resort for surfaces accessibility cannot address: a separate Save panel window */

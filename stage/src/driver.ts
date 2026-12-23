@@ -444,6 +444,13 @@ export class CliDriver implements Driver {
     if (f) this.onAction?.({ agent, frame: f, kind, via: "cua" });
   }
 
+  async linkOf(w: WindowRef, token: string): Promise<{ url?: string; page?: string } | undefined> {
+    const el = this.seen.get(token);
+    if (!this.fast.on || !el || el.windowId !== w.windowId || el.snap === undefined) return undefined;
+    const r = await this.fast.link(this.target(el));
+    return r.ok ? { url: r.url, page: r.page } : undefined;
+  }
+
   async click(agent: AgentName, w: WindowRef, token: string, foreground = false): Promise<ActionResult> {
     // a file row of an open/save panel is a text field with AXOpen and no AXPress (a press does nothing): open it.
     // Neither the fast lane (it presses) nor a plain press applies to it

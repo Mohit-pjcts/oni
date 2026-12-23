@@ -480,6 +480,17 @@ func handle(_ r: [String: Any]) {
     let closed = close()
     if chosen(), closed { return done(true, ["how": how]) }
     return done(false, ["uncertain": true, "how": how, "error": closed ? "the drop-down does not show the choice" : "the drop-down is still open"])
+  case "link":
+    // where a link leads, and the address of the page it is on. Nothing is pressed
+    let address = { (x: AXUIElement) -> String in (attr(x, "AXURL") as? URL)?.absoluteString ?? (attr(x, "AXURL") as? NSURL)?.absoluteString ?? "" }
+    var page = "", up: AXUIElement? = e
+    for _ in 0..<80 {
+      guard let x = up else { break }
+      if attr(x, kAXRoleAttribute) as? String == "AXWebArea" { page = address(x) }
+      guard let p = attr(x, kAXParentAttribute) else { break }
+      up = (p as! AXUIElement)
+    }
+    return done(true, ["how": how, "url": address(e), "page": page])
   case "press", "confirm":
     if late() { return done(false, ["error": "deadline passed: skipped"]) }
     let err = AXUIElementPerformAction(e, (op == "press" ? kAXPressAction : kAXConfirmAction) as CFString)

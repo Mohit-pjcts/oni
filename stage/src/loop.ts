@@ -13,7 +13,8 @@ import { homedir } from "node:os";
 import { nowIso } from "./logger.ts";
 import { NoExtension } from "./windows.ts";
 import { asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FIELD, goalValues, labelInGoal, MESSAGE_FIELD, mustCompute, openOnly, SEARCH_FIELD, sendIntent, explicitText } from "./compile.ts";
-import { controlFor, evidenceShown, fingerprint, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
+import { controlFor, evidenceShown, fingerprint, hostOf, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
+import { BlankSites, linkAddress } from "./links.ts";
 import { LLM_BRAIN_MODEL } from "./llm.ts";
 import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
@@ -75,6 +76,8 @@ export interface TaskCtx {
   signal: AbortSignal;
   /** what worked for this kind of goal before (src/routes.ts) */
   routes?: Routes;
+  /** sites whose links are opened by address (src/links.ts); left out, the ones remembered on this Mac */
+  blankSites?: BlankSites;
   /** test seam: front-app, home folder and waits for the Save panel step (defaults are the real ones) */
   saveDeps?: Partial<SaveDeps>;
   win: WindowRef;
@@ -337,10 +340,26 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
    * EVERY click the agent makes goes through here: the Send rule, the irreversible rule (also for a dialog's OK) and
    * Stop are checked right before acting, whoever chose the target (jev, a plan, a search result, code).
    */
+  let byAddress = false; // the last click was made by opening the link's address (src/links.ts)
+  const blankSites = ctx.blankSites ?? new BlankSites();
+  /** a click on a link left the page out of view without a description: this site's links are opened by address from now on */
+  const cameBlank = (els: AxElement[]) => {
+    const last = clicksMade[clicksMade.length - 1];
+    if (!byAddress && last?.ok && last.role === "AXLink" && prev[prev.length - 1]?.startsWith("click ")) blankSites.add(hostOf(els));
+  };
   const guardedClick = async (token: string, label: string, role: string, els: AxElement[]): Promise<ActionResult> => {
     if (signal.aborted) return refused("stopped by the user");
     const why = clickBlocked({ role, label, token }, task.goal, els);
     if (why) return refused(why);
+    byAddress = false;
+    if (role === "AXLink" && !live && win.windowId === ownId && ctx.ownWindow && driver.linkOf && blankSites.has(hostOf(els))) {
+      const url = linkAddress({ label, ...(await driver.linkOf(win, token)) });
+      if (url) {
+        const t = performance.now();
+        const w = await ctx.ownWindow(url).catch(() => undefined);
+        if (w) { win = w; byAddress = true; return { ok: true, channel: "ax", ms: Math.round(performance.now() - t), cli: "the link's address in a new tab" }; }
+      }
+    }
     const r = await driver.click(agent, win, token);
     // refused in the background (a Save panel is its own window: Cua will not attribute its controls to this one):
     // one counted foreground retry, the rung Cua itself recommends
@@ -403,14 +422,14 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     let title = await liveTitle();
     if (title) o = { ...o, window: { ...o.window, title } };
     const blank = (x: typeof o) => !x.elements.some((e) => e.role === "AXWebArea");
-    if (win.windowId === ownId && blank(o) && !/^open https?:/.test(prev[prev.length - 1] ?? "")) {
+    if (win.windowId === ownId && blank(o) && !byAddress && !/^open https?:/.test(prev[prev.length - 1] ?? "")) {
       // a click led here, and out of view the page is not described by itself: no use waiting for it, or reloading it
       for (const t = performance.now(); performance.now() - t < 2000 && !signal.aborted; ) {
         await sleep(120);
         o = await driver.observe(agent, win, slowOpts);
         if (!blank(o) || (performance.now() - t > 200 && !pageLoading(o))) break;
       }
-      if (blank(o)) await ctx.wakeOwn!(win.windowId);
+      if (blank(o)) { cameBlank(o.elements); await ctx.wakeOwn!(win.windowId); }
       title = (await liveTitle()) ?? title;
     }
     for (let attempt = 0; attempt < 4 && !matches(o, title); attempt++) {
@@ -566,8 +585,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // in Oni's own window: an opened page comes by itself in up to 1.7 s, and asking sooner stops it from loading. One that a
         // click led to does not come at all while the window is out of view (measured)
         const own = !!ctx.wakeOwn && win.windowId === ownId;
-        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (!own ? 500 : going || !acted ? 2500 : 300)) {
+        if (!woken && driver.wakePage && !pageLoading(n) && performance.now() - t > (!own ? 500 : going || byAddress || !acted ? 2500 : 300)) {
           woken = true;
+          if (own && acted) cameBlank(n.elements);
           if (own) looks.push(`${Math.round(performance.now() - t)}: woken`);
           if (own && (await ctx.wakeOwn!(win.windowId))) continue;
           if (!allowForeground) continue; // the other way is a script, and a script that loads a page brings the browser forward (live)
@@ -1196,7 +1216,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         }
         continue;
       }
-      await sleep(task.app === "Stocks" ? 2000 : piloting ? 100 : 1200); // let the page start loading
+      await sleep(task.app === "Stocks" ? 2000 : piloting || (canPilot && BROWSERS.test(task.app)) ? 100 : 1200); // let the page start loading
       continue;
     }
 

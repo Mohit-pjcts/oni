@@ -25,12 +25,12 @@ export interface FastTarget {
   replace?: boolean;
 }
 /** ok = done; !ok && !uncertain = nothing was done (safe to use Cua); uncertain = it may have happened */
-export interface FastResult { ok: boolean; ms: number; how?: string; error?: string; uncertain?: boolean }
+export interface FastResult { ok: boolean; ms: number; how?: string; error?: string; uncertain?: boolean; /** "link": where it leads, and the page it is on */ url?: string; page?: string }
 
 /** one element of a window the helper read (FastLane.swift has the meaning of each letter) */
 export interface FastRow { r: string; t?: string; n?: string; v?: string; h?: string; f?: [number, number, number, number]; a: string[]; p?: number; d: number; x?: boolean }
 export interface FastRead { snap: number; elements: FastRow[]; truncated: boolean; ms: number }
-type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose" | "set";
+type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose" | "set" | "link";
 export const KEY_CODES = { return: 36, tab: 48, escape: 53 } as const;
 /** a read stops here and hands over what it has; a page of 4,000 elements takes under a second */
 export const READ_BUDGET_MS = 2500;
@@ -125,7 +125,7 @@ export class FastLane {
         const read = this.reading.get(j.id);
         if (read) { read(j); continue; }
         const done = this.waiting.get(j.id);
-        if (done) { this.waiting.delete(j.id); done({ ok: !!j.ok, ms: j.ms ?? 0, how: j.how, error: j.error, uncertain: !!j.uncertain }); }
+        if (done) { this.waiting.delete(j.id); done({ ok: !!j.ok, ms: j.ms ?? 0, how: j.how, error: j.error, uncertain: !!j.uncertain, ...(j.url !== undefined ? { url: j.url, page: j.page } : {}) }); }
       }
     }
   }
@@ -167,6 +167,7 @@ export class FastLane {
     });
   }
 
+  link(t: FastTarget) { return this.request("link", t); }
   press(t: FastTarget) { return this.request("press", t); }
   type(t: FastTarget, text: string) { return this.request("type", t, text); }
   /** the app's keyboard focus, to an element the helper read: keys sent to the app then arrive there */
