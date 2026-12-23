@@ -1,14 +1,15 @@
 // The month, the chosen day, and what is due next. Everything shown is parsed from the Vault's timetable, deadline and tutorial
 // notes on each read, so a date corrected there is corrected here. What you add, change or delete here goes into one note of its
 // own; the notes it came from are never rewritten.
-import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Confirm } from "@/components/ui/Dialog";
 import { Page } from "@/components/ui/Page";
 import { Refresh, Shown } from "@/components/ui/State";
 import { addCalendarEvent, deleteCalendarEvent, fetchCalendar, updateCalendarEvent, type CalendarData, type CalendarEvent } from "@/lib/api";
 import { addMonths, byTime, coversDay, daysBetween, formatDayLong, formatDayShort, formatMonth, formatTimeRange, indexByDay, monthKey, toIso } from "@/lib/calendar";
+import { isPhone } from "@/lib/phone";
 import { usePanelData } from "@/lib/panel";
 import { useRemembered } from "@/lib/remember";
 import { diffAgainst, emptyForm, EventFormDialog, formFromEvent, toInput, type EventFormValue } from "./EventFormDialog";
@@ -29,17 +30,25 @@ function relativeDay(from: string, to: string): string {
 export default function CalendarPanel() {
   const today = toIso(new Date());
   const [month, setMonth] = useState(monthKey(today)), [selected, setSelected] = useState(today);
+  const agenda = useRef<HTMLHeadingElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [off, setOff] = useRemembered<string[]>("oni-calendar-off", []);  // the kinds and courses switched off
   const [editing, setEditing] = useState<CalendarEvent | "new" | null>(null), [deleting, setDeleting] = useState<CalendarEvent | null>(null);
   const panel = usePanelData<CalendarData>(fetchCalendar), { data } = panel;
 
   const codes = useMemo(() => (data?.courses ?? []).map((c) => c.code), [data]);
+  const hidden = [...GROUPS.map(([id]) => id), ...codes].filter((id) => off.includes(id)).length;
   const visible = useMemo(() => (data?.events ?? []).filter((e) => !off.includes(groupOf(e)) && !off.includes(e.course)), [data, off]);
   const byDay = useMemo(() => indexByDay(visible), [visible]);
   const day = useMemo(() => visible.filter((e) => coversDay(e, selected)).sort(byTime), [visible, selected]);
   const upcoming = useMemo(() => visible.filter((e) => groupOf(e) === "due" && (e.end_date ?? e.date) >= today).slice(0, 6), [visible, today]);
 
   const goTo = (iso: string) => { setSelected(iso); setMonth(monthKey(iso)); };
+  const chooseDay = (iso: string) => {
+    setSelected(iso);
+    // On short phones reveal just the start of the agenda, keeping the grid within reach.
+    if (isPhone()) agenda.current?.scrollIntoView({ block: "nearest" });
+  };
   const toggle = (id: string) => setOff(off.includes(id) ? off.filter((x) => x !== id) : [...off, id]);
   const save = async (value: EventFormValue) => {
     if (editing === "new") goTo((await addCalendarEvent(toInput(value))).date);
@@ -60,17 +69,21 @@ export default function CalendarPanel() {
         <div className="calendar" data-testid="calendar-panel">
           <div className="calendar-bar">
             <h2 data-testid="calendar-month" aria-live="polite">{formatMonth(month)}</h2>
-            <span className="actions"><IconButton label="Previous month" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft aria-hidden /></IconButton><IconButton label="Next month" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight aria-hidden /></IconButton><Button onClick={() => goTo(today)}>Today</Button></span>
+            <span className="actions"><IconButton label="Previous month" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeft aria-hidden /></IconButton><IconButton label="Next month" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight aria-hidden /></IconButton></span>
+            <Button className="calendar-today" onClick={() => goTo(today)}>Today</Button>
+            <Button className="calendar-toggle" aria-expanded={filtersOpen} aria-controls="calendar-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+              <SlidersHorizontal aria-hidden />Filters{hidden > 0 && ` · ${hidden} off`}
+            </Button>
           </div>
-          <div className="filters">
+          <div id="calendar-filters" className="filters" data-open={filtersOpen}>
             <div role="group" aria-label="Kinds to show">{GROUPS.map(([id, label]) => filter(id, label))}</div>
             {codes.length > 0 && <div role="group" aria-label="Courses to show">{codes.map((c) => filter(c, c, true))}</div>}
           </div>
-          <Month month={month} today={today} selected={selected} byDay={byDay} codes={codes} onSelect={setSelected} />
+          <Month month={month} today={today} selected={selected} byDay={byDay} codes={codes} onSelect={chooseDay} />
 
           <aside className="calendar-side" aria-label="The chosen day, and what is due">
             <section>
-              <h3 data-testid="agenda-heading">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected)}</p>
+              <h3 ref={agenda} data-testid="agenda-heading" aria-live="polite">{formatDayLong(selected)}</h3><p className="muted">{relativeDay(today, selected)}</p>
               {day.length === 0 ? <p className="agenda-none">Nothing on this day.</p> : (
                 <ul className="agenda">{day.map((e) => (
                   <li key={`${e.id}@${selected}`} data-testid="agenda-item" data-kind={e.kind} data-tbc={e.tbc || undefined} style={course(e.course, codes)}>

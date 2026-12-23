@@ -1459,3 +1459,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 
 - The full browser run caught a note click that never reached Obsidian navigation. Reproduced it separately. Territory buttons now also avoid the active pins, which sit outside the label layer.
 - All seven link and territory checks passed together, including the intercepted navigation and both 23-land views.
+
+## 92. Bring the chosen day into view on phones (2026-12-23)
+
+- Calendar hid course controls off the right edge and the agenda below the fold. On phones, filters now wrap behind a button showing how many are off. A shorter month uses dots, diamonds and squares. Picking a date reveals the agenda on short screens.
+- Checked the agenda at 390 × 844, filter targets and date selection at 320 × 640, and always-visible filters on desktop. Used invented demo data only.
+- TypeScript, served build, 91 unit and 39 browser checks passed. Lint reported three existing warnings. One Space switch timed out on the first run and passed unchanged both separately and in the complete rerun.
