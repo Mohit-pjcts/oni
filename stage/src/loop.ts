@@ -785,8 +785,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // a step from memory that failed: what came after it last time does not follow (live: Search was pressed without the choice before it)
     if (/FAILED|no longer on the screen|^\(did not |^blocked:/.test(prev[prev.length - 1] ?? "")) trail?.leave();
     let known = fileOps || pilotNote || pilotStrong ? undefined : trail?.next(o.elements, seen);
-    // the route begins with the address that is open already (a site's search, since its address is known): on to what came after it
-    if (known?.length === 1 && known[0]!.do === "open_url" && prev[prev.length - 1]?.startsWith(`open ${known[0]!.text}`)) {
+    // the route begins with the search that is open already (its address is known by now): on to what came after it
+    const opens = (steps: PilotStep[]) => searchByAddress(steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
+    for (let one = known && opens(known); known && one?.length === 1 && one[0]!.do === "open_url" && prev[prev.length - 1]?.startsWith(`open ${one[0]!.text}`); one = known && opens(known)) {
       trail!.did(known, o.elements, seen);
       known = trail!.next(o.elements, seen);
     }
@@ -859,7 +860,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const steps: PlanStep[] = [];
     // typing puts the cursor in the field itself: a click on it first is a wasted read of the page
     turn.steps = turn.steps.filter((x, i, all) => !(x.do === "click" && all[i + 1]?.do === "type" && all[i + 1]!.ref === x.ref && x.ref !== undefined));
-    if (BROWSERS.test(task.app)) turn.steps = searchByAddress(turn.steps, o.elements, (s) => (s.ref === undefined ? undefined : seen.refs.get(s.ref)?.role), siteOpened());
+    if (BROWSERS.test(task.app)) turn.steps = opens(turn.steps);
     let already = 0;
     for (const s of turn.steps) {
       if (s.do === "compute") {
