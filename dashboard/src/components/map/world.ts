@@ -69,8 +69,7 @@ export async function buildAtlas(vault: VaultGraphData | null, agents: AgentGrap
   const landBox = notes.length ? boundsOf(land, 26) : { x0: -190, y0: -190 * Math.max(0.6, shape), x1: 190, y1: 190 * Math.max(0.6, shape) };
   harbours(landBox, boxes.length).forEach((at, k) => {
     const hub = boxes[k], tools = agents!.nodes.filter((n) => n.kind === "tool" && n.group === hub.group);
-    const steep = Math.sin(at.angle), out = Math.abs(steep) > 0.7 ? Math.sign(steep) * (18 + Math.floor((tools.length - 1) / 9) * 7) : undefined;
-    const i = nodes.push({ id: hub.id, label: PORTS[hub.group] ?? hub.label, kind: "port", r: 3.1, out }) - 1;
+    const i = nodes.push({ id: hub.id, label: PORTS[hub.group] ?? hub.label, kind: "port", r: 3.1 }) - 1;
     xy.push(at.x, at.y); portOf.set(hub.id, i);
     tools.forEach((t, j) => {
       const per = 9, ring = Math.floor(j / per), here = Math.min(per, tools.length - ring * per), spread = Math.min(2.1, 0.34 * here);

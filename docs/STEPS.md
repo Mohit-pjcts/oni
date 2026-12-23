@@ -1411,3 +1411,18 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
   `/live`, on this Mac only: a browser opens six connections to one address, and a third feed per tab would have frozen a second tab.
 - It never starts Stage, and a result from before the page was opened is not shown.
 - The demo stack has a `stage` scenario with an invented job, and points at no real Stage.
+
+## Atlas tool groups (2026-12-23)
+
+- Replace the small labels on the map perimeter with labeled, keyboard-accessible controls. Selecting a
+  toolbox shows its capabilities without running anything. The live route keeps its numbered markers.
+- The camera owns coordinates and collision checks. React owns the controls and the dialog. Reserve space
+  above the map for Stage. A demo browser test checks Enter, tool details, Escape and focus restoration.
+
+## Atlas navigation and live Stage presentation (2026-12-23)
+
+- Keep the current page distinct from the other places. Show each usage window with its own meter and
+  warning state. Let phone page actions share the title line when they fit.
+- Style the Stage activity from front-live. Keep Stop in reach, preserve the current action on phones,
+  and move the map below the strip. Give alerts their own row. In a crowded map, keep a tool icon
+  when its caption would collide. Tested on isolated demo ports with synthetic data.
