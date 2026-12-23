@@ -16,7 +16,7 @@
 //      "f":[x,y,w,h],"a":actions,"p":parent,"d":depth}, ...]}: what Cua would list, in its order. They are kept for a
 //      while, so that "snap" + "ref" (the position in the list) in a later press, focus or confirm mean exactly that
 //      element. "x":true marks one that is only there to be read (switched off, or it can do nothing).
-//   {"id":4,"op":"focus"|"confirm"|"keys"|"key"|"choose","pid":123,"windowId":4567,"snap":9,"ref":31,"role":..,"label":..}
+//   {"id":4,"op":"focus"|"confirm"|"keys"|"key"|"choose"|"set","pid":123,"windowId":4567,"snap":9,"ref":31,"role":..,"label":..}
 //   -> {"id":1,"ok":true,"ms":3.1,"how":"hit-test"}  or  {"id":1,"ok":false,"error":"..."}
 //      or {"id":1,"ok":false,"uncertain":true,"error":"..."}: the action MAY have happened (never redo it blindly)
 // On start it prints {"ready":true,"trusted":true|false}. Not trusted = no Accessibility permission: use Cua.
@@ -104,8 +104,15 @@ struct Target {
 
   /// the element belongs to the agent's window (not to another window of the same app with the same layout)
   func inTargetWindow(_ e: AXUIElement) -> Bool {
-    guard let w = attr(e, kAXWindowAttribute) else { return false }
-    return isTargetWindow(w as! AXUIElement)
+    if let w = attr(e, kAXWindowAttribute) { return isTargetWindow(w as! AXUIElement) }
+    // a page that another process draws into the window (System Settings) does not name its window: go up to it
+    var up: AXUIElement = e
+    for _ in 0..<60 {
+      guard let parent = attr(up, kAXParentAttribute) else { return false }
+      up = parent as! AXUIElement
+      if attr(up, kAXRoleAttribute) as? String == kAXWindowRole { return isTargetWindow(up) }
+    }
+    return false
   }
 }
 
@@ -463,6 +470,14 @@ func handle(_ r: [String: Any]) {
     // only "done" if the field really changed (some fields accept the write and ignore it)
     if let a = after, a != before, text.isEmpty || a.contains(text) { return done(true, ["how": how]) }
     return done(false, ["error": "the field did not change"])
+  case "set":
+    // the same whether it is done once or twice, so a failure is never "uncertain": Cua may simply do it again
+    let text = r["text"] as? String ?? ""
+    if insideWebPage(e) { return done(false, ["error": "inside a web page: needs key events"]) }
+    guard fields.contains(role), attr(e, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return done(false, ["error": "not a text field"]) }
+    if late() { return done(false, ["error": "deadline passed: skipped"]) }
+    guard AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, text as CFString) == .success else { return done(false, ["error": "the field takes no value"]) }
+    return (attr(e, kAXValueAttribute) as? String ?? "") == text ? done(true, ["how": how]) : done(false, ["error": "the field does not show the text"])
   default:
     return done(false, ["error": "unknown op \(op)"])
   }

@@ -140,10 +140,13 @@ export function matchSeen(els: AxElement[], was: Pick<Seen, "role" | "label" | "
 }
 
 /** what the fast lane puts into a control: text (as such, or key by key), one key, or the entry of a drop-down */
-type FastInput = "type" | "keys" | "key" | "choose";
+type FastInput = "type" | "keys" | "key" | "choose" | "set";
 
 /** an action done on screen, for the overlay (a flash in the agent's colour where it pressed or typed) */
 export interface ActionNote { agent: AgentName; frame: Rect; kind: "press" | "type"; via: "fast" | "cua" }
+
+/** an app's window that takes longer than this to read is read by Cua, which can stop at a depth */
+const APP_BUDGET_MS = 2000;
 
 /** longer text is pasted: a page gets 2 ms per key */
 const MAX_KEYS = 200;
@@ -246,9 +249,9 @@ export class CliDriver implements Driver {
     return appAnswers(app);
   }
 
-  async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number }): Promise<Observation> {
-    if (BROWSER.test(w.app) && !opts?.maxDepth) {
-      const o = await this.observeFast(agent, w);
+  async observe(agent: AgentName, w: WindowRef, opts?: { timeoutMs?: number; maxDepth?: number; exact?: boolean }): Promise<Observation> {
+    if (!opts?.maxDepth && !opts?.exact) {
+      const o = await (BROWSER.test(w.app) ? this.observeFast(agent, w) : this.observeApp(agent, w));
       if (o) return o;
     }
     return this.observeCua(agent, w, opts);
@@ -267,6 +270,30 @@ export class CliDriver implements Driver {
     this.remember(w, elements, r.snap);
     return { agent, window: titled(w, elements), elements, truncated: r.truncated, ms: r.ms, markdown };
   }
+
+  /**
+   * the window of another app, read by the fast lane: the same list as Cua's without the menu bar, which nobody uses, in a
+   * tenth of the time. undefined = Cua reads it: a window that takes too long (it can look less deep), one with next to
+   * nothing in it (Cua knows how to wake it), and one that is a web page inside an app, until Cua has woken that.
+   */
+  private async observeApp(agent: AgentName, w: WindowRef): Promise<Observation | undefined> {
+    const slow = this.tooSlow.get(w.windowId);
+    if (!this.fast.on || (slow && Date.now() < slow.until)) return undefined;
+    const r = await this.fast.read(w.pid, w.windowId, APP_BUDGET_MS);
+    if (!r?.elements.length) return undefined;
+    if (r.truncated) { // once may be a page that was just changing; again, and it is a window with long lists (Notes)
+      this.tooSlow.set(w.windowId, { until: Date.now() + (slow ? 60_000 : 2000) });
+      return undefined;
+    }
+    this.tooSlow.delete(w.windowId);
+    const { elements, markdown } = fromFastRead(r);
+    const page = elements.find((e) => e.role === "AXWebArea");
+    const bare = elements.length < 6 && !elements.some((e) => /^AXText(Field|Area)$/.test(e.role)); // the window and its three buttons
+    if (bare || (page && !(this.woken.has(w.pid) && elements.some((e) => e.parent === page.index)))) return undefined;
+    this.remember(w, elements, r.snap);
+    return { agent, window: w, elements, truncated: false, ms: r.ms, markdown };
+  }
+  private readonly tooSlow = new Map<number, { until: number }>();
 
   /** what each token meant, and in which window: the fast lane only acts on an element of THIS window */
   private remember(w: WindowRef, elements: AxElement[], snap?: number): void {
@@ -380,7 +407,7 @@ export class CliDriver implements Driver {
     let r = await go(t);
     // a page that is still being put together swaps its elements for new ones: the same control on a fresh read, once
     if (!r.ok && !r.uncertain && el.snap !== undefined && /no longer what was read|element not found/.test(r.error ?? "")) {
-      const now = matchSeen((await this.observeFast(agent, w))?.elements ?? [], el);
+      const now = matchSeen((await (BROWSER.test(w.app) ? this.observeFast(agent, w) : this.observeApp(agent, w)))?.elements ?? [], el);
       const again = now?.token ? this.seen.get(now.token) : undefined;
       if (again) r = await go(this.target(again));
     }
@@ -544,6 +571,10 @@ export class CliDriver implements Driver {
     const el = this.seen.get(token);
     if (el?.role === "AXPopUpButton" && el.page && el.snap !== undefined) {
       const fast = await this.tryFast(agent, w, token, "choose", value);
+      if (fast) return fast;
+    }
+    if (el?.snap !== undefined && !el.page && /^AX(TextField|TextArea|SearchField|ComboBox)$/.test(el.role)) {
+      const fast = await this.tryFast(agent, w, token, "set", value);
       if (fast) return fast;
     }
     const own = await this.cuaToken(agent, w, token);

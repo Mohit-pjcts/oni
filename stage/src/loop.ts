@@ -1157,8 +1157,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // "Reykjavik" is listed as "Reykjavík": accents never decide (live: "no matching result", and a long detour)
         const plainly = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
         const want = plainly(city);
-        for (let i = 0; i < 8 && !signal.aborted; i++) {
-          await sleep(500);
+        for (const t2 = performance.now(); performance.now() - t2 < 5000 && !signal.aborted; ) {
+          await sleep(150);
           const o = await driver.observe(agent, win);
           const text = (e: AxElement) => (e.label || e.value || "").trim();
           const match = o.elements
@@ -1173,8 +1173,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
             task.counts.actions++;
             acted = `searched Weather for ${city} and opened "${text(match)}"`;
             // a city not seen before fetches its forecast first: wait for "<City>, 21 degrees …" (up to 8 s)
-            for (let j = 0; j < 16; j++) {
-              await sleep(500);
+            for (const t3 = performance.now(); performance.now() - t3 < 8000 && !signal.aborted; ) {
+              await sleep(150);
               const f = await driver.observe(agent, win);
               if (f.elements.some((e) => plainly(text(e)).startsWith(want) && /\bdegrees?\b|°/i.test(text(e)))) break;
             }

@@ -300,7 +300,7 @@ export async function runSaveDialog(dest: string, deps: SaveDeps): Promise<SaveR
   const route = routeTo(target.folder, deps.home);
   if (!route) return fail(`${target.folder} is not under your home folder: the panel can only be walked to by clicking down from its sidebar`);
 
-  let obs: Observation = await driver.observe(agent, win);
+  let obs: Observation = await driver.observe(agent, win, { exact: true });
   let panel = findSavePanel(obs.elements);
   if (!panel) {
     // a panel window exists but its controls are not in the tree: a sandboxed app (Outlook) draws its panel out of process
@@ -311,7 +311,7 @@ export async function runSaveDialog(dest: string, deps: SaveDeps): Promise<SaveR
   }
   const word = panel.kind === "save" ? "Save" : "Open";
   const keys = await panelWindowOf(driver, win); // where key events must go
-  const look = async () => { obs = await driver.observe(agent, win); panel = findSavePanel(obs.elements); return panel; };
+  const look = async () => { obs = await driver.observe(agent, win, { exact: true }); panel = findSavePanel(obs.elements); return panel; };
 
   if (panel.kind === "open") {
     if (!target.name) return fail("an Open panel needs the path of the file to choose, not just a folder");

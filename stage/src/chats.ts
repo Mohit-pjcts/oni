@@ -78,7 +78,7 @@ export async function chatOperation(op: Operation, body: Request, driver: Driver
     const w = windows[0];
     started = true;
     await driver.ensureSession(session);
-    const observe = (win: typeof w) => driver.observe(session, win, { timeoutMs: 5000 });
+    const observe = (win: typeof w) => driver.observe(session, win, { timeoutMs: 5000, exact: true });
     let page = parseChats(app, await observe(w));
     const account = page.account;
     if (expected !== undefined && account !== expected) fail("wrong_account");

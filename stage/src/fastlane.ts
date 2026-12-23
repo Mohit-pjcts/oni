@@ -28,7 +28,7 @@ export interface FastResult { ok: boolean; ms: number; how?: string; error?: str
 /** one element of a window the helper read (FastLane.swift has the meaning of each letter) */
 export interface FastRow { r: string; t?: string; n?: string; v?: string; h?: string; f?: [number, number, number, number]; a: string[]; p?: number; d: number; x?: boolean }
 export interface FastRead { snap: number; elements: FastRow[]; truncated: boolean; ms: number }
-type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose";
+type FastOp = "press" | "type" | "focus" | "confirm" | "keys" | "key" | "choose" | "set";
 export const KEY_CODES = { return: 36, tab: 48, escape: 53 } as const;
 /** a read stops here and hands over what it has; a page of 4,000 elements takes under a second */
 export const READ_BUDGET_MS = 2500;
@@ -129,15 +129,15 @@ export class FastLane {
   }
 
   /** everything in a window but mere boxes; undefined = read it through Cua */
-  async read(pid: number, windowId: number): Promise<FastRead | undefined> {
+  async read(pid: number, windowId: number, budget = READ_BUDGET_MS): Promise<FastRead | undefined> {
     if (!this.on || !this.proc || !windowId) return undefined;
     const id = this.next++;
     const t0 = performance.now();
     const answer = new Promise<any>((resolve) => this.reading.set(id, resolve));
-    this.proc.stdin.write(JSON.stringify({ id, op: "read", pid, windowId, budget: READ_BUDGET_MS }) + "\n");
+    this.proc.stdin.write(JSON.stringify({ id, op: "read", pid, windowId, budget }) + "\n");
     this.proc.stdin.flush();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const j = await Promise.race([answer, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), READ_BUDGET_MS + 1500); })]);
+    const j = await Promise.race([answer, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), budget + 1500); })]);
     clearTimeout(timer);
     this.reading.delete(id);
     return j?.ok ? { snap: j.snap, elements: j.elements ?? [], truncated: !!j.truncated, ms: Math.round(performance.now() - t0) } : undefined;
@@ -173,6 +173,8 @@ export class FastLane {
   /** text into a field of a web page, as key presses */
   keys(t: FastTarget, text: string) { return this.request("keys", t, text); }
   key(t: FastTarget, key: keyof typeof KEY_CODES) { return this.request("key", t, undefined, KEY_CODES[key]); }
+  /** the whole text of a native field, in place of what it held */
+  set(t: FastTarget, text: string) { return this.request("set", t, text); }
   /** an entry of a drop-down in a web page */
   choose(t: FastTarget, name: string) { return this.request("choose", t, name); }
 }

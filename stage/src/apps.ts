@@ -99,6 +99,12 @@ export async function windowsOf(driver: Driver, appName: string): Promise<Window
     .map((w) => ({ pid: w.pid, windowId: w.window_id, app: appName, title: (w.title ?? "").trim() || appName }));
 }
 
+/** start an app or open files in it, behind the user's window: macOS's own `open` takes 0.1 s, Cua's launch up to 4 s */
+async function open(driver: Driver, agent: AgentName, app: AppInfo, files: string[] = []): Promise<void> {
+  if (driver.openQuick) try { return await driver.openQuick(app.bundle_id, files); } catch { /* Cua's way */ }
+  await driver.launchApp(agent, app.bundle_id, files);
+}
+
 async function waitForWindow(driver: Driver, appName: string, pred: (w: WindowRef) => boolean, ms = 8000): Promise<WindowRef | null> {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
@@ -326,7 +332,7 @@ export async function prepareWindow(driver: Driver, agent: AgentName, app: AppIn
     const file = join(SCRATCH, `${agent}-${Date.now()}.txt`);
     writeFileSync(file, "");
     const base = file.split("/").pop()!;
-    await driver.launchApp(agent, app.bundle_id, [file]);
+    await open(driver, agent, app, [file]);
     const w = await waitForWindow(driver, app.name, (x) => x.title.includes(base.replace(/\.txt$/, "")));
     if (!w) throw new Error("TextEdit did not open the scratch document");
     return { win: w, note: `scratch document ${base}` };
@@ -339,7 +345,7 @@ export async function prepareWindow(driver: Driver, agent: AgentName, app: AppIn
     // no window it can use (any desktop): launch it; an app that is already running (its windows closed) needs a
     // "reopen" (what clicking its Dock icon sends, here without bringing it to the front); a Chromium browser with
     // none open needs an explicit new window
-    await driver.launchApp(agent, app.bundle_id);
+    await open(driver, agent, app);
     let w = await waitForWindow(driver, app.name, () => true, 3000);
     if (!w) {
       await Bun.spawn(["open", "-g", "-b", app.bundle_id], { stdout: "ignore", stderr: "ignore" }).exited;
