@@ -1815,3 +1815,9 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - `notes_read` reads one note of Apple's Notes by its title. Oni could list notes and make them, but not read one. A shared note is not read, because somebody
   else may have written in it.
 - When Stage's credit is used up, Oni is told not to retry. The general advice for an engine error is "retry once".
+
+## 121. Oni can use his skills (2026-12-24)
+
+- Oni runs with `setting_sources=[]`, so none of the skills installed for Claude Code reached it, and "grill me" meant nothing special. Loading them all would
+  put every description into every turn. Instead the prompt points to two Vault notes that list each skill by job with the path of its `SKILL.md`; Oni reads
+  that one file when the job comes up. The rules in the prompt win over anything a skill says.

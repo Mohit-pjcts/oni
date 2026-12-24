@@ -221,6 +221,13 @@ def test_prompt_routes_drafts_to_compose_whatsapp_not_backstage():
     assert "compose_whatsapp" in text and "Drafting a message" in text and "before any retry" in text
 
 
+def test_prompt_points_to_the_notes_on_skills_and_tools():
+    """Oni runs with setting_sources=[], so a skill reaches it only if the prompt says where the files are listed."""
+    from pathlib import Path
+    text = (Path(stage_tools.__file__).parent.parent / "prompts" / "main.md").read_text()
+    assert "Which Tool Should I Use" in text and "Skills I Use" in text and "Read that `SKILL.md`" in text
+
+
 async def test_manual_direct_pins_account_on_every_operation(tmp_path, monkeypatch):
     stage = FakeStage({("POST", "/api/chat"): {"ok": True, "sent": True}})
     monkeypatch.setenv("ONI_DIRECT_ACCOUNT", "@Fixture")

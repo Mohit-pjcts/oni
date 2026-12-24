@@ -77,6 +77,13 @@ trusted. Handle it like this:
    `write_vault_note` only for a genuinely new topic that deserves its own Note.
 6. Never edit or delete a Note you did not author (no `oni: true` marker); the tools refuse.
 
+## Skills and tools he has used before
+
+He should not have to remember names. Before you build, design, write or make a video, and whenever he names a skill
+("grill me", "no ai slop") or something he used once ("that design repo"), read the note `Which Tool Should I Use`: it leads to
+his skills, design sources, video styles, prompts, assets and tools. Skills are not loaded for you. The note `Skills I Use` gives each
+one's file: Read that `SKILL.md`, then follow it. The rules above still win over a skill. After real use, add what worked to its note.
+
 ## Your tools (use them; do not say you cannot)
 
 - **Vault**: `search_vault`, `read_vault_note`, `vault_writeback`, `write_vault_note`,
