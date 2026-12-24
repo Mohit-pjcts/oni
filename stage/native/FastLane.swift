@@ -188,23 +188,24 @@ func elsewhere(_ t: Target) -> AXUIElement? {
   }
   let first = CFAbsoluteTimeGetCurrent()
   for n in UInt64(0)..<2000 where CFAbsoluteTimeGetCurrent() - first < 0.25 { if let w = isIt(n) { return w } }
-  survey(t.pid, from: hint)
+  survey(t.pid, from: known(t.pid), for: t.windowId)
   return nil
 }
 
-/// All windows of an app, once and beside the requests: nothing is known of where its numbers have got to. The caller reads again soon
+/// All windows of an app up to the one that is wanted, once and beside the requests: nothing is known of where its numbers have got to.
+/// The caller reads again soon. A long silence says nothing: in a browser open for three days 291,455 numbers in a row were dead (live)
 var surveying: Set<pid_t> = []
-func survey(_ pid: pid_t, from: UInt64) {
+func survey(_ pid: pid_t, from: UInt64, for wanted: CGWindowID = 0) {
   guard stored({ surveying.insert(pid).inserted }) else { return }
   DispatchQueue.global(qos: .userInitiated).async {
     let start = CFAbsoluteTimeGetCurrent()
-    var n = from, silent = 0
-    while silent < 150_000, CFAbsoluteTimeGetCurrent() - start < 30 {
+    var n = from, there = false, silent = 0
+    while !there, silent < (wanted == 0 ? 500_000 : .max), CFAbsoluteTimeGetCurrent() - start < 30 {
       n += 1
       guard let e = element(pid, n), let role = attr(e, kAXRoleAttribute) as? String else { silent += 1; continue }
       silent = 0
       var id: CGWindowID = 0
-      if role == kAXWindowRole, _AXUIElementGetWindow(e, &id) == .success { stored { foundElsewhere[id] = e }; seen(pid, n) }
+      if role == kAXWindowRole, _AXUIElementGetWindow(e, &id) == .success { stored { foundElsewhere[id] = e }; seen(pid, n); there = id == wanted }
     }
     _ = stored { surveying.remove(pid) }
   }
@@ -596,9 +597,9 @@ func handle(_ r: [String: Any]) {
 }
 
 reply(["ready": true, "trusted": AXIsProcessTrusted()])
-// a browser that this helper knows nothing of yet: its windows are looked for now, not when a job is waiting for one
+// browsers have counted on since this helper last ran: their windows are looked for now, not when a job is waiting for one
 for a in NSWorkspace.shared.runningApplications where (a.bundleIdentifier ?? "").range(of: "brave|chrome|edgemac|vivaldi|safari$", options: [.regularExpression, .caseInsensitive]) != nil {
-  if a.activationPolicy == .regular, known(a.processIdentifier) == 0 { survey(a.processIdentifier, from: 0) }
+  if a.activationPolicy == .regular { survey(a.processIdentifier, from: known(a.processIdentifier)) }
 }
 let work = DispatchQueue(label: "fastlane", attributes: .concurrent)
 while let line = readLine() {
