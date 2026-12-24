@@ -9,14 +9,14 @@
 .city-name.is-on { opacity: 1; visibility: visible; } button.city-name { pointer-events: auto; } button.city-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .city-name-space { font-size: 0.9375rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; } span.city-name-space { font-size: 0.875rem; font-weight: 450; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
 .city-name-tool { font-size: 0.875rem; font-weight: 600; } .city-name-note { font-size: 0.875rem; font-weight: 450; max-width: 17rem; overflow: hidden; text-overflow: ellipsis; }
-.city-name-live { z-index: 2; padding: 0.1875rem 0.4375rem; font-size: 1rem; font-weight: 650; background: var(--raised); border: 1.5px solid var(--mark); border-radius: 5px; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }
+.city-name-live { z-index: 2; padding: 0.1875rem 0.4375rem; font-size: 0.9375rem; font-weight: 600; background: var(--raised); border: 1.5px solid var(--mark); border-radius: 5px; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }
 
 /* Where Oni is, where it has been, and what a search found. */
 .city-mark { position: absolute; left: 0; top: 0; translate: -50% -50%; display: grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 0.25rem; font: 600 0.8125rem/1 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--mark); background: var(--tag); border: 1.5px solid var(--mark); border-radius: 1rem; }
-.city-mark.is-live { z-index: 1; min-width: 1.625rem; height: 1.625rem; font-size: 0.875rem; font-weight: 700; color: var(--on-mark); background: var(--mark); box-shadow: 0 0 0 2px var(--tag); }
+.city-mark.is-live { z-index: 1; min-width: 1.5rem; height: 1.5rem; font-size: 0.875rem; font-weight: 700; color: var(--on-mark); background: var(--mark); box-shadow: 0 0 0 2px var(--tag); }
 .city-mark.is-working::after { content: ""; position: absolute; inset: -7px; border: 1.5px solid var(--mark); border-radius: 50%; animation: ping 1.8s ease-out infinite; }
 .city-mark.is-old, .city-mark.is-hit { min-width: 0; width: 0.5rem; height: 0.5rem; padding: 0; } .city-mark.is-old { background: var(--mark); opacity: 0.75; } .city-mark.is-away { opacity: 0; }
-.city-leader { position: absolute; inset: 0; z-index: 12; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--mark); stroke-width: 1.5; stroke-linejoin: round; }
+.city-leader { position: absolute; inset: 0; z-index: 12; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--mark); stroke-width: 2; stroke-linejoin: round; } .city-leader path:first-child { stroke: var(--sea); stroke-width: 4; }
 
 .city-tools { position: absolute; z-index: 14; left: var(--edge); bottom: 1.25rem; display: flex; align-items: center; gap: var(--s2); } .city-tools > span { display: inline-flex; gap: var(--s2); }
 .city-tools button, .city-tools label { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: var(--target); min-height: var(--target); padding: 0 1.125rem; font-size: var(--text-s); font-weight: 550; white-space: nowrap; background: var(--raised); border: 1px solid var(--rule-2); border-radius: var(--radius-m); }

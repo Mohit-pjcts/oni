@@ -7,7 +7,7 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [390, 844]
   it(`cuts nothing off at ${width} by ${height}, and everything pressable in the frame is large`, async () => {
     const { page } = await visit(chrome(), stack().url, { width, height });
     await settled(page).waitFor();
-    const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".topbar button, .conversation-head button, .composer-row button, .map-tools button, .phonebar > button")]
+    const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".topbar button, .conversation-head button, .composer-row button, .city-tools button, .phonebar > button")]
       .filter((b) => b.offsetParent && b.offsetHeight < 47.5).map((b) => `${b.className} ${b.offsetHeight}`));
     expect(small).toEqual([]);
     for (const place of ["", ...PLACES]) {

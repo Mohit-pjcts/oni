@@ -97,7 +97,7 @@ export class CityView {
   setLook(l: Look) {
     this.look = l;
     this.sky.color.set(l.sky); this.sky.groundColor.set(l.bounce); this.sky.intensity = l.sky_; this.sun.color.set(l.sun); this.sun.intensity = l.sun_;
-    for (const [k, c] of [["uBack", l.back], ["uOni", l.oni], ["uWindow", l.window], ["uLit", l.lit], ["uTool", l.tool], ["uPoint", l.point]] as const) (shared[k].value as Color).set(c);
+    for (const [k, c] of [["uBack", l.back], ["uOni", l.oni], ["uWindow", l.window], ["uLit", l.lit], ["uPoint", l.point]] as const) (shared[k].value as Color).set(c);
     shared.uNight.value = l.dark ? 1 : 0;
     this.gl.setClearColor(l.back); this.trail.colour(l.oni); (this.links.material as LineBasicMaterial).color.set(l.link);
     this.paint(); this.scenes?.colour(l); this.gl.shadowMap.needsUpdate = true; this.wake(0.3);
@@ -108,7 +108,7 @@ export class CityView {
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return;
     if (w !== this.w || h !== this.h) { this.w = w; this.h = h; this.gl.setSize(w, h, false); this.camera.aspect = w / h; this.trail.size(w, h); }
-    const m = this.mid; this.camera.setViewOffset(w, h, w / 2 - m.x, h / 2 - m.y, w, h); this.settledAt = 0; this.wake(0.2);
+    const m = this.mid; this.camera.setViewOffset(w, h, w / 2 - m.x, h / 2 - m.y, w, h); this.trail.edge(this.inset.right > 40 ? w - this.inset.right + 20 : w, this.gl.getPixelRatio()); this.settledAt = 0; this.wake(0.2);
   }
 
   // ---- the camera ------------------------------------------------------------------------------------------------------
@@ -141,8 +141,8 @@ export class CityView {
     this.far = Math.exp(f.l); Object.assign(this.to, f); this.whole = true;
   }
   overview() { this.fit(); this.fly(); }
-  /** Close enough to read a building's front, with its foot, its roof and the name on it in the window. */
-  close(place: number) { const o = this.houses[place]; if (!o) return; this.whole = false; Object.assign(this.to, this.frameOf([[o.x, 0, o.z], [o.x, o.h, o.z]], 120, 170)); this.fly(); }
+  /** Close enough to read a building's front but never more than half the window's height, so that you still see where it stands: with its foot, its roof and the name on it in the window. */
+  close(place: number) { const o = this.houses[place]; if (!o) return; this.whole = false; Object.assign(this.to, this.frameOf([[o.x, 0, o.z], [o.x, o.h, o.z]], Math.max(120, this.mid.h * 0.24), 170)); this.fly(); }
   /** All of these places at once, never closer than a district. */
   hold(places: number[]) {
     const p = places.map((i) => this.houses[i]).filter(Boolean); if (!p.length) return;
@@ -231,7 +231,7 @@ export class CityView {
       const tower = this.live && this.live.place >= m.notes ? `t:${TOWERS[this.live.place - m.notes].key}` : "", mid = this.mid, tags: Tag[] = [];
       for (const o of [...this.names.values()].sort((a, b) => b.rank - a.rank)) {
         if (o.key === tower || (o.kind === "space" && unit > 9)) continue;
-        const [x, y] = this.see(...o.at), foot = o.kind === "space" ? 0 : this.see(o.at[0], 0, o.at[2] + 5)[1] - y; tags.push({ key: o.key, x, y, w: o.w, h: o.h, over: o.kind === "space", gap: o.kind === "live" ? 18 : 7, foot, first: o.first, avoid: o.kind === "space" || o.kind === "note" ? front : undefined });
+        const [x, y] = this.see(...o.at), foot = o.kind === "space" || o.kind === "live" ? 0 : this.see(o.at[0], 0, o.at[2] + 5)[1] - y; tags.push({ key: o.key, x, y, w: o.w, h: o.h, over: o.kind === "space", gap: o.kind === "live" ? 18 : 7, foot, first: o.first, avoid: o.kind === "space" || o.kind === "note" ? front : undefined });
       }
       this.spots = settle(tags, this.taken, this.lines, { x: mid.x - mid.w / 2 - 4, y: mid.y - mid.h / 2 - 4, w: mid.w + 8, h: mid.h + 8 }, this.spots);
       for (const o of this.names.values()) { const on = this.spots.has(o.key); if (on !== o.on) { o.on = on; o.el.classList.toggle("is-on", on); } }

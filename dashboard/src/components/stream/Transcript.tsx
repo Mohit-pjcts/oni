@@ -116,11 +116,11 @@ function Detail({ step }: { step: ToolStep }) {
   );
 }
 
-const ToolLine = memo(function ToolLine({ step, n, stop }: { step: ToolStep; n: number; stop: string }) {
+const ToolLine = memo(function ToolLine({ step, n, stop, live }: { step: ToolStep; n: number; stop: string; live: boolean }) {
   const [open, setOpen] = useState(false);
   const { text, gist } = say(step);
   return (
-    <li className="step" data-testid="tool-line" data-status={step.status} onMouseEnter={() => mapLink.light(stop)} onMouseLeave={() => mapLink.light(null)}>
+    <li className="step" data-testid="tool-line" data-status={step.status} data-live={live || undefined} onMouseEnter={() => mapLink.light(stop)} onMouseLeave={() => mapLink.light(null)}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) mapLink.light(stop); }} onBlur={() => mapLink.light(null)}>
         <i className="step-mark" data-stop={stop} aria-hidden>{n}</i>
         <span>{text}{gist && <em>{step.status === "error" ? ": " : ", "}{gist}</em>}{step.status === "pending" && <span className="sr-only"> (running)</span>}</span>
@@ -199,7 +199,7 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
   let list: ReactNode[] = running && more ? [more] : [];
   const flush = () => { if (list.length) { blocks.push(<ol key={`l${blocks.length}`} className="steps">{list}</ol>); list = []; } };
   steps.forEach((s, i) => {
-    if (s.kind === "tool") { if (!hidden.has(s.id)) list.push(<ToolLine key={s.id} step={s} n={tools.indexOf(s) + 1} stop={stopOf(s.id)} />); return; }
+    if (s.kind === "tool") { if (!hidden.has(s.id)) list.push(<ToolLine key={s.id} step={s} n={tools.indexOf(s) + 1} stop={stopOf(s.id)} live={running && s === tools.at(-1)} />); return; }
     if (s.kind === "thinking") return;
     if (!running && more && hidden.size) { list.push(more); }
     flush();

@@ -127,3 +127,19 @@ so errors always carry a sign and words. Windows are a dim warm white at night a
 - **It looks impressive but reads worse than the Atlas.** That is why the preview comes first, and why the overview must be readable without a flight.
 - **Buildings hide each other** at the lower tilt. If see-through buildings are not enough, the overview gets steeper and shows less of the hills.
 - **Day** is harder than night, since nothing glows. The preview shows both.
+
+## The live preview (2026-12-24)
+
+Built on branch `city`, on its own address, with a pretend Oni inside the page. What turned out differently from the plan:
+
+- `postprocessing` and `lil-gui` are not needed. Oni's building shows by its windows, its roof and its marker, without a bloom pass over the whole picture.
+- The coast is not a rounded rectangle. The finished plan is bent afterwards (two inlets, a peninsula), so notes keep their neighbours.
+- Only the newest stretch of the trail is strong; the one before is quiet and the rest a thread. Ten quick steps cross each other too often for more.
+- A building Oni works in takes about half the height of the window, never more, so that the streets around it stay in sight.
+- Names of folders that are not a Space are 14 px, lighter and not in capitals.
+
+Measured alone in headless Chrome on the M4 Pro at 1800x1130: about 900 frames of flight, 95% within 16.7 ms, the slowest 16.8 ms. Nothing is drawn once the
+city is asleep. The 3D code is a file of its own (162 kB compressed) that loads after the page. All 97 unit tests and 33 browser tests pass, the browser tests
+against the demo Oni. Not checked: Safari, a phone, a weak graphics chip, a screen of 120 Hz.
+
+Next: Mohit tries it. Nothing goes on before their yes.

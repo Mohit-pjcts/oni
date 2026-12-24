@@ -3,23 +3,23 @@ import { Color, MeshLambertMaterial, type IUniform, type MeshLambertMaterialPara
 
 export interface Look {
   dark: boolean; back: string; land: string; street: string; pave: string; house: string; house2: string; tower: string; window: string; lit: string;
-  water: string; hill: string; far: string; tree: string; bridge: string; ripple: string; lawn: string; oni: string; tool: string; point: string; link: string;
+  water: string; hill: string; far: string; tree: string; bridge: string; ripple: string; lawn: string; oni: string; point: string; link: string;
   sky: string; bounce: string; sky_: number; sun: string; sun_: number;
 }
 export const DAY: Look = {
   dark: false, back: "#f4f1ea", land: "#e3ddd0", street: "#d5cdbd", pave: "#ece7dc", house: "#f3ebdd", house2: "#dccfb9", tower: "#f8f2e7", window: "#77706a", lit: "#77706a",
-  water: "#c6dbe6", hill: "#dcd8c6", far: "#e6e0d4", tree: "#a9b494", bridge: "#8f867a", ripple: "#e9f1f4", lawn: "#c3c9ab", oni: "#970054", tool: "#fff3f8", point: "#24231f", link: "#514c44",
+  water: "#c6dbe6", hill: "#dcd8c6", far: "#e6e0d4", tree: "#a9b494", bridge: "#8f867a", ripple: "#e9f1f4", lawn: "#c3c9ab", oni: "#970054", point: "#24231f", link: "#514c44",
   sky: "#ffffff", bounce: "#d9cfbd", sky_: 2.02, sun: "#fff1dc", sun_: 1.7,
 };
 export const NIGHT: Look = {
   dark: true, back: "#141516", land: "#1d1f21", street: "#2b2e31", pave: "#1f2224", house: "#5a5c5f", house2: "#47494c", tower: "#6b6d71", window: "#1b1d1f", lit: "#ffedc9",
-  water: "#121a21", hill: "#25292a", far: "#2a2d30", tree: "#2f3832", bridge: "#8a8f95", ripple: "#2b3742", lawn: "#28312a", oni: "#ff80bc", tool: "#fff1cd", point: "#f3f2ed", link: "#bfc1c4",
+  water: "#121a21", hill: "#25292a", far: "#2a2d30", tree: "#2f3832", bridge: "#8a8f95", ripple: "#2b3742", lawn: "#28312a", oni: "#ff80bc", point: "#f3f2ed", link: "#bfc1c4",
   sky: "#e2e4e8", bounce: "#3d3e41", sky_: 1.75, sun: "#e4e8ee", sun_: 1.35,
 };
 
 /** Shared by every material: one write changes them all. */
 export const shared: Record<string, IUniform> = {
-  uBack: { value: new Color() }, uOni: { value: new Color() }, uWindow: { value: new Color() }, uLit: { value: new Color() }, uTool: { value: new Color() }, uPoint: { value: new Color() },
+  uBack: { value: new Color() }, uOni: { value: new Color() }, uWindow: { value: new Color() }, uLit: { value: new Color() }, uPoint: { value: new Color() },
   uNight: { value: 0 }, uTime: { value: 0 }, uHalf: { value: 200 },
 };
 
@@ -44,7 +44,7 @@ export function material(kind: "house" | "ghost" | "plain", more: MeshLambertMat
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vWorld; uniform vec3 uBack; uniform float uHalf;${house ? /* glsl */`
         varying vec3 vPos; varying vec3 vFace; varying vec4 vState; varying vec2 vLook; varying vec3 vDim;
-        uniform vec3 uOni, uWindow, uLit, uTool, uPoint; uniform float uNight;
+        uniform vec3 uOni, uWindow, uLit, uPoint; uniform float uNight;
         float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         // How much of this spot is window. Small windows melt into an even tone before they could flicker.
         float panes(vec2 at, float share, out float on) {
@@ -62,11 +62,11 @@ export function material(kind: "house" | "ghost" | "plain", more: MeshLambertMat
         outgoingLight *= mix(mix(0.74, 1.0, smoothstep(0.0, 9.0, vPos.y)), 1.03, up);
         float on = 0.0, glass = panes(vec2(dot(vPos.xz, vec2(-vFace.z, vFace.x)) + 40.0 * 1.45 + 0.72, vPos.y - 1.0), vLook.x, on) * (1.0 - up) * step(1.1, vPos.y);
         vec3 pane = mix(uWindow * (0.55 + 0.45 * shade), mix(uWindow * 0.8, uLit * (vDim.y > 1.5 ? 0.7 : 0.88), on), uNight);
-        pane = mix(pane, uTool, vState.w);
         vec3 body = mix(outgoingLight, uPoint * (0.5 + 0.4 * shade), vState.z * 0.42);
-        body = mix(body, uOni * mix(0.62 + 0.5 * shade, 0.45 + 0.55 * shade, uNight), vState.y);
-        pane = mix(pane, mix(vec3(0.9, 0.62, 0.76), vec3(0.16, 0.03, 0.09), uNight), vState.y * (1.0 - vState.w) * 0.85);
-        outgoingLight = mix(body, pane, glass * mix(0.72, 0.92, uNight));
+        // Where Oni is, the building keeps its own stone: a breath of magenta on the walls, more on the roof, and all of it in the windows.
+        body = mix(body, uOni * (0.5 + 0.5 * shade), vState.y * mix(0.18, 0.5, up));
+        pane = mix(pane, uOni, vState.y);
+        outgoingLight = mix(body, pane, glass * mix(mix(0.72, 0.92, uNight), 1.0, vState.y));
         ${kind === "ghost" ? "if (vState.x > 0.995) discard; diffuseColor.a = vState.x;" : "if (vState.x < 0.995) discard;"}
         #include <opaque_fragment>` : "#include <opaque_fragment>")
       .replace("#include <colorspace_fragment>", `${FAR}\n#include <colorspace_fragment>`);

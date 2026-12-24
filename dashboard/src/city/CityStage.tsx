@@ -21,7 +21,7 @@ interface Stop { key: string; n: number; status: string; places: number[]; tool:
 export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
   api: OniApi; bus: Pick<LiveBus, "subscribe">; column: RefObject<HTMLElement | null>; open: boolean; onOpen: (open: boolean) => void; onReady?: (view: CityView) => void;
 }) {
-  const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), names = useRef<HTMLDivElement>(null), marks = useRef<HTMLDivElement>(null), leader = useRef<SVGPathElement>(null);
+  const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), names = useRef<HTMLDivElement>(null), marks = useRef<HTMLDivElement>(null), leader = useRef<SVGPathElement>(null), under = useRef<SVGPathElement>(null);
   const city = useRef<CityView | null>(null), follow = useRef(true), open_ = useRef(open); open_.current = open;
   const recentre = useRef<() => void>(() => {}), reframe = useRef<() => void>(() => {}), ready = useRef(onReady); ready.current = onReady;
   const [following, setFollowing] = useState(true), [missing, setMissing] = useState(false), [bare, setBare] = useState(false);
@@ -52,7 +52,8 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
     };
     const lead = () => {
       const el = leader.current; if (!el || !view) return;
-      const none = () => { if (view!.lines.length) { view!.lines = []; view!.makeRoom(); } el.setAttribute("d", ""); };
+      const draw = (d: string) => { el.setAttribute("d", d); under.current?.setAttribute("d", d); };
+      const none = () => { if (view!.lines.length) { view!.lines = []; view!.makeRoom(); } draw(""); };
       const from = target && document.querySelector<HTMLElement>(`[data-stop="${CSS.escape(target.key)}"]`), box = from?.getBoundingClientRect(), panel = column.current?.getBoundingClientRect();
       const scroller = from?.closest<HTMLElement>("[data-testid=transcript]")?.getBoundingClientRect();
       if (!target || !box?.width || !scroller || !panel || isPhone()) return none();
@@ -67,7 +68,7 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
       const [tx, ty] = view.project(target.place), sx = box.left - 3, bx = panel.left - 12, d = Math.hypot(tx - bx, ty - cy) || 1;
       if (tx > bx - 16) return none();
       const ex = tx - ((tx - bx) / d) * 14, ey = ty - ((ty - cy) / d) * 14, b = Math.min(14, d / 2), qx = bx + ((tx - bx) / d) * b, qy = cy + ((ty - cy) / d) * b;
-      el.setAttribute("d", `M${sx.toFixed(1)} ${cy.toFixed(1)}H${(bx + 8).toFixed(1)}Q${bx.toFixed(1)} ${cy.toFixed(1)} ${qx.toFixed(1)} ${qy.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`);
+      draw(`M${sx.toFixed(1)} ${cy.toFixed(1)}H${(bx + 8).toFixed(1)}Q${bx.toFixed(1)} ${cy.toFixed(1)} ${qx.toFixed(1)} ${qy.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`);
       const lines: Line[] = [[sx, cy, bx, cy], [bx, cy, ex, ey]], had = view.lines.length; view.lines = lines; if (!had) view.makeRoom();
     };
 
@@ -148,7 +149,7 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
         <div ref={names} className="city-names" role="group" aria-label="City of your notes" />
         {bare && <p className="city-empty">No buildings yet. Every note you or Oni writes in the Vault becomes one.</p>}
       </div>
-      <svg className="city-leader" aria-hidden><path ref={leader} /></svg>
+      <svg className="city-leader" aria-hidden><path ref={under} /><path ref={leader} /></svg>
       <div ref={marks} className="city-marks" aria-hidden />
       {!missing && (
         <div className="city-tools">

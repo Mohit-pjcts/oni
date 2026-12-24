@@ -4,9 +4,9 @@ import { say, settled, turn, useStack, visit } from "./stack";
 const { chrome, stack } = useStack();
 
 describe("what a step opens", () => {
-  it("a note on the map opens in Obsidian", async () => {
+  it("a note in the City opens in Obsidian", async () => {
     const { page } = await visit(chrome(), stack().url);
-    await page.locator(".map-stage.is-ready").waitFor();
+    await page.locator(".city.is-ready").waitFor();
     // Note where the page wants to go, and stay: the app itself must not open.
     await page.evaluate(() => {
       const w = window as unknown as { went: string[]; navigation: EventTarget };
@@ -17,8 +17,8 @@ describe("what a step opens", () => {
     await turn(page).getByText("Read Depth Controller").waitFor({ timeout: 15_000 });
     await expect.poll(() => page.locator(".turn-status").count(), { timeout: 15_000 }).toBe(0);
     let last = "";
-    const pin = page.locator(".map-pin").last();
-    await expect.poll(async () => { const now = JSON.stringify(await pin.boundingBox()), still = now === last; last = now; return still; }, { interval: 300 }).toBe(true);  // the map has come to rest
+    const pin = page.locator(".city-mark").last();
+    await expect.poll(async () => { const now = JSON.stringify(await pin.boundingBox()), still = now === last; last = now; return still; }, { interval: 300 }).toBe(true);  // the camera has come to rest
     const at = (await pin.boundingBox())!;
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     const went = await page.evaluate(() => (window as unknown as { went: string[] }).went);

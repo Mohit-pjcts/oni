@@ -36,11 +36,11 @@ describe("getting around", () => {
     await page.context().close();
   });
 
-  it("remembers reading mode, which hides the map", async () => {
+  it("remembers reading mode, which hides the City", async () => {
     const { page } = await visit(chrome(), stack().url);
-    await page.locator(".map-stage.is-ready").waitFor();
+    await page.locator(".city.is-ready").waitFor();
     await page.getByRole("button", { name: /^Reading mode/ }).click();
-    expect(await page.locator(".map-stage").isVisible()).toBe(false);
+    expect(await page.locator(".city").isVisible()).toBe(false);
     await page.reload();
     await settled(page).waitFor();
     expect(await page.locator("[data-view=read]").count()).toBe(1);
