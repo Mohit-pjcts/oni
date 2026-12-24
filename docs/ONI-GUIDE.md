@@ -422,11 +422,15 @@ Stage is a separate TypeScript service (the computer-use engine, in [`stage/`](.
 - **Backstage**: background agents, one per `{app, goal}` task, working in an app's window through the macOS
   accessibility tree, without taking over your screen. **Oni plans** (splits the job, spells out every value, says what
   each agent must report back, at most 8 tasks per call) and **Stage executes**.
-- **Onstage**: explains what is on your screen: one screenshot to Claude vision, spoken aloud and drawn as an overlay.
+- **Onstage**: explains what is on your screen: one screenshot to the model, spoken aloud and drawn as an overlay.
 - **iPhone**: drives your *real* iPhone through iPhone Mirroring. It stops before the final order or pay screen and asks
   via `iphone_confirm`.
 - **Forms**: `form_open/read/fill/press/login` fill web forms (answers come from the Vault; personal details are never
   invented; submit only when asked).
+
+**Stage thinks with Oni.** It has no model and no key of its own. What code and memory do not know, it asks Oni (about a second per
+screen), on your Claude plan; Codex answers while Claude is at its limit or signed out. The Cost page shows it as "Stage's steps".
+Only the voice, ElevenLabs, is a service of its own. See [ADR 0017](adr/0017-stage-asks-oni.md).
 
 **Backstage never comes to the front.** It does not bring an app forward or switch your desktop. What an app takes only in front is reported
 back, and Oni asks you first (`may_come_forward`). Web jobs get a browser window of their own behind yours. It belongs to the chat: the chat's

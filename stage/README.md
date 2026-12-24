@@ -2,16 +2,15 @@
 
 **Stage is two things your Mac can do for you, built at HacKU 2026 and now part of Oni:**
 
-* **Backstage**: tell your Mac what to do, and coloured AI **agents** do it inside your real apps, in **background windows**, while you keep working. They decide each step with a cheap classifier instead of an LLM.
+* **Backstage**: tell your Mac what to do, and coloured AI **agents** do it inside your real apps, in **background windows**, while you keep working. Code does what it can; for the rest Stage asks Oni.
 * **Onstage**: ask about anything on your screen, and it **answers out loud while it draws on your screen** (rings, arrows, underlines on the exact controls). "How do I…" becomes a step-by-step lesson.
 
 Backstage, in short:
 
 * One command can become several tasks: each gets its own **agent** (a named, coloured cursor), bound to one app window, and the agents run **in parallel**.
 * The agents read windows through the macOS **accessibility tree as text**: no screenshots in Backstage (Onstage takes exactly one, when you ask).
-* Every step is decided by **TypeSafe jev**, a calibrated classifier: about **$0.00007 and 0.6 s per decision**, against about **$0.004 and 2 s for Claude Sonnet** on the same input (measured below).
-* An LLM is used **only where it's needed**: when jev is stuck, when a check is borderline, or for creative text. Every LLM call is logged with its reason.
-* If jev isn't confident, the agent **stops and says so** instead of guessing.
+* **Stage has no model and no API key of its own.** What code cannot decide it asks Oni, which answers on your plans: about **1 s per screen**, nothing per question. Every question is logged with its reason.
+* If it isn't sure, the agent **stops and says so** instead of guessing.
 * **One hotkey for everything, and it goes through Oni.** Hold **Control + Option** and say it (or tap to type): your words and a screenshot of your screen go to Oni's supervisor, which decides who does it — Backstage for a job in your apps, Onstage for a question about the screen, or any of Oni's other agents (calendar, vault, email…) — and Stage speaks the answer.
 
 ## Inside Oni
@@ -22,7 +21,7 @@ clear job in one app well, but it can't carry a value from one app into the next
 supervisor, which is already a model in the loop (no extra call), does that part: it works out the steps, which app each
 needs, what one step needs from an earlier one, and the wording of any text, and sends Backstage a list of small
 tasks. Stage's own command planner (the part that splits one sentence into tasks) is skipped for these runs; each task
-still goes through the same compilers, jev and check. See `src/oni/tools/stage_tools.py` for Oni's side.
+still goes through the same compilers and checks. See `src/oni/tools/stage_tools.py` for Oni's side.
 
 | Oni | Stage endpoint |
 |---|---|
@@ -108,9 +107,9 @@ Oni's `iphone` tool does a job in any iPhone app (order food, book a ride, read 
 real iPhone, through macOS's iPhone Mirroring window. Backstage's method can't work there: the mirrored screen is video,
 with **no accessibility text** (`/api/look` reads nothing). So a phone run is a different loop:
 
-* **Claude Sonnet 5.5 looks at a screenshot** of the window every turn (628×1386 px, the window's own 2x size, about
-  1,150 image tokens) and answers with Anthropic's **computer toolset** (`computer_toolset_20260801`): tap, swipe
-  (drag), scroll, type, keys, wait. Stage carries each action out through Cua, in the screenshot's own pixel space.
+* **Oni's careful model looks at a screenshot** of the window every turn (628×1386 px, the window's own 2x size) and says
+  what to do: tap, swipe, scroll, type, keys, wait. Stage carries each action out through Cua, in the screenshot's own
+  pixels (9 of 9 test taps on target, 1.3 s per screen).
   Apple's shortcuts do the rest: Cmd+1 Home Screen, Cmd+2 App Switcher, Cmd+3 Spotlight (the quickest way into an app).
 * **It works in the foreground.** iPhone Mirroring ignores events posted in the background; real clicks, drags, scrolls
   and keystrokes reach the phone only while its window is in front on the current desktop (measured, STEPS.md 220). A
@@ -122,10 +121,8 @@ with **no accessibility text** (`/api/look` reads nothing). So a phone run is a 
   nothing is tapped. Each final screen is answered by its number (`seq`), so an answer to one can never approve a later
   one. **This stop is the model's instruction, not a check in code**: there are no labels on the mirrored screen for
   code to read.
-* **The conversation only grows** (Sonnet 5.5 ties its thinking to the exact conversation, so old screenshots are not
-  edited out) and is prompt-cached. A run gives up after 60 model turns (`PHONE_MAX_TURNS`).
-* **Measured** (12 Dec 2026, through Oni): "open Weather on my iPhone and tell me the temperature": 3 actions (Cmd+3,
-  type, Return), 21 s, **$0.025**, right answer.
+* **One run is one conversation** with Oni; its pictures are gone when it ends. A run gives up after 60 turns
+  (`PHONE_MAX_TURNS`).
 * **Apple's preconditions:** the iPhone locked and near the Mac, the Mac unlocked. iPhone Mirroring disconnects while the
   phone is in use, so a run started from the phone while you hold it can't work (earbud voice with the phone locked can).
   Passwords, codes, Face ID and payment sheets are yours: a run stops and says so.
@@ -134,50 +131,45 @@ with **no accessibility text** (`/api/look` reads nothing). So a phone run is a 
 
 ```mermaid
 flowchart LR
-    U["you: 'compute 76x49 in Calculator and<br/>write a reminder in TextEdit'"] --> D["dispatcher<br/>(code; jev picks the app if none is named)"]
+    U["you: 'compute 76x49 in Calculator and<br/>write a reminder in TextEdit'"] --> D["dispatcher<br/>(code; Oni picks the app if none is named)"]
     D --> H1["agent Mint-3<br/>Calculator"]
     D --> H2["agent Red-7<br/>TextEdit"]
     subgraph LOOP["each agent, every step"]
         O["observe window<br/>(accessibility tree, text)"] --> P["perceive<br/>≤40 controls + screen text"]
-        P --> J["jev decides<br/>kind + which control<br/>(~$0.00007, ~0.6 s)"]
+        P --> J["next steps<br/>code, memory, or Oni<br/>(~1 s)"]
         J --> G{"confident?"}
         G -- no --> X["stop: 'not sure'<br/>(escalate, don't guess)"]
         G -- yes --> A["act in the background<br/>click · type · Enter · scroll"]
         A --> O
     end
     H1 & H2 --> LOOP
-    LOOP --> V["verifier: code + jev check the screen<br/>(Claude only if borderline): done + answer"]
+    LOOP --> V["verifier: code, then Oni<br/>done + answer, found on the screen"]
 ```
 
 | Piece | What | Done by (default) |
 |---|---|---|
-| Dispatcher | splits the command into one task per app | code; jev picks the app when none is named |
-| Planner | concrete steps for the task ("click 7 → click Multiply → …") | compilers in code, then a plan cache; Claude only when jev is stuck |
-| **Decision at every step** | **jev: which kind of action, which control** | **jev, ~$0.00007 per step** |
-| Writer | free text for a field (only if the plan didn't give it) | Claude, only for creative text |
-| Verifier | reads the window text: achieved? what's the answer? | code and jev; Claude only for borderline verdicts |
+| Dispatcher | splits the command into one task per app | code; Oni picks the app when none is named |
+| Planner | concrete steps for the task ("click 7 → click Multiply → …") | compilers in code, then the steps that worked before |
+| **Pilot** | reads the window and says what to do next, or that it is done | Oni's quick model; the careful one when a screen goes round in circles |
+| Writer | free text for a field (only if the plan didn't give it) | the words you gave; Oni when they have to be written |
+| Verifier | reads the window text: achieved? what's the answer? | code, then Oni; an answer must stand on the screen |
 | Driver | [Cua Driver](https://github.com/trycua/cua) 0.32 (MIT): background clicks and typing, coloured session cursors | Cua, on the Mac (free) |
 
-The **"LLM brain"** mode replaces jev with Claude Sonnet choosing every step from the same text. It exists to measure the difference honestly, and **Compare** in the panel runs both on the same plan.
+## Asking Oni (`src/mind.ts`)
 
-## Measured on a MacBook (3 Oct 2026, macOS 26, Cua Driver 0.32.0)
+`POST /stage/ask {system, user, answer, careful, talk}` on Oni (loopback only): the question, and the JSON schema its answer must fit.
+Oni keeps Claude processes and wipes one before it answers the next question (`src/oni/stage_mind.py`). When Claude is at its limit or
+signed out, Codex answers, more slowly. Without Oni, jobs that code or memory knows still work; the others stop and say why.
 
-| What | jev (this project) | Claude Sonnet 5.5 every step |
+| The same screens, at the same moment (24 Dec 2026) | paid API, before | asking Oni |
 |---|---|---|
-| Decision accuracy, 20 test decisions (Reminders-like screens) | 20/20 | n/a |
-| Median time per decision | **575–672 ms** | 2,030–2,208 ms |
-| Cost per decision | **~$0.00005–0.00007** | ~$0.004–0.0045 |
-| Calculator "clear, then a × b" (9 decisions) | $0.00062 decisions | $0.036 decisions |
-| Compare, same plan, two agents at once (Calculator + TextEdit) | 2/2 done, **30.5 s, $0.0112 total** | 2/2 done, 55.8 s, $0.0878 total |
+| 12 made-up screens, twice | 22/24 right, 1.10–1.14 s | **24/24, 1.05 s** |
+| 9 that need counting or comparing | 16/18, 1.10 s | **27/27**, 1.20 s |
+| 10 more of those, not used while tuning | **20/20, 1.12 s** | 29/30, 1.24 s |
+| a tap on a phone screenshot | 9/9, 2.5 s | 9/9, **1.3 s** |
+| cost | about $0.001 a screen | part of the plan |
 
-* **Per decision, jev was ~60× cheaper (58–65× across runs) and ~3–3.5× faster.** End to end, including the one-off LLM plan and check, the two-agent run was ~8× cheaper and ~1.8× faster. The fixed LLM cost (plan, check) matters more on short tasks; the longer the task, the bigger the gap.
-* Other live runs:
-  * TextEdit wrote a packing list into a scratch document (2 decisions).
-  * Safari read the founding year of the University of Hong Kong from Wikipedia ("1911; origins 1887").
-  * Two agents at once: your front app never changed.
-* Through Cua, clicks take ~0.6 s with the tuned daemon (2.4 s with Cua's defaults), and Cua runs one action at a time across all agents. The **fast lane** (below) removes both limits for clicks and native text fields.
-
-### 26 tasks across 19 real apps (5 Oct 2026, through Oni's bridge)
+## 26 tasks across 19 real apps (5 Oct 2026, through Oni's bridge; with the paid classifier Stage used then)
 
 Calculator (3), Safari (Wikipedia, Hacker News), Weather, Stocks, Maps, TextEdit (2), Finder (2 folder sorts), Dictionary,
 Clock, System Settings, App Store, Notes, Reminders, Brave, Activity Monitor, Music, Podcasts, Font Book, Spotify,
@@ -188,9 +180,9 @@ Microsoft Word, and one command that ran three agents at once.
 | correct | ≈19/26 (two wrong answers) | **23/26, no false "done"** |
 | whole suite | $0.061 | **$0.035** |
 | median task | 10.8 s | **9.4 s** |
-| LLM calls | 22 | 14 |
+| questions to a model | 22 | 14 |
 
-Most tasks are jev-only ($0.00002–0.0002); Calculator ~6 s, Clock / Activity Monitor / Podcasts 2–3 s, three agents at
+Calculator ~6 s, Clock / Activity Monitor / Podcasts 2–3 s, three agents at
 once 9.9 s. What the runs found and fixed is in `tests/live-fixes.test.ts` (one test per finding): search boxes that
 never searched (a value set through accessibility fires no filter, so search boxes are typed and read back), a search
 whose results were already showing, the top story answered with #3, a dictionary answering with the etymology, an LLM
@@ -216,41 +208,20 @@ Every press flashes a ring in the agent's colour where it happened (fast-lane ac
 | "Clear the calculator and compute 128 times 37" | 12.1 s | **6.9 s** |
 | Three agents at once (Calculator + TextEdit + Safari, prompt 11) | 15.4 s | **8.4 s** |
 
-The remaining time per step is mostly reading the window (~0.15–0.4 s) and jev's decision (~0.6 s).
+The remaining time per step is mostly reading the window (~0.15–0.4 s) and the question to Oni (~1 s).
 
 **Browser windows** are read by the helper too (Safari 0.1–1.2 s instead of 2–3 s, Brave 0.02–0.3 s instead of 0.4–0.9 s), with the same elements, names and order as Cua's list. Clicks, typing, Return and drop-downs in a page then go to the very element that was read. Two limits decide when Cua takes over: Chromium browsers put a window that can't be seen to sleep, so keys are sent natively only while the browser is in front (Safari takes them anywhere); and any read or action that fails goes to Cua.
 
-Every run is logged as JSON lines in `runs/<runId>/steps.jsonl`: the controls seen, the probabilities, the action, the timings and the cost.
+Every run is logged as JSON lines in `runs/<runId>/steps.jsonl`: the controls seen, the action and the timings.
 
-## LLM only where it's needed (`HELPER=jev`, the default)
+## A model only where it's needed
 
-jev does everything it can. The LLM is called **only when jev needs it**, and every call is logged with the reason.
-
-| Job | How it's done | When the LLM is used |
+| Job | In code | Oni is asked |
 |---|---|---|
-| Split the command into tasks | Code splits the sentence; the app is the one named, a browser for web words, else **jev picks the app** | never |
-| Plan | **Compilers in code** (arithmetic → Calculator keys, look-ups → search URL, "write '…'", "titled 'X' with a, b, c", folder sorting), then a **plan cache**; otherwise **jev starts alone** | only when jev is **stuck**: unsure (below the gate), stalled, or the result isn't there. The LLM re-plans **from the current screen**, at most twice per task |
-| Check "done" | Something must be **new** on screen and jev (yes/no) must agree; for questions, **jev picks the answering line**; computations must show a **new number**; folders are checked on disk | only for **borderline** verdicts (jev 35–85% sure, or unsure which line answers) |
-| Free text | The user's own text | only for genuinely **creative** text ("write a packing list") |
-
-A plan the LLM made is **cached** after a verified success in which the agent actually acted, so the same task needs no LLM next time. Measured: "add 250 and 175, then subtract 80" used the LLM once ($0.0038), then **none** on the rerun ($0.0009).
-
-**Benchmark** (`bun run src/bench.ts --all`): 10 tasks, each with an **independent** correctness check, starting from an empty plan cache.
-* 6 of the tasks have compilers: ×, %, Wikipedia, web search, TextEdit, Finder.
-* 4 have none: play a YouTube video, a creative packing list, the square of 17, and a chain of arithmetic.
-
-| Helper | Correct | False "done" | LLM calls | Time | Cost |
-|---|---|---|---|---|---|
-| Claude Haiku for every task (before) | 10/10 | 0 | 19 | 166 s | $0.0699 |
-| **jev first, LLM only when needed (now)** | **10/10** | **0** | **3** | **121 s** | **$0.0105** |
-
-The benchmark's earlier runs found and fixed false "done"s:
-* a split answer line;
-* an old result left on screen;
-* a poisoned plan cache;
-* an expression without its result ("250+175-80").
-
-The fix for each was to call the LLM *in that situation*, not everywhere. `LLM_FALLBACK=off` runs with no LLM at all (weaker on creative and unfamiliar tasks); `HELPER=haiku` restores the old behaviour.
+| Split the command into tasks | the sentence is split; the app is the one named, or a browser for web words | which app, when none is named |
+| Plan | arithmetic → Calculator keys, look-ups → search URL, "write '…'", "titled 'X' with a, b, c"; then the steps that worked last time | per screen, when neither knows |
+| Check "done" | something must be **new** on screen; computations must show a **new number**; folders are checked on disk | the rest; an answer that does not stand on the screen is refused |
+| Free text | the user's own text | text that has to be written ("a packing list") |
 
 ## The hotkey: one way in, for Backstage and Onstage
 
@@ -259,10 +230,10 @@ Hold **Control + Option** and talk, or tap it and type. **Every request goes hot
 * **Kept in Stage, with no model:** words that control something already running: **stop** (cancels Oni's turn and the agents), a lesson's **next / back / repeat**, and **clear**.
 * **One request at a time.** While Oni works on one, a second press says so instead of starting another. Oni itself also refuses (and says so) if the dashboard is mid-turn or waiting on an approval on the same thread.
 * **Approvals are never given by voice here.** A hotkey turn that reaches a confirmation gate (send email, delete…) is declined on the spot, and the reply tells you which action was held back and to approve it in the Oni window. The screenshot is not kept in Oni's conversation history either (replaced by a one-line note).
-* **When Oni isn't running** (or hasn't been restarted since this landed), the old local router (`src/router.ts`, below) answers, so the hotkey still works. It is used only when Oni could not have taken the request at all (connection refused, or no such endpoint): if Oni took it and failed, it is never run a second time locally. `STAGE_HOTKEY_VIA_ONI=0` forces the local router; `ONI_URL` points at a different Oni (default `http://127.0.0.1:8000`).
+* **When Oni isn't running** (or hasn't been restarted since this landed), the old local router (`src/router.ts`, below) answers, so the hotkey still works. It is used only when Oni could not have taken the request at all (connection refused, or no such endpoint): if Oni took it and failed, it is never run a second time locally. `STAGE_HOTKEY_VIA_ONI=0` forces the local router; `ONI_URL` points at a different Oni (default `http://127.0.0.1:8765`).
 * If Onstage already spoke and drew its answer during the turn, the reply is not read over it.
 
-**The local router (fallback).** A job (it starts with an action, "open", "compute", "write", "find", "organise", "play"…, or names an app as the place: "in Calculator") **starts the agents**; a question about the screen ("how do I…", "what does this do") goes to Onstage. Clear cases are decided by code in 0 ms (`src/router.ts`); an unclear one goes to jev (about 0.5 s), and when jev isn't sure it's treated as a question: explaining never changes anything, acting does.
+**The local router (fallback).** A job (it starts with an action, "open", "compute", "write", "find", "organise", "play"…, or names an app as the place: "in Calculator") **starts the agents**; a question about the screen ("how do I…", "what does this do") goes to Onstage. Clear cases are decided by code in 0 ms (`src/router.ts`); an unclear one goes to Oni (about 1 s), and when Oni isn't sure it's treated as a question: explaining never changes anything, acting does.
 
 Backstage says "On it.", a **widget for each agent** appears in the bottom-right corner (its colour, its app, what it is doing right now, a running clock), and when they finish it reads the results out ("In Calculator: 45 times 12 is 540. …") and shows them on the widgets. Say **stop** to stop them (or use the menu-bar icon).
 
@@ -283,12 +254,6 @@ Hold **Control + Option** and ask out loud, or **tap** it to type. Onstage looks
 * **Cost of the voice.** Half a credit per character. The free plan gives 10,000 credits a month: a 6-step lesson used about 400.
 * The overlay's own windows are kept out of screenshots, and they never take clicks.
 
-| | Sonnet 5.5 (default) | Haiku 5.5 (`EXPLAIN_MODEL=claude-haiku-5-5`) |
-|---|---|---|
-| time to answer (measured) | 3–9 s | 2–5 s |
-| cost per question | ~$0.015–0.02 | ~$0.006–0.008 |
-| 6-step Calculator lesson | every ring correct | one wrong key ringed ("2" for "5") |
-
 Setup: `bash scripts/build-overlay.sh` once (a native Swift menu-bar app, no dependencies). `bun run start` then starts it as well. The first time you hold the hotkey, macOS asks for Microphone and Speech Recognition permission. Tapping to type needs no permission.
 
 ## Run it
@@ -296,12 +261,11 @@ Setup: `bash scripts/build-overlay.sh` once (a native Swift menu-bar app, no dep
 Requirements:
 * macOS 14+ and [Bun](https://bun.sh) 1.4+.
 * [Cua Driver](https://github.com/trycua/cua/tree/main/libs/cua-driver) **0.32.0**, with Accessibility and Screen Recording granted to `CuaDriver.app`.
-* A TypeSafe API key (console.typesafe.ai).
-* An Anthropic API key (optional for jobs, where Claude is only the fallback; needed for Onstage and the LLM comparison).
+* Oni running on this Mac: it does the thinking.
 
 ```sh
 bun install
-cp .env.example .env          # TYPESAFE_API_KEY=...  ANTHROPIC_API_KEY=...
+cp .env.example .env          # optional: ELEVENLABS_API_KEY for the voice
 bash scripts/daemon.sh        # restart the Cua daemon, tuned (also needed once after granting permissions)
 bash scripts/make-signing-identity.sh   # once per Mac: the overlay keeps its permissions across rebuilds
 bun run start                 # Stage (panel + API, it prints the address with its token) AND the overlay (Ctrl+C stops both)
@@ -314,7 +278,6 @@ Or from a terminal:
 bun run src/cli.ts "Clear the calculator and compute 128 times 37 in Calculator"
 bun run src/cli.ts "In TextEdit, write a three item packing list for a weekend hiking trip"
 bun run src/cli.ts "In Safari, look up the University of Hong Kong on Wikipedia and tell me the year it was founded"
-bun run src/cli.ts "... same command ..." --brain llm      # the LLM brain, for comparison
 ```
 
 **Other desktops and full-screen apps work.** An app can sit on another Space, or be full screen on its own, while you work somewhere else: Cua reads and acts in a window by its id, in the background, with no Space switch (measured: a Calculator on another desktop computed 128 × 37 while the Mac stayed on a full-screen Terminal). An app's windows on your current desktop are preferred; with none there, one on another desktop is used. Minimised and hidden windows are on no desktop and are still left out (they are restored first).
@@ -333,16 +296,16 @@ bun run typecheck
 macOS refuses background drags (Cua: `background_unavailable`, measured), so a background agent cannot move files through Finder's GUI. Folder tasks therefore work like this:
 
 * The agent opens the folder in Finder. The planner picks the target folders.
-* **jev decides, file by file, which folder each file goes into**: one cheap, calibrated decision per file. Files it isn't sure about are **left in place, with the reason**.
+* **Oni decides, file by file, which folder each file goes into.** Files it isn't sure about are **left in place, with the reason**.
 * The moves are file-system calls, **marked "scripted" in the log and the panel**. Rules:
   * confined to that one folder (inside your home folder, never hidden or system folders);
   * never delete, never overwrite;
   * every move is written to `runs/<run>/undo-<task>.sh`.
 * Done is checked against the file system itself, not by an LLM reading the screen.
 
-Measured on a 10-file sandbox:
-* "by type": 10/10 sorted, 13.5 s, 10 jev decisions for **$0.00025**.
-* "into School, Money and Hackathon": 7 placed and 3 left in place with reasons (e.g. "todo.txt: unsure, confidence 0.26"), $0.00024.
+Measured on a 10-file sandbox (October, with the paid classifier):
+* "by type": 10/10 sorted, 13.5 s, 10 decisions.
+* "into School, Money and Hackathon": 7 placed and 3 left in place with reasons (e.g. "todo.txt: unsure, confidence 0.26").
 
 ## Safety and robustness rules (in code, not prompts)
 
@@ -381,27 +344,27 @@ Measured on a 10-file sandbox:
 * **Save / Open panels** (a browser's "This page wants to save", a document's Save As): a `save_dialog` step (`src/savedialog.ts`), text = a folder or a full file path. Done in code because the panel is its own window that Cua will not attribute to the app's main one, its file rows have no Press action, and its name field holds a suggested name: real clicks down from the sidebar through each folder row (scrolling long lists), a triple-click and a paste for the name, Return sent to the panel's own window (a physical click on Save if Return does nothing), then a check that the file really appeared on disk. Cmd+Shift+G is not used: browsers own that chord (Brave: Find Previous). The folder must be under the home folder and exist; a Replace prompt is reported and never confirmed. A goal that names a Save panel and an absolute path compiles to this step with no model call (`savePanelPlan`). A panel whose controls are NOT in the accessibility tree (a sandboxed app's panel service, e.g. Outlook's Attach File: Cua says `ax_window_unresolved`) is driven by keys instead, Open panels only: Cmd+Shift+G to the panel's window, the pasted absolute path, Return (twice at most); success is the panel's window closing, and the choice itself cannot be read back. A goal with a dropdown ("menu item", "dropdown") brings its app forward before it starts, because a dropdown opened in the background is shut by fronting the app later; its entries are picked with the AX `pick` action (an AXPress or a pixel click on Outlook's does nothing). A window that cannot be read after an action because the app opened a panel counts as a finished step.
 * An app with **two or more windows** may refuse background key presses; clicks and typing still work.
 * **Pop-ups, date pickers and menus** are separate windows that the agent can't see yet (for example, Reminders' due-date picker).
-* jev decides well when the step is clear (a plan step to ground). Without a plan, multi-step sequences such as typing digits one by one confuse it, which is why the LLM plans once.
-* The verifier checks in code first, then jev, then Claude for borderline cases. It is strict, but it is not a mathematical proof.
+* The verifier checks in code first, then asks Oni. It is strict, but it is not a mathematical proof.
 * The click guards **fail closed**: a legitimate "Allow", "Reset", "Post" or "Buy $9.99" is refused unless the command asks for it (a price must be in the command). A dialog macOS shows as its own window (not a sheet) isn't seen by the Enter check.
 * Send intent needs a recipient that looks like one (a Name, a number, an @handle, "my mum", "the team"): "message mohit hi" in lower case is refused (say or type the name capitalised).
 * TextEdit tasks write into a fresh scratch document in `scratch/`, never into your files.
-* **Phone runs** (iPhone Mirroring) take over the Mac's screen while they work, cost a screenshot and a Sonnet call per
-  turn, and their stop before a payment is the model's instruction only (the mirrored screen has no labels to check).
+* **Phone runs** (iPhone Mirroring) take over the Mac's screen while they work, and their stop before a payment is the model's instruction only (the mirrored screen has no labels to check).
   There is no press-and-hold.
 
 ## Layout
 
-* `overlay/Overlay.swift`: the overlay (hotkey, buddy, drawings, voice, agent widgets); `src/router.ts`: job or question; `src/explain.ts`: capture, Claude vision, snapping to exact frames, lessons; `src/voice.ts`: ElevenLabs voice; `src/results.ts`: agents' answers for widgets and voice
+* `overlay/Overlay.swift`: the overlay (hotkey, buddy, drawings, voice, agent widgets); `src/router.ts`: job or question; `src/explain.ts`: capture, the question, snapping to exact frames, lessons; `src/voice.ts`: ElevenLabs voice; `src/results.ts`: agents' answers for widgets and voice
 
 ```
 src/manager.ts    dispatcher (command → tasks) and the agent manager (one coloured agent per app, in parallel)
 src/loop.ts       one agent, one task: observe → perceive → decide → gate → act → verify
-src/decide.ts     JevBrain (TypeSafe), LlmBrain (Claude, for comparison), ClaudeHelper (plan / write / verify)
+src/pilot.ts      one question per screen: what next, or done
+src/decide.ts     the other questions (which one, plan, write, verify, read a picture)
+src/helper.ts     what code answers before Oni is asked
 src/perceive.ts   accessibility elements → ≤40 ranked controls + the text on screen
 src/apps.ts       find the app, open its window in the background (scratch documents for TextEdit)
 src/driver.ts     `cua-driver call <tool> '<json>'`, one subprocess per call; revives idle sessions
-src/llm.ts        Claude calls with structured output and cost accounting
+src/mind.ts       asking Oni
 src/server.ts     live panel API + server-sent events;  viewer/index.html  the panel
 src/cli.ts        run a command from the terminal
 tests/            engine tests on a simulated Calculator
@@ -415,7 +378,6 @@ See [`docs/INTEGRATION.md`](docs/INTEGRATION.md). It says which modules are port
 
 * **awlevin/typesafe-computer-use** (MIT): the clicker-loop design.
 * **Cua Driver**, trycua (MIT): background input and session cursors on macOS.
-* **TypeSafe jev**: the classifier.
-* **Claude** (Anthropic): planner, writer, verifier and the comparison brain.
+* **TypeSafe jev**: the classifier that decided the steps until December 2026.
 * **ElevenLabs**: the spoken voice in Onstage (free plan, which requires this credit).
 

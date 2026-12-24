@@ -27,16 +27,16 @@ Type each prompt into the panel (`bun run start`, http://127.0.0.1:3000) or run 
 |---|---|---|---|
 | 1 | `Clear the calculator and compute 128 times 37` | compiled plan, no LLM; restores a minimised window | 4,736 · ~12 s · no LLM |
 | 2 | `In Calculator, what is 15% of 2480?` | percent compiler | 372 · no LLM |
-| 3 | `In Calculator add 250 and 175, then subtract 80` | no compiler covers it: jev works alone | 345 · no LLM |
-| 4 | `In Safari, look up the University of Hong Kong on Wikipedia and tell me the year it was founded` | search URL compiler + jev picks the answer line | 1911 · ~9 s · no LLM |
+| 3 | `In Calculator add 250 and 175, then subtract 80` | no compiler covers it: Oni is asked per screen | 345 · no LLM |
+| 4 | `In Safari, look up the University of Hong Kong on Wikipedia and tell me the year it was founded` | search URL compiler + Oni reads the answer | 1911 · ~9 s · no LLM |
 | 5 | `In Safari find how tall Lion Rock in Hong Kong is` | Google search + answer extraction | 495 m · ~8 s · no LLM |
 | 6 | `open the claude dashboard and typesafe dashboard in a new brave window` | known sites, new window, tabs counted in code | 2 tabs · ~7 s · no LLM |
 | 7 | `In TextEdit write 'Demo at 3pm in the Main Building'` | explicit text, scratch document | ~4 s · no LLM |
 | 8 | `In TextEdit write a three item packing list for a weekend hike` | creative text: the LLM writes it (1 call) | 3 lines |
 | 9 | `In Finder, organise the files in ~/backstage-test/by-type into folders by type` | scripted moves, undo script, file-system check | 10 files into Documents / Images / Text / Spreadsheets |
-| 10 | `In Finder, sort ~/backstage-test/by-name into folders called Lectures, Assignments and Receipts` | jev classifies each file; unsure files stay put, with a reason | 6 moved, `team photo.png` left |
+| 10 | `In Finder, sort ~/backstage-test/by-name into folders called Lectures, Assignments and Receipts` | Oni places each file; unsure files stay put, with a reason | 6 moved, `team photo.png` left |
 | 11 | `Compute 45 times 12 in Calculator, and in TextEdit write 'Results coming soon', and in Safari find the population of Hong Kong` | three agents in parallel (Mint, Red, Blue) | 540 · text · ~7.5 million |
-| 12 | `Open YouTube in Safari and play the first video on the home page` | nothing compiles past "open": jev, with the LLM on demand | a video plays · ~23 s · LLM ×4 |
+| 12 | `Open YouTube in Safari and play the first video on the home page` | nothing compiles past "open": Oni per screen | a video plays · ~23 s · LLM ×4 |
 | 13 | `make a seven day japan itinerary from hong kong and make a word doc about it` | creative text (1 LLM call) in a TextEdit scratch document, then saved as a real .docx in code (textutil, read back) and opened in Word | `~/Documents/Backstage/….docx` · ~15 s |
 
 Finder tasks only touch the folder named in the prompt (inside your home folder, never hidden folders or Library). They never delete or overwrite, and each run writes an undo script under `runs/<run>/`.
