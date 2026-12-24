@@ -1897,3 +1897,13 @@ took 5.8 s the first time and a picture 3.7 s.
 Live since the same day. Checked through the running backend: a web job of two steps in Brave, right in 3.3 s; explaining a picture; sorting six file names.
 The same run found an older bug: a page that could not be read after it was opened was reported as done, "a panel is open". It is waited for longer now, and
 otherwise reported as failed. Not checked live: a job on the iPhone, and speaking to it.
+
+## 126. A new window is known at once (2026-12-24)
+
+The records of two days said where to look. Tokens are fine: ordinary turns are nearly all cached, and Oni's small jobs are 1% of the use. But 11 web jobs had
+failed with "could not read the Brave Browser window" right after they opened a page. A window on another desktop is not in the app's
+list, so the helper tried element numbers from the last one it knew. After some hours of browsing the new window is hundreds of thousands of numbers further; the
+search takes up to 30 s, the job gave up after 8.
+
+macOS tells of each window as it is made, on every desktop, and hands it over. The helper listens now, for all running apps. A helper that knew no number at all read
+a new window behind another desktop in 49 ms. The search is still there for windows that are older than the helper.

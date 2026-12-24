@@ -211,6 +211,27 @@ func survey(_ pid: pid_t, from: UInt64, for wanted: CGWindowID = 0) {
   }
 }
 
+/** macOS tells of every window as an app makes it, also on another Space, and hands over the window itself: nothing to search for.
+ * Trying numbers is left for windows that were there before this helper was. */
+var watched: [pid_t: AXObserver] = [:]
+func watch(_ pid: pid_t) {
+  guard stored({ watched[pid] == nil }) else { return }
+  var o: AXObserver?
+  guard AXObserverCreate(pid, { _, w, _, _ in
+    var id: CGWindowID = 0, pid: pid_t = 0
+    AXUIElementSetMessagingTimeout(w, 0.2)
+    guard _AXUIElementGetWindow(w, &id) == .success, id != 0 else { return }
+    stored { foundElsewhere[id] = w }
+    if AXUIElementGetPid(w, &pid) == .success { seen(pid, number(w)) }
+  }, &o) == .success, let o else { return }
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 0.5)
+  // an app that is only just starting refuses: it is asked again when it is first read
+  guard AXObserverAddNotification(o, app, kAXWindowCreatedNotification as CFString, nil) == .success else { return }
+  guard stored({ if watched[pid] != nil { return false }; watched[pid] = o; return true }) else { return }
+  CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+}
+
 /// the agent's window
 func window(_ t: Target, _ app: AXUIElement) -> AXUIElement? {
   ((attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []).first(where: { t.isTargetWindow($0) }) ?? elsewhere(t)
@@ -415,6 +436,7 @@ func handle(_ r: [String: Any]) {
     guard let pid = (r["pid"] as? NSNumber)?.int32Value, let id = (r["windowId"] as? NSNumber)?.uint32Value, id != 0 else { return done(false, ["error": "bad request"]) }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 1.0)
+    watch(pid)
     let t = Target(pid: pid, rect: .zero, role: "", label: "", windowId: id, winFrame: nil, winTitle: nil)
     guard let win = window(t, app) else { return done(false, ["error": "window not found"]) }
     let got = read(win, budget: num("budget") > 0 ? num("budget") : 2500)
@@ -601,8 +623,22 @@ reply(["ready": true, "trusted": AXIsProcessTrusted()])
 for a in NSWorkspace.shared.runningApplications where (a.bundleIdentifier ?? "").range(of: "brave|chrome|edgemac|vivaldi|safari$", options: [.regularExpression, .caseInsensitive]) != nil {
   if a.activationPolicy == .regular { survey(a.processIdentifier, from: known(a.processIdentifier)) }
 }
-let work = DispatchQueue(label: "fastlane", attributes: .concurrent)
-while let line = readLine() {
-  guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
-  work.async { handle(d) }
+let news = NSWorkspace.shared.notificationCenter
+_ = news.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: nil) { n in
+  if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a.activationPolicy == .regular { watch(a.processIdentifier) }
 }
+_ = news.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: nil) { n in
+  if let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { _ = stored { watched.removeValue(forKey: a.processIdentifier) } }
+}
+DispatchQueue.global().async { for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular { watch(a.processIdentifier) } }
+
+// the requests are read beside the main thread, which waits for news of windows
+let work = DispatchQueue(label: "fastlane", attributes: .concurrent)
+Thread.detachNewThread {
+  while let line = readLine() {
+    guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+    work.async { handle(d) }
+  }
+  exit(0) // Stage has gone
+}
+RunLoop.main.run()
