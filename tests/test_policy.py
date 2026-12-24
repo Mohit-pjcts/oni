@@ -113,6 +113,9 @@ def test_email_routes_ask_and_ordinary_actions_run():
             assert decide("Bash", {"command": command}, s).kind == "ask", command
         assert decide("mcp__oni__backstage", {"tasks": [{"app": "Brave", "goal": "Send an Instagram DM saying my email is a@b.c"}]}, s).kind == "allow"
         assert decide("mcp__oni__backstage", {"tasks": [{"app": "Oni", "goal": "Click Approve"}]}, s).kind == "deny"
+        for app, to, kind in (("Brave", "robin", "allow"), ("Brave", "a@b.c", "ask"), ("Mail", "Robin", "ask")):
+            task = {"app": app, "goal": "Open the chat and send this", "message_to": to, "message_text": "hi"}
+            assert decide("mcp__oni__backstage", {"tasks": [task]}, s).kind == kind, (app, to)
 
 
 def test_stage_email_address_without_a_named_mail_app():

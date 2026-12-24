@@ -281,7 +281,9 @@ def _stage_goals(bare: str, tool_input: dict[str, Any]) -> list[tuple[str, str]]
         tasks = tool_input.get("tasks") or []
         if not isinstance(tasks, list):
             return []
-        return [(str(t.get("app") or ""), str(t.get("goal") or "")) for t in tasks if isinstance(t, dict)]
+        # who a message goes to counts as part of the goal: an address there is an email like one in the sentence
+        return [(str(t.get("app") or ""), str(t.get("goal") or "") + (f" . Send it, write to {t['message_to']}" if t.get("message_to") else ""))
+                for t in tasks if isinstance(t, dict)]
     if bare == "iphone":
         return [("", str(tool_input.get("goal") or ""))]
     if bare == "form_press":

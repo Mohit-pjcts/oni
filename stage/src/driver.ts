@@ -1,6 +1,7 @@
 // CliDriver: every action is one `cua-driver call <tool> '<json>'` subprocess.
 // Why a subprocess per call: ~0.02 s overhead, every call is its own daemon connection (so two agents observe in
 // parallel), it survives daemon restarts, and every logged call can be pasted into a terminal and replayed.
+import { TEXT_INPUT } from "./perceive.ts";
 import { MESSAGE_FIELD } from "./compile.ts";
 import type {
   ActionResult, AppInfo, AxElement, Channel, Driver, DriverErrorCode, AgentName, Observation, Rect, WindowRaw, WindowRef,
@@ -120,11 +121,12 @@ export function fromFastRead(r: FastRead): { elements: AxElement[]; markdown: st
     const search = e.r === "AXTextArea" && page.has(i) && (e.t ?? "").length <= 60 && /\bsearch\b/i.test(e.t ?? "") && !MESSAGE_FIELD.test(e.t ?? "");
     const role = number ? "AXTextField" : search ? "AXSearchField" : e.r;
     const value = e.v ?? e.h; // an empty field shows its prompt
+    const own = e.t ?? e.n; // a field without a name is called by its prompt, also when something is in it (live: Instagram's message box)
     const flat = (s: string) => s.replace(/\s*\n\s*/g, " ");
     lines.push(`${"  ".repeat(e.d)}- ${e.x ? "" : `[${i}] `}${e.r}${e.t ? ` "${flat(e.t)}"` : ""}${value ? ` = "${flat(value)}"` : ""}${e.n ? ` (${flat(e.n)})` : ""}`);
     if (e.x) return;
     elements.push({
-      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role, ...(role === e.r ? {} : { native: e.r }), label: e.t ?? e.n ?? (number ? undefined : e.v), value,
+      index: i, parent: e.p, depth: e.d, token: `fast:${r.snap}:${i}`, role, ...(role === e.r ? {} : { native: e.r }), label: own || (TEXT_INPUT.has(role) && e.h ? e.h : own ?? (number ? undefined : e.v)), value,
       frame: e.f ? { x: e.f[0], y: e.f[1], w: e.f[2], h: e.f[3] } : undefined, actions: e.a,
     });
   });

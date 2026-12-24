@@ -11,7 +11,8 @@ export class ChatError extends Error {
 }
 export function fail(code: Code): never { throw new ChatError(code); }
 export const hash = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-export const key = (s: string) => s.trim().normalize("NFC").toLowerCase();
+/** NFKC: a name in decorative letters ("𝖆𝖓𝖌𝖆𝖉") is the same name */
+export const key = (s: string) => s.trim().normalize("NFKC").toLowerCase();
 const accountKey = (s: string) => key(s).replace(/^@/, "");
 const label = (e: AxElement) => (e.label || e.value || "").replace(/[\u200e\u200f]/g, "").trim();
 const composer = /^(?:(?:type|write|send|compose) (?:a )?)?(?:imessage|text message|message)(?:\.{3}|…)?$/i;

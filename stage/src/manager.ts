@@ -18,7 +18,7 @@ import { hasOwnWindow, NoExtension, type OniWindows } from "./windows.ts";
 
 export { folderIn }; // kept here too: callers and tests import it from the planner
 
-export interface PlannedTask { app: string; goal: string; url?: string }
+export interface PlannedTask { app: string; goal: string; url?: string; message?: { to: string; text: string } }
 
 const COMMON_APPS = ["Calculator", "TextEdit", "Safari", "Notes", "Reminders", "Calendar", "Finder", "System Settings", "Maps", "Music", "Weather", "Stocks"];
 
@@ -248,6 +248,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
     agent: AGENT_NAMES[(i + (o.agentOffset ?? 0)) % AGENT_NAMES.length]!,
     app: t.app,
     goal: t.goal,
+    ...(t.message ? { message: t.message } : {}),
     brain: "oni",
     status: "queued",
     steps: 0,

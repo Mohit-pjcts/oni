@@ -62,6 +62,7 @@ const MAX_COMMAND = 2000;
 const MAX_TASKS = 8;
 const MAX_APP = 80;
 const MAX_GOAL = 1000;
+const MAX_MESSAGE = 4000;
 const MAX_PURPOSE = 300;
 // /api/look: the most it hands back, and how long the window read may take
 const LOOK_MAX_LINES = 400;
@@ -94,12 +95,13 @@ function sameToken(given: string | null, token: string): boolean {
 }
 
 /** Oni's tasks, checked. The error names the bad item ("tasks[2].goal is empty") so the caller can fix just that one. */
-function parseTasks(raw: unknown): { ok: true; tasks: { app: string; goal: string }[] } | { ok: false; error: string } {
+type AskedTask = Pick<PlannedTask, "app" | "goal" | "message">;
+export function parseTasks(raw: unknown): { ok: true; tasks: AskedTask[] } | { ok: false; error: string } {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_TASKS) return { ok: false, error: `tasks must be a list of 1 to ${MAX_TASKS} {app, goal}` };
-  const tasks: { app: string; goal: string }[] = [];
+  const tasks: AskedTask[] = [];
   for (const [i, item] of raw.entries()) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return { ok: false, error: `tasks[${i}] must be {app, goal}` };
-    const row = { app: "", goal: "" };
+    const row: AskedTask = { app: "", goal: "" };
     for (const [key, max] of [["app", MAX_APP], ["goal", MAX_GOAL]] as const) {
       const v = (item as Record<string, unknown>)[key];
       if (v !== undefined && v !== null && typeof v !== "string") return { ok: false, error: `tasks[${i}].${key} must be text` };
@@ -107,6 +109,12 @@ function parseTasks(raw: unknown): { ok: true; tasks: { app: string; goal: strin
       if (!text) return { ok: false, error: `tasks[${i}].${key} is empty` };
       if (text.length > max) return { ok: false, error: `tasks[${i}].${key} is too long (max ${max} characters)` };
       row[key] = text;
+    }
+    const m = (item as Record<string, any>).message;
+    if (m !== undefined && m !== null) {
+      const to = typeof m.to === "string" ? m.to.trim() : "", text = typeof m.text === "string" ? m.text.trim() : "";
+      if (!to || !text || to.length > MAX_APP || text.length > MAX_MESSAGE) return { ok: false, error: `tasks[${i}].message must be {to, text}: who gets it and its exact words (max ${MAX_MESSAGE} characters)` };
+      row.message = { to, text };
     }
     tasks.push(row);
   }
@@ -630,7 +638,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         if (!b || (b.command === undefined && b.tasks === undefined)) return json({ ok: false, error: "send {command: string} or {tasks: [{app, goal}]}" }, 400);
         if (b.command !== undefined && b.tasks !== undefined) return json({ ok: false, error: "send {command} or {tasks}, not both" }, 400);
         let command = "";
-        let asked: { app: string; goal: string }[] | undefined;
+        let asked: AskedTask[] | undefined;
         if (b.tasks !== undefined) {
           const parsed = parseTasks(b.tasks);
           if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
@@ -674,7 +682,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           plan = asked.map((t, i) => {
             const app = found[i]!.name;
             const url = app === "Finder" ? folderIn(t.goal) : undefined;
-            return url ? { app, goal: t.goal, url } : { app, goal: t.goal };
+            return { ...t, app, ...(url ? { url } : {}) };
           });
           command = tasksCommand(purpose, plan);
           // the await above let other requests in: look again, with nothing awaited between here and `busy = true`

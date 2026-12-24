@@ -195,6 +195,8 @@ export interface Task {
   llmCalls: string[];
   decideMs: number[];
   now?: string;
+  /** a message this task sends: to whom, and its exact words. Given by Oni, so neither is read out of the goal's sentence */
+  message?: { to: string; text: string };
   /** the page or folder the task was started on: it is open already, so a plan never starts by searching the web for it */
   startUrl?: string;
   /** the window the agent works in (for the live preview in its widget) */

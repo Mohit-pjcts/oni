@@ -81,6 +81,14 @@ function unquoteWhole(text: string): string {
   return text;
 }
 
+/** The goal without what it only says ABOUT the screen: a bracket that describes ("(display name X, latest message 'Yes')") and a
+ * quoted prompt ("the grey 'Message...'"). Live, both were taken for the message to send. Text after "that says:" is never touched. */
+const ASIDE = /\((?=[^()]*\b(?:latest|last|header|headed|display|account|named?|called|placeholder|showing|incoming|preview)\b)[^()]*\)|["“'‘](?:type a |write a |send a )?message(?:\.{3}|…)["”'’]/gi;
+export function withoutAsides(goal: string): string {
+  const given = markedTexts(goal);
+  return goal.replace(ASIDE, (m, at: number) => given.some((t) => at >= t.start && at < t.end) ? m : " ");
+}
+
 /**
  * The text a goal gives to type. Oni now writes the goal itself, so the order goes from most to least exact:
  * a titled list; text after a marker with a colon ("create a note that says: I'll call Mum's phone": everything after
@@ -89,7 +97,8 @@ function unquoteWhole(text: string): string {
  * without a colon ("saying hello"). Both marker forms end at the next CLAUSE_JOIN, so in a merged goal ("create a note
  * that says: hi Then: delete the draft") only the clause's own text is typed: "hi".
  */
-export function explicitText(goal: string): string | null {
+export function explicitText(whole: string): string | null {
+  const goal = withoutAsides(whole);
   const listed = titledList(goal);
   if (listed) return listed;
   const first = markedTexts(goal)[0];
@@ -162,7 +171,8 @@ const PERSON_VERB = /^(?:send|write|drop|message|text|dm|call|ring|answer)\s+(?=
  *  that opens a sentence: "Message Sohan hi"), never a place or an app ("go to Direct Messages", "go to Instagram") or an
  *  address, and never a name inside the text the goal hands over to type ("… that says: call Mum"). "Open WhatsApp,
  *  message Sohan "hi"" -> quoted ["hi"], names ["Sohan"], targets ["Sohan"]. */
-export function goalValues(goal: string): { quoted: string[]; names: string[]; targets: string[] } {
+export function goalValues(whole: string): { quoted: string[]; names: string[]; targets: string[] } {
+  const goal = withoutAsides(whole);
   const QUOTE = /["“]([^"”]{1,300})["”]|(?<=^|[\s:(,])['‘]([^'’]{2,300})['’](?=$|[\s,.!?:;)])/g;
   const quoted = [...goal.matchAll(QUOTE)].map((q) => (q[1] ?? q[2])!.trim()).filter(Boolean);
   // a clause join is a sentence break: left in, its capital "Then" joins the name before it ("message Sohan Then: …" gave
@@ -200,7 +210,7 @@ export function goalValues(goal: string): { quoted: string[]; names: string[]; t
       if ((SEND_VERB.test(before) && SENT_AFTER.test(after)) || (PICK_VERB.test(before) && CONVERSATION_AFTER.test(after))) return true;
     }
     return false;
-  }).filter((v) => !URL_LIKE.test(v) && !NOT_A_PERSON.test(v.trim()));
+  }).filter((v) => !URL_LIKE.test(v) && !NOT_A_PERSON.test(v.trim()) && !/^I(?:['’](?:m|ll|ve|d))?\b/.test(v)); // "send the message I'm coming"
   return { quoted, names, targets };
 }
 

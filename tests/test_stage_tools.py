@@ -79,6 +79,15 @@ async def test_backstage_runs_and_reports(tmp_path, monkeypatch):
                                     "chat": "", "keep": False, "front": False}
 
 
+async def test_a_message_goes_to_stage_as_who_and_what(tmp_path, monkeypatch):
+    stage = FakeStage({("POST", "/api/run"): {"ok": True, "runId": "r1"}, ("GET", "/api/runs/r1"): {"ok": True, "run": DONE_RUN}})
+    server = await server_with(tmp_path, monkeypatch, stage)
+    task = {"app": "Brave Browser", "goal": "Send it in Instagram"}
+    await call(server, "backstage", tasks=[task | {"message_to": "robin ", "message_text": "I'm coming"}])
+    assert stage.calls[0][2]["tasks"] == [task | {"message": {"to": "robin", "text": "I'm coming"}}]
+    assert "both message_to and message_text" in await call(server, "backstage", tasks=[task | {"message_text": "hi"}])
+
+
 async def test_backstage_busy_waits_then_retries_and_reports_unknown_apps(tmp_path, monkeypatch):
     busy = {"ok": False, "busy": True}
     stage = FakeStage({("POST", "/api/run"): [busy, {"ok": True, "runId": "r1"}], ("GET", "/api/state"): [{"app": "stage", "busy": True}, {"app": "stage", "busy": False}],

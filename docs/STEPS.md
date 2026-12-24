@@ -1907,3 +1907,18 @@ search takes up to 30 s, the job gave up after 8.
 
 macOS tells of each window as it is made, on every desktop, and hands it over. The helper listens now, for all running apps. A helper that knew no number at all read
 a new window behind another desktop in 49 ms. The search is still there for windows that are older than the helper.
+
+## 127. A message is given, not guessed (2026-12-24)
+
+"Tell him I'm coming", with the Instagram chat open in Brave, failed four times. Nothing was sent. Three causes, all in Stage:
+
+- An empty box shows its prompt ("Message..."). macOS says that it is a prompt; Stage threw the difference away and took it for the user's own draft.
+- Who and what were read out of Oni's sentence. "(display name X, latest message 'Yesssir')" made "Yesssir" both the person and the text to send.
+- The name stood there in decorative letters, which counted as other letters.
+
+A task that sends a message now carries `message_to` and `message_text`. Stage types these words and nothing else, only in a conversation headed with that name,
+and tells whoever reads a failure when the message did go out, so that it is not sent twice. That it was sent is seen in code: the box is empty and the words stand in the
+conversation. An address in `message_to` asks first like any email. Goals without the fields are still read, minus what they only say about the screen.
+
+Checked with a practice page made like Instagram's chat, in Oni's own Brave window, through Stage's real code: right chat, right words, sent once. In a Safari window
+in the background the words did not land in such a box; the job said that it failed. No real message was sent for the test.

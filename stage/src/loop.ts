@@ -144,9 +144,12 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const uncertainTyped = new Set<string>(); // field|text whose insert may or may not have happened
   const retriedTyping = new Set<string>(); // ... and was retried once already
   const live = ctx.live;
-  let sendAsked = sendIntent(task.goal);
+  const message = task.message;
+  /** who the goal is to reach: given with a message, else read out of the goal's sentence */
+  const whom = () => message ? [message.to] : goalValues(task.goal).targets;
+  let sendAsked = !!message || sendIntent(task.goal);
   /** "send a message that says: hi" -> "hi": a goal that sends a message is not done until this task has sent one */
-  const messageOf = () => sendAsked && /\b(message|dm|chat|conversation|whatsapp|instagram|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
+  const messageOf = () => message ? message.text : sendAsked && /\b(message|dm|chat|conversation|whatsapp|instagram|text)\b/i.test(task.goal) ? explicitText(task.goal) : null;
   let sendText = messageOf();
   let messageSent = false;
   // a text field is known by its POSITION, and what it is for by the FIRST label it had: some apps rename a field to
@@ -217,7 +220,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     if (frontedFrom) { void (ctx.saveDeps?.front ?? macFront).restore(frontedFrom.app).catch(() => undefined); frontedFrom = undefined; }
     task.seconds = (performance.now() - t0) / 1000;
     task.status = code ? "failed" : "done";
-    if (code) task.exception = { code, reason };
+    if (message && messageSent && !code) answer = `sent to ${message.to}: "${message.text}"`;
+    // whoever reads the failure must not send it a second time
+    if (code) task.exception = { code, reason: message && messageSent ? `the message to ${message.to} WAS sent, do not send it again (${reason})` : reason };
     // a model that cannot be reached says nothing about the way that was taken
     const wrongWay = !!code && code !== "stopped" && code !== "error";
     if (wrongWay) trail?.failed();
@@ -235,7 +240,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const begun = searches()?.address(searching);
   const wasAt = new Set<string>();
   // never for a message, or a folder's files: those are decided on what is there now
-  const trail = ctx.routes && !live && !sendIntent(task.goal) && !PRIVATE_APPS.test(task.app) ? ctx.routes.start(task.app, task.goal) : undefined;
+  const trail = ctx.routes && !live && !message && !sendIntent(task.goal) && !PRIVATE_APPS.test(task.app) ? ctx.routes.start(task.app, task.goal) : undefined;
   const prev: string[] = [];
   const tried: string[] = [];
   let lastSig = "";
@@ -299,7 +304,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const r = await helper.plan(task.goal, task.app, screen, items, why, files);
     task.counts.helperCalls++;
     task.cost.helperUsd += r.costUsd;
-    plan = r.steps;
+    // with a message only the way to its page is taken from the goal's sentence: who and what are given
+    plan = message && !r.steps.every((x) => x.action === "open_url") ? [] : r.steps;
     planPos = 0;
     // several explicit moves -> one sort_into: the cheap classifier decides each file's folder (and may leave unclear ones)
     const moves = plan.filter((s) => s.action === "move_file");
@@ -678,7 +684,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   const siteOpened = () => { try { return new URL(prev[prev.length - 1]?.match(/^open (https?:\/\/\S+)/)?.[1] ?? "").hostname.toLowerCase(); } catch { return undefined; } };
   /** what the pilot is asked about a window */
   const pilotInput = (o: Awaited<ReturnType<Driver["observe"]>>, text: string): PilotInput => ({
-    goal: task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS", siteOpened()) : undefined, history: [...prev], note: pilotNote,
+    goal: message ? `${task.goal}\nTHE MESSAGE: open the conversation with "${message.to}" and send there, once, exactly: ${message.text}` : task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS", siteOpened()) : undefined, history: [...prev], note: pilotNote,
     ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(pilotStrong ? { careful: true } : {}),
   });
   /**
@@ -843,7 +849,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // answer really be on the screen, and a goal that DOES something is not done by what was there before
       if (sendText && !messageSent) wrong("the message has not been sent yet: open the chat with the person, type the message and send it");
       else if (mustCompute(task.goal) && !task.counts.actions) wrong("nothing has been computed yet: the result on the screen is from before, so do the calculation");
-      else if (asksQuestion(task.goal) && (!turn.answer || !groundedIn(turn.answer, task.goal, seen.text.split("\n"), p.items))) wrong(`the answer "${turn.answer.slice(0, 60)}" is not on the screen: find the page that shows it`);
+      else if (!message && asksQuestion(task.goal) && (!turn.answer || !groundedIn(turn.answer, task.goal, seen.text.split("\n"), p.items))) wrong(`the answer "${turn.answer.slice(0, 60)}" is not on the screen: find the page that shows it`);
       else if (!task.counts.actions && notDone === 0 && /\b(add|create|write|type|make|play|fill|compute|calculate|draft|compose)\b/i.test(task.goal) && !asksQuestion(task.goal)) wrong("nothing has been done in this task yet: what is on the screen was there before");
       else {
         const proven = evidenceShown(turn.evidence, `${o.window.title}\n${seen.text}`);
@@ -1001,7 +1007,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const nextStep = planActive() ? plan![planPos] : undefined;
     const p = perceive(obs, task.goal, undefined, nextStep?.target ?? "");
     if (!baseline) baseline = p.screen;
-    const targets = goalValues(task.goal).targets;
+    const targets = whom();
     if (!live && targets.length === 1 && isOpen(obs.elements, targets[0])) {
       reached.add(compact(targets[0]));
       notReached.delete(compact(targets[0]));
@@ -1458,7 +1464,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const low = compact;
       const words = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
       const next = planActive() ? plan![planPos] : undefined;
-      const wanted = next?.action === "click" && next.target ? [next.target] : !planActive() ? goalValues(task.goal).targets : [];
+      const wanted = next?.action === "click" && next.target ? [next.target] : !planActive() ? whom() : [];
       // on screen = a control whose label STARTS with it (a mention inside some message text doesn't count)
       // (a text field counts by its LABEL only: a search box that contains the name doesn't mean the name is shown)
       // ...or exactly one of the agent's own items: an item can be named by the agent itself ("text field (no label)"),
@@ -1708,7 +1714,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       case "click": {
         if (!chosen?.token) { desc = "blocked: no such control"; break; }
         // already the open content (the chat with X is open, X is clicked again): that step is already done
-        if (!piloting && planActive() && plan![planPos]?.action === "click" && goalValues(task.goal).targets.some((t) => compact(t) === compact(chosen.text) || compact(chosen.text).startsWith(compact(t))) && goalValues(task.goal).targets.some((t) => headed(obs, t))) {
+        if (!piloting && planActive() && plan![planPos]?.action === "click" && whom().some((t) => compact(t) === compact(chosen.text) || compact(chosen.text).startsWith(compact(t))) && whom().some((t) => headed(obs, t))) {
           desc = `skipped: '${chosen.text}' is already open`;
           planPos = Math.min(planPos + 1, plan!.length);
           holdPlan = true;
@@ -1807,9 +1813,10 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           break;
         }
         const messageField = MESSAGE_FIELD.test(purpose) && !FIND_FIELD.test(purpose);
-        if (messageField && sendText && (text === undefined || placeholderText(text))) text = sendText;
+        if (messageField && sendText && (message || text === undefined || placeholderText(text))) text = sendText;
+        if (message && messageField && (/^(mail|microsoft outlook|spark|superhuman|airmail)/i.test(task.app) || (BROWSERS.test(task.app) && /\b(gmail|outlook)\b/i.test(obs.window.title)))) return finish("not_achieved", "this is an email, and an email is sent with Oni's email tool, which asks first");
         if (messageField && !sendAsked && !/\b(?:type|write|paste|draft)\b/i.test(task.goal)) { desc = `blocked: '${chosen.text}' is a message field and the goal does not ask to send anything`; break; }
-        { const whoTo = goalValues(task.goal).targets;
+        { const whoTo = whom();
           if (messageField && whoTo.length && !whoTo.some((t) => headed(obs, t))) { desc = `blocked: the conversation on screen is not with ${whoTo.join(" / ")}`; break; } }
         if (text === undefined) {
           const w = await helper.writeText(task.goal, { ...chosen, text: purpose }, p.screen, prev);
@@ -1860,7 +1867,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           holdPlan = true;
           break;
         }
-        if (messageField && goalValues(task.goal).targets.some((t) => norm(t) === norm(typed))) {
+        if (!message && messageField && whom().some((t) => norm(t) === norm(typed))) {
           desc = `blocked: "${typed}" is who to reach, not what to say (it does not go into '${chosen.text}')`;
           break;
         }
@@ -1977,12 +1984,23 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // That works in the background where a Return does not (WhatsApp), and needs no key at all
         if ((r.ok || uncertain(r)) && messageField && sendAsked && landed !== undefined && landed === typed && !signal.aborted) {
           const nowObs = await driver.observe(agent, win);
-          if (goalValues(task.goal).targets.some(t => !headed(nowObs, t))) return finish("not_achieved", "conversation changed");
+          if (whom().some(t => !headed(nowObs, t))) return finish("not_achieved", "conversation changed");
           const sendBtn = nowObs.elements.find((e) => e.role === "AXButton" && e.token && compact(e.label ?? "") === "send");
           if (sendBtn?.token) {
             const sr = await guardedClick(sendBtn.token, sendBtn.label ?? "Send", sendBtn.role, nowObs.elements);
             results.push(sr);
             if (sr.ok || uncertain(sr)) { desc += ", then pressed Send"; justSentAt = step; lastTyped = undefined; messageSent = true; }
+            // gone from the box and standing in the conversation: that is all there is to see, no model has to say so
+            if (message && messageSent) for (let look = 0; look < 6 && !signal.aborted; look++) {
+              await sleep(150);
+              const after = perceive(await driver.observe(agent, win), "");
+              const left = after.items.find((i) => i.role === chosen.role && i.text === chosen.text);
+              if (left && !(left.value ?? "").trim() && after.screen.some((l) => norm(l).includes(norm(typed.slice(0, 120)))) && !p.screen.some((l) => norm(l).includes(norm(typed.slice(0, 120))))) {
+                task.counts.actions++;
+                logStep(desc, results, performance.now() - t1);
+                return finish(null);
+              }
+            }
           }
         }
         break;
@@ -2022,7 +2040,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         // SAFETY: Enter in a message field sends it: only when the goal asks to send something, and only to the one the
         // goal names (the open content's title must be them: measured, a message aimed at "You" sat in another chat)
         const enterIn = isTextInput(chosen) ? chosen : p.items.find((i) => isTextInput(i) && i.state === "filled" && !addressBarOf(i.token, obs.elements));
-        const whoTo = goalValues(task.goal).targets;
+        const whoTo = whom();
         if (k === "return" && enterIn && MESSAGE_FIELD.test(firstLabel.get(fieldKey(obs.elements.find((e) => e.token === enterIn.token))) || enterIn.text) && whoTo.length && !whoTo.some((t) => headed(obs, t))) {
           desc = `blocked: the conversation on screen is not with ${whoTo.join(" / ")}, not sending`;
           notReached.add(compact(whoTo[0]!));
