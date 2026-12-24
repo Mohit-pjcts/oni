@@ -137,7 +137,8 @@ export class CityView {
   private fit() {
     if (!this.model) return;
     const { outline } = this.model.plan, pts = outline.map(([x, z]): [number, number, number] => [x, z < 0 ? 14 : 0, z]), f = this.frameOf(pts, 26, 200);
-    this.far = Math.exp(f.l); Object.assign(this.to, this.frameOf(pts, 26, 200)); this.whole = true;
+    f.l += Math.log(1.1);  // a little further back, so that the harbour, the bridge and the hills are in it
+    this.far = Math.exp(f.l); Object.assign(this.to, f); this.whole = true;
   }
   overview() { this.fit(); this.fly(); }
   /** Close enough to read a building's front, with its foot, its roof and the name on it in the window. */

@@ -5,9 +5,9 @@
 .city-empty { position: absolute; top: 46%; left: 0; width: calc(100% - var(--col)); text-align: center; font-size: var(--text-m); color: var(--ink-2); }
 
 /* A name is print on a small solid tag: readable on any roof, by day and by night. */
-.city-name { position: absolute; left: 0; top: 0; padding: 0.125rem 0.25rem; white-space: nowrap; line-height: 1.3; color: var(--ink); background: var(--tag); border-radius: 3px; opacity: 0; visibility: hidden; transition: opacity 0.16s, visibility 0.16s; will-change: transform; }
+.city-name { position: absolute; left: 0; top: 0; padding: 0.0625rem 0.1875rem; white-space: nowrap; line-height: 1.3; color: var(--ink); background: var(--tag); border-radius: 3px; opacity: 0; visibility: hidden; transition: opacity 0.16s, visibility 0.16s; will-change: transform; }
 .city-name.is-on { opacity: 1; visibility: visible; } button.city-name { pointer-events: auto; } button.city-name:hover { text-decoration: underline; text-underline-offset: 3px; }
-.city-name-space { font-size: 0.9375rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; } span.city-name-space { font-weight: 500; color: var(--ink-2); }
+.city-name-space { font-size: 0.9375rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; } span.city-name-space { font-size: 0.875rem; font-weight: 450; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
 .city-name-tool { font-size: 0.875rem; font-weight: 600; } .city-name-note { font-size: 0.875rem; font-weight: 450; max-width: 17rem; overflow: hidden; text-overflow: ellipsis; }
 .city-name-live { z-index: 2; padding: 0.1875rem 0.4375rem; font-size: 1rem; font-weight: 650; background: var(--raised); border: 1.5px solid var(--mark); border-radius: 5px; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }
 

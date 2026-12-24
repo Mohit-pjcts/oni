@@ -35,7 +35,7 @@
      Stone: warm paper, and an architect's model on it. Magenta means Oni: where it is, what it touches, what it asks. Ochre means
      care. Nothing else is coloured. The city's own colours are in city/look.ts, because they are light and not paint. */
   color-scheme: light;
-  --sea: #f4f1ea; --panel: #fffaf1; --raised: #ffffff; --sunk: #ece6da; --tag: #fffdf8;
+  --sea: #f4f1ea; --panel: #fffaf1; --raised: #ffffff; --sunk: #ece6da; --tag: rgb(255 253 248 / 0.9);
   --ink: #24231f; --ink-2: #514c44;
   --rule: #dcd5c7; --rule-2: #81786b;
   --mark: #970054; --mark-wash: #f6e4ec; --on-mark: #ffffff;
@@ -51,7 +51,7 @@
 /* The same map by night. */
 .dark {
   color-scheme: dark;
-  --sea: #141516; --panel: #1b1c1e; --raised: #26282b; --sunk: #2e3033; --tag: #1b1c1e;
+  --sea: #141516; --panel: #1b1c1e; --raised: #26282b; --sunk: #2e3033; --tag: rgb(27 28 30 / 0.9);
   --ink: #f3f2ed; --ink-2: #bfc1c4;
   --rule: #35383b; --rule-2: #85888d;
   --mark: #ff80bc; --mark-wash: #37262f; --on-mark: #141516;

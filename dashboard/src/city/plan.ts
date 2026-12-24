@@ -8,9 +8,9 @@ export interface NoteIn { id: string; degree: number; size: number; home: boolea
 export interface DistrictIn { id: string; label: string; space: string | null; notes: number[] }
 export interface Building { note: number; x: number; z: number; w: number; d: number; h: number; turn: number; family: Family; fill: number; seed: number }
 export interface District { id: string; label: string; space: string | null; ground: Pt[]; blocks: Pt[][]; x: number; z: number; top: number; notes: number[] }
-export interface CityPlan { buildings: Building[]; districts: District[]; downtown: Pt[]; outline: Pt[]; trees: { x: number; z: number; r: number }[]; half: Pt }
+export interface CityPlan { buildings: Building[]; districts: District[]; downtown: Pt[]; outline: Pt[]; /** the outline with the quay around it */ quay: Pt[]; trees: { x: number; z: number; r: number }[]; half: Pt; /** the mouths of the inlets, and which way a boat in them points */ inlets: { x: number; z: number; heading: number }[] }
 
-const AVENUE = 5.5, PLOT = 9.2, STREET = 3.4, DOWNTOWN = 18_600, DEEP = 1.42;
+const AVENUE = 5.5, PLOT = 9.2, STREET = 3.4, DOWNTOWN = 12_100, DEEP = 1.42;
 
 /** The same number for the same words, between 0 and 1. */
 export function chance(text: string, salt = 0): number {
@@ -49,9 +49,15 @@ export function shrink(p: Pt[], by: number): Pt[] {
 }
 export const inside = (p: Pt[], x: number, z: number) => p.every((a, i) => { const b = p[(i + 1) % p.length]; return (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]) >= -1e-6; });
 
+/** The same for a shape that need not be convex. */
+export const within = (p: Pt[], x: number, z: number) => { let on = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [ax, az] = p[i], [bx, bz] = p[j]; if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) on = !on; } return on; };
+/** The same line with a point at least every `step`. */
+const fine = (p: Pt[], step: number): Pt[] => p.flatMap((a, i) => { const b = p[(i + 1) % p.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n }, (_, k): Pt => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); });
+
 /** A rounded rectangle with the given area. */
+const ROUND = 2.7;
 function outlineOf(size: number): { outline: Pt[]; half: Pt } {
-  const n = 2.7, fill = 3.5, a = Math.sqrt(size / (fill * DEEP)), b = a * DEEP;
+  const n = ROUND, fill = 3.5, a = Math.sqrt(size / (fill * DEEP)), b = a * DEEP;
   const outline = Array.from({ length: 72 }, (_, i): Pt => { const t = (i / 72) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t); return [Math.sign(c) * a * Math.abs(c) ** (2 / n), Math.sign(s) * b * Math.abs(s) ** (2 / n)]; });
   const k = Math.sqrt(size / area(outline));
   return { outline: outline.map(([x, z]): Pt => [x * k, z * k]), half: [a * k, b * k] };
@@ -85,6 +91,44 @@ function share(outline: Pt[], half: Pt, need: number[]): Pt[][] {
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) w[i] = Math.min(w[i], w[j] + ((at[i][0] - at[j][0]) ** 2 + (at[i][1] - at[j][1]) ** 2) * 0.92);
   }
   return cells;
+}
+
+/**
+ * The coast. The plan is made on a plain rounded shape and then bent: the shore swells here and there, one quarter in front becomes a
+ * peninsula, and two avenues that run to the water open into inlets. Everything moves with the ground it stands on, and only
+ * outwards, so no note changes its place among its neighbours and no two buildings come to stand in each other.
+ */
+function coast(outline: Pt[], [a, b]: Pt, cells: Pt[][]) {
+  const out = ([x, z]: Pt) => ((Math.abs(x) / a) ** ROUND + (Math.abs(z) / b) ** ROUND) ** (1 / ROUND);
+  const swell = (t: number) => 0.055 + 0.032 * Math.sin(2 * t + 0.6) + 0.022 * Math.sin(3 * t + 2.2) + 0.15 * Math.exp(-(((t - 1.02) / 0.34) ** 2));
+  // The borders between two districts that end at the water, in front where there is water: the longest on either side of the middle.
+  const ways = cells.slice(1).flatMap((c) => c.flatMap((p, i) => { const q = c[(i + 1) % c.length]; return [[p, q], [q, p]] as [Pt, Pt][]; }))
+    .filter(([p, q]) => out(p) > 0.985 && out(q) < 0.86 && p[1] > b * 0.12 && Math.abs(p[0]) > a * 0.3 && Math.abs(Math.atan2(p[1] / b, -p[0] / a) - 0.63) > (p[0] < 0 ? 0.3 : 0));
+  const cuts = [-1, 1].flatMap((side) => ways.filter(([p]) => p[0] * side > 0).sort((v, w) => Math.hypot(w[0][0] - w[1][0], w[0][1] - w[1][1]) - Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1])).slice(0, 1))
+    .map(([p, q]) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return { p, u: [(q[0] - p[0]) / l, (q[1] - p[1]) / l] as Pt, l: Math.min(l, 85) }; });
+  const bend = (at: Pt, bank?: { cut: number; side: number; rim?: number }): Pt => {
+    let [x, z] = at;
+    cuts.forEach(({ p, u, l }, k) => {
+      const dx = at[0] - p[0], dz = at[1] - p[1], along = dx * u[0] + dz * u[1], across = u[0] * dz - u[1] * dx, side = bank?.cut === k ? bank.side : Math.sign(across);
+      const by = side * 15 * Math.max(0, Math.min(1, 1 - along / l)) ** 0.8 * Math.max(0, 1 - Math.abs(across) / 200) - (bank?.cut === k ? Math.min(bank.rim ?? 0, 15 * Math.max(0, 1 - along / l) ** 0.8) * side : 0); x -= u[1] * by; z += u[0] * by;
+    });
+    const r = Math.max(0, Math.min(1, (out(at) - 0.42) / 0.58)), k = 1 + swell(Math.atan2(at[1] / b, at[0] / a)) * r * r * (3 - 2 * r);
+    return [x * k, z * k];
+  };
+  // The shore itself: along the outline, and at an inlet in on one bank and out on the other.
+  const line = fine(outline, 7), around = (rim: number): Pt[] => { const shore: Pt[] = []; line.forEach((p, i) => {
+    const q = line[(i + 1) % line.length]; { const [x, z] = bend(p), k = 1 + rim / Math.hypot(x, z); shore.push([x * k, z * k]); }
+    cuts.forEach((c, k) => {
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]), t = ((c.p[0] - p[0]) * (q[0] - p[0]) + (c.p[1] - p[1]) * (q[1] - p[1])) / (l * l), off = Math.abs((q[0] - p[0]) * (c.p[1] - p[1]) - (q[1] - p[1]) * (c.p[0] - p[0])) / l;
+      if (t < 0 || t >= 1 || off > 0.5) return;
+      const side = Math.sign(c.u[0] * (p[1] - c.p[1]) - c.u[1] * (p[0] - c.p[0])), at = (d: number): Pt => [c.p[0] + c.u[0] * d, c.p[1] + c.u[1] * d];
+      const step = (d: number) => at(((c.l + rim) * d) / 12 - rim);
+      for (let d = 0; d <= 12; d++) shore.push(bend(step(d), { cut: k, side, rim: rim * 0.4 }));
+      for (let d = 11; d >= 0; d--) shore.push(bend(step(d), { cut: k, side: -side, rim: rim * 0.4 }));
+    });
+  }); return shore; };
+  const inlets = cuts.map((c, k) => { const [x, z] = bend([c.p[0] + c.u[0] * 9, c.p[1] + c.u[1] * 9], { cut: k, side: 0 }); return { x, z, heading: Math.atan2(c.u[1], c.u[0]) }; });
+  return { bend, shore: around(0), quay: around(5.5), inlets };
 }
 
 interface Plot { x: number; z: number; from: number }
@@ -154,6 +198,8 @@ export function planCity(notes: NoteIn[], districts: DistrictIn[]): CityPlan {
     const [x, z] = middle(cells[i + 1]);
     return { id: d.id, label: d.label, space: d.space, ground: shrink(cells[i + 1], AVENUE / 2 - 0.8), blocks: g.blocks, x, z, top, notes: d.notes };
   });
-  return { buildings, districts: done, downtown: shrink(cells[0], AVENUE / 2), outline: shape.outline, trees, half: shape.half };
+  const { bend, shore, quay, inlets } = coast(shape.outline, shape.half, cells), moved = <T extends { x: number; z: number }>(o: T): T => { const [x, z] = bend([o.x, o.z]); return { ...o, x, z }; };
+  return { buildings: buildings.map(moved), trees: trees.map(moved), downtown: fine(shrink(cells[0], AVENUE / 2), 7.5).map((p) => bend(p)), outline: shore, quay, half: shape.half, inlets,
+    districts: done.map((d) => ({ ...moved(d), ground: fine(d.ground, 7.5).map((p) => bend(p)), blocks: d.blocks.map((k) => k.map((p) => bend(p))) })) };
 }
 const rank = (n: NoteIn) => Math.log1p(n.degree) + 1.1 * chance(n.id, 8);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { area, fillOf, heightOf, inside, planCity, type DistrictIn, type NoteIn } from "./plan";
+import { area, fillOf, heightOf, within, planCity, type DistrictIn, type NoteIn } from "./plan";
 
 const sizes = [177, 137, 41, 35, 30, 29, 19, 15, 15, 14, 13, 9, 7, 6, 4, 3];
 function town(counts = sizes) {
@@ -17,15 +17,20 @@ describe("the city's plan", () => {
   it("gives every note one building on its own district's ground", () => {
     expect(plan.buildings.map((b) => b.note).sort((a, b) => a - b)).toEqual(notes.map((_, i) => i));
     const of = new Map(districts.flatMap((d, k) => d.notes.map((n) => [n, k] as const)));
-    for (const b of plan.buildings) expect(inside(plan.districts[of.get(b.note)!].ground, b.x, b.z)).toBe(true);
+    for (const b of plan.buildings) expect(within(plan.districts[of.get(b.note)!].ground, b.x, b.z)).toBe(true);
   });
   it("lets no two buildings stand in each other", () => {
     for (const [i, a] of plan.buildings.entries()) for (const b of plan.buildings.slice(i + 1)) if (Math.abs(a.x - b.x) < 9 && Math.abs(a.z - b.z) < 9) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(Math.max(a.w, a.d, b.w, b.d) * 0.98);
   });
   it("keeps the middle free for downtown", () => {
-    expect(inside(plan.downtown, 0, 0)).toBe(true);
-    expect(area(plan.downtown)).toBeGreaterThan(9_000);
-    for (const b of plan.buildings) expect(inside(plan.downtown, b.x, b.z)).toBe(false);
+    expect(within(plan.downtown, 0, 0)).toBe(true);
+    expect(area(plan.downtown)).toBeGreaterThan(8_000);
+    for (const b of plan.buildings) expect(within(plan.downtown, b.x, b.z)).toBe(false);
+  });
+  it("opens the coast into two inlets that no building stands in", () => {
+    expect(plan.inlets).toHaveLength(2);
+    for (const i of plan.inlets) expect(within(plan.outline, i.x, i.z)).toBe(false);
+    for (const b of plan.buildings) expect(within(plan.outline, b.x, b.z)).toBe(true);
   });
   it("is the same city every time", () => { expect(planCity(notes, districts).buildings).toEqual(plan.buildings); });
   it("stands up to one tiny district, or none", () => {
