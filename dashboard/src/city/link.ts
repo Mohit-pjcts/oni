@@ -1,6 +1,6 @@
-// What ties the conversation to the map. The transcript publishes each turn's steps ("stops"); the map draws the followed turn's
+// What ties the conversation to the city. The transcript publishes each turn's steps ("stops"); the city draws the followed turn's
 // route and a leader from the live line to its place. A module, not React state: it changes on hover and several times a turn,
-// and must outlive both sides (the conversation stays mounted when the map's tab is closed).
+// and must outlive both sides (the conversation stays mounted when the city is closed).
 import { shortTool } from "@/lib/stream";
 
 /** Where a step happened: notes by path or title, or the tool that was used. */
@@ -13,7 +13,7 @@ const listeners = new Set<() => void>();
 let latest: number | null = null, lit: string | null = null, space: string | null = null, pick: ((space: string) => void) | null = null;
 const tell = () => listeners.forEach((f) => f());
 
-export const mapLink = {
+export const cityLink = {
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   publish(r: Route) {
     const old = routes.get(r.id);

@@ -1,27 +1,29 @@
 // Draws the city and moves through it. Knows nothing of React, the chat or the backend: it is given a model and told where Oni is.
 // It draws a frame only while something moves, and none at all once the city has fallen asleep.
 import { BufferAttribute, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, HemisphereLight, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from "three";
-import { settle, type Box, type Line, type Spot, type Tag } from "./labels";
-import { material, shared, type Look } from "./look";
+import type { Look } from "./colours";
+import { settle, type Box, type Line, type Tag } from "./labels";
+import { material, shared } from "./look";
 import type { CityModel } from "./model";
 import type { Family } from "./plan";
 import { scenery, type Scenery } from "./scenery";
-import { FAMILIES, Solid, TOWERS } from "./shapes";
+import { BUILD, FAMILIES, Solid } from "./shapes";
+import { TOWERS } from "./towers";
 import { Trail } from "./trail";
+import { Glide, Names, type Insets, type View } from "./view";
 
 const FOV = 26, ASLEEP = 20, UP = new Vector3(0, 1, 0), RAD = Math.PI / 180;
-export interface Insets { top: number; right: number; bottom: number; left: number }
 interface House { x: number; z: number; w: number; d: number; h: number; turn: number; r: number; mark?: number }
 interface Skin { state: InstancedBufferAttribute; i: number }
-type NameKind = "space" | "tool" | "note" | "live";
-interface Name { key: string; kind: NameKind; text: string; at: [number, number, number]; el: HTMLElement; w: number; h: number; rank: number; on: boolean; first?: number }
 
 const ease = (a: number, b: number, t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 
-export class CityView {
+export class CityView implements View {
   onView: () => void = () => {}; onHand: () => void = () => {}; onNote: (note: number) => void = () => {}; onSpace: (space: string) => void = () => {};
   /** Every frame drawn while the camera flies: how long since the one before, in ms. For the preview's meter. */
   onFrame: ((ms: number, flying: boolean) => void) | null = null;
+  /** This computer cannot keep up with the flights. */
+  onSlow: () => void = () => {};
   /** The line to the chat, in window pixels: names keep off it. */
   lines: Line[] = []; taken: Box[] = [];
 
@@ -30,18 +32,18 @@ export class CityView {
   private trail = new Trail(); private scenes: Scenery | null = null; private links: LineSegments;
   private model: CityModel | null = null; private look: Look;
   private houses: House[] = []; private skins: Skin[] = []; private now_: Float32Array = new Float32Array(0); private want: Float32Array = new Float32Array(0); private stirring = false;
-  private names = new Map<string, Name>(); private spots = new Map<string, Spot>(); private settledAt = 0;
+  private names: Names; private settledAt = 0; private slow = 0;
   private w = 1; private h = 1; private inset: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   // The camera as three springs: what it looks at, and how far it is from it (as a logarithm, so zooming feels even).
-  private at = { x: 0, z: 0, l: Math.log(800) }; private to = { x: 0, z: 0, l: Math.log(800) }; private v = { x: 0, z: 0, l: 0 }; private far = 800; private whole = true;
+  private glide = new Glide(Math.log(800)); private at = this.glide.at; private to = this.glide.to; private far = 800; private whole = true;
   private frame = 0; private last = 0; private clock = 0; private awake = 0; private moving = false; private keep = false; private hidden = false;
   private live: { place: number; tool: boolean } | null = null; private hover = -1;
   private off: (() => void)[] = []; private reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
   static create(host: HTMLElement, tags: HTMLElement, look: Look): CityView { return new CityView(host, tags, look, new WebGLRenderer({ antialias: true, powerPreference: "high-performance" })); }
 
-  private constructor(private host: HTMLElement, private tags: HTMLElement, look: Look, private gl: WebGLRenderer) {
-    this.look = look;
+  private constructor(private host: HTMLElement, tags: HTMLElement, look: Look, private gl: WebGLRenderer) {
+    this.look = look; this.names = new Names(tags);
     gl.setPixelRatio(Math.min(1.5, devicePixelRatio)); gl.toneMapping = NoToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; gl.shadowMap.autoUpdate = false;
     gl.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;touch-action:none;outline:0"; host.appendChild(gl.domElement);
     this.sun.position.set(-260, 330, 190); this.sun.castShadow = true; this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.radius = 2.5; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.35;
@@ -49,7 +51,7 @@ export class CityView {
     this.scene.add(this.sky, this.sun, this.sun.target, this.trail.mesh, this.links);
     this.setLook(look); this.hands();
     const ro = new ResizeObserver(() => this.resize()); ro.observe(host); this.off.push(() => ro.disconnect());
-    const seen = () => { this.hidden = document.hidden; if (!this.hidden) this.wake(1); }; document.addEventListener("visibilitychange", seen); this.off.push(() => document.removeEventListener("visibilitychange", seen));
+    const seen = () => { this.hidden = document.hidden || !this.host.clientWidth; if (!this.hidden) this.wake(1); }; document.addEventListener("visibilitychange", seen); this.off.push(() => document.removeEventListener("visibilitychange", seen));
     this.resize();
   }
 
@@ -82,14 +84,14 @@ export class CityView {
       const own = plan.buildings.filter((b) => b.family === family);
       if (own.length) raise(FAMILIES[family](), own.map((b) => ({ place: b.note, house: { x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, turn: b.turn, r: Math.hypot(b.w, b.d) / 2 }, fill: b.fill, seed: b.seed, light: 0.9 + 0.1 * b.seed, unit: true })));
     }
-    TOWERS.forEach((t, i) => raise(t.build(new Solid()).done(), [{ place: n + i, house: { x: t.x, z: t.z, w: t.r * 2, d: t.r * 2, h: t.top, turn: 0, r: t.r, mark: t.mark }, fill: 0.93, seed: 0.13 + i * 0.07, light: 1.08, unit: false }]));
+    TOWERS.forEach((t, i) => raise(BUILD[t.key](new Solid()).done(), [{ place: n + i, house: { x: t.x, z: t.z, w: t.r * 2, d: t.r * 2, h: t.top, turn: 0, r: t.r, mark: t.mark }, fill: 0.93, seed: 0.13 + i * 0.07, light: 1.08, unit: false }]));
     this.scenes = scenery(plan); this.scenes.group.userData.city = true; this.scene.add(this.scenes.group);
     shared.uHalf.value = Math.max(...plan.half);
     const reach = Math.max(...plan.half) * 1.5, s = this.sun.shadow.camera; s.left = s.bottom = -reach; s.right = s.top = reach; s.near = 20; s.far = 900; s.updateProjectionMatrix();
 
-    this.names.forEach((o) => o.el.remove()); this.names.clear(); this.spots.clear();
-    plan.districts.forEach((d, i) => { if (d.notes.length > 2) this.name(`s:${d.id}`, "space", d.label, [d.x, d.top * 0.4, d.z], 200 - i, d.space ? () => this.onSpace(d.space!) : undefined, d.space ? `Show only ${d.label}` : undefined); });
-    TOWERS.forEach((t, i) => { this.name(`t:${t.key}`, "tool", t.label, [t.x, t.top, t.z], 300 - i).first = t.first; });
+    this.names.clear();
+    plan.districts.forEach((d, i) => { if (d.notes.length > 2) this.names.set(`s:${d.id}`, "space", d.label, [d.x, d.top * 0.4, d.z], 200 - i, d.space ? () => this.onSpace(d.space!) : undefined, d.space ? `Show only ${d.label}` : undefined); });
+    TOWERS.forEach((t, i) => { this.names.set(`t:${t.key}`, "tool", t.label, [t.x, t.top, t.z], 300 - i).first = t.first; });
     this.setLook(this.look); this.fit(); this.settleNow();
   }
   private paint: () => void = () => {};
@@ -106,7 +108,10 @@ export class CityView {
   setInsets(i: Insets) { this.inset = i; this.resize(); if (this.whole) { this.fit(); this.settleNow(); } }
   private get mid() { const i = this.inset; return { x: (i.left + this.w - i.right) / 2, y: (i.top + this.h - i.bottom) / 2, w: Math.max(80, this.w - i.left - i.right), h: Math.max(80, this.h - i.top - i.bottom) }; }
   private resize() {
-    const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    // Another page is open, or the conversation has the whole window: nothing is drawn behind it.
+    if (!w || !h) { this.hidden = true; return; }
+    if (this.hidden && !document.hidden) { this.hidden = false; this.wake(1); }
     if (w !== this.w || h !== this.h) { this.w = w; this.h = h; this.gl.setSize(w, h, false); this.camera.aspect = w / h; this.trail.size(w, h); }
     const m = this.mid; this.camera.setViewOffset(w, h, w / 2 - m.x, h / 2 - m.y, w, h); this.trail.edge(this.inset.right > 40 ? w - this.inset.right + 20 : w, this.gl.getPixelRatio()); this.settledAt = 0; this.wake(0.2);
   }
@@ -158,14 +163,14 @@ export class CityView {
   }
   private leash() { const h = this.model?.plan.half; if (h) { this.to.x = Math.max(-h[0] * 1.3, Math.min(h[0] * 1.3, this.to.x)); this.to.z = Math.max(-h[1] * 1.3, Math.min(h[1] * 1.3, this.to.z)); } }
   private fly() { if (this.reduced.matches) this.settleNow(); this.moving = true; this.behind(); this.wake(ASLEEP); }
-  private settleNow() { Object.assign(this.at, this.to); this.v = { x: 0, z: 0, l: 0 }; this.settledAt = 0; this.wake(0.3); }
+  private settleNow() { this.glide.cut(); this.settledAt = 0; this.wake(0.3); }
 
   // ---- Oni ---------------------------------------------------------------------------------------------------------------
   /** Where Oni is and has been in the message that is shown. `fresh`: this is happening now, so the last hop is drawn as it is made. */
   setOni(route: number[], live: { place: number; tool: boolean; text: string } | null, fresh: boolean) {
     this.live = live;
     this.trail.follow(route.map((p) => this.houses[p]).filter(Boolean).map((o) => new Vector3(o.x + (o.mark ?? 0), o.h + 1, o.z)), this.clock, fresh);
-    if (live) { const o = this.houses[live.place]; this.name("live", "live", live.text, [o.x + (o.mark ?? 0), o.h, o.z], 1000); } else this.drop("live");
+    if (live) { const o = this.houses[live.place]; this.names.set("live", "live", live.text, [o.x + (o.mark ?? 0), o.h, o.z], 1000); } else this.names.drop("live");
     this.settledAt = 0; this.states(); this.wake(ASLEEP);
   }
   /** Buildings between the camera and Oni go nearly clear, judged from where the camera is going. */
@@ -195,20 +200,8 @@ export class CityView {
   }
 
   // ---- names -------------------------------------------------------------------------------------------------------------
-  private name(key: string, kind: NameKind, text: string, at: [number, number, number], rank: number, press?: () => void, hint?: string) {
-    let o = this.names.get(key);
-    if (!o) {
-      const el = document.createElement(press ? "button" : "span"); el.className = `city-name city-name-${kind}`; if (press) { el.addEventListener("click", press); (el as HTMLButtonElement).type = "button"; }
-      if (hint) el.title = hint;
-      this.tags.appendChild(el); o = { key, kind, text: "", at, el, w: 0, h: 0, rank, on: false }; this.names.set(key, o);
-    }
-    o.at = at; o.rank = rank;
-    if (o.text !== text) { o.text = text; o.el.textContent = text; o.w = o.el.offsetWidth; o.h = o.el.offsetHeight; }
-    return o;
-  }
-  private drop(key: string) { const o = this.names.get(key); if (o) { o.el.remove(); this.names.delete(key); this.spots.delete(key); } }
   /** The text size changed: the names have to be measured again. */
-  remeasure() { for (const o of this.names.values()) { o.w = o.el.offsetWidth; o.h = o.el.offsetHeight; } this.settledAt = 0; this.wake(0.2); }
+  remeasure() { this.names.measure(); this.settledAt = 0; this.wake(0.2); }
   private letter() {
     const m = this.model; if (!m) return;
     const unit = this.h / 2 / Math.tan((FOV / 2) * RAD) / Math.exp(this.at.l);  // pixels to a metre in the middle of the view
@@ -226,17 +219,16 @@ export class CityView {
       }
       if (this.hover >= 0 && this.hover < m.notes) wanted.add(`n:${this.hover}`);
       if (this.live) wanted.delete(`n:${this.live.place}`);
-      for (const k of [...this.names.keys()]) if (k.startsWith("n:") && !wanted.has(k)) this.drop(k);
-      for (const k of wanted) { const i = Number(k.slice(2)), o = this.houses[i]; this.name(k, "note", m.names[i], [o.x, o.h, o.z], i === this.hover ? 900 : 100 + o.h, () => this.onNote(i), "Open in Obsidian"); }
+      for (const k of [...this.names.all.keys()]) if (k.startsWith("n:") && !wanted.has(k)) this.names.drop(k);
+      for (const k of wanted) { const i = Number(k.slice(2)), o = this.houses[i]; this.names.set(k, "note", m.names[i], [o.x, o.h, o.z], i === this.hover ? 900 : 100 + o.h, () => this.onNote(i), "Open in Obsidian"); }
       const tower = this.live && this.live.place >= m.notes ? `t:${TOWERS[this.live.place - m.notes].key}` : "", mid = this.mid, tags: Tag[] = [];
-      for (const o of [...this.names.values()].sort((a, b) => b.rank - a.rank)) {
+      for (const o of [...this.names.all.values()].sort((a, b) => b.rank - a.rank)) {
         if (o.key === tower || (o.kind === "space" && unit > 9)) continue;
         const [x, y] = this.see(...o.at), foot = o.kind === "space" || o.kind === "live" ? 0 : this.see(o.at[0], 0, o.at[2] + 5)[1] - y; tags.push({ key: o.key, x, y, w: o.w, h: o.h, over: o.kind === "space", gap: o.kind === "live" ? 18 : 7, foot, first: o.first, avoid: o.kind === "space" || o.kind === "note" ? front : undefined });
       }
-      this.spots = settle(tags, this.taken, this.lines, { x: mid.x - mid.w / 2 - 4, y: mid.y - mid.h / 2 - 4, w: mid.w + 8, h: mid.h + 8 }, this.spots);
-      for (const o of this.names.values()) { const on = this.spots.has(o.key); if (on !== o.on) { o.on = on; o.el.classList.toggle("is-on", on); } }
+      this.names.show(settle(tags, this.taken, this.lines, { x: mid.x - mid.w / 2 - 4, y: mid.y - mid.h / 2 - 4, w: mid.w + 8, h: mid.h + 8 }, this.names.spots));
     }
-    for (const o of this.names.values()) { const s = this.spots.get(o.key); if (!s) continue; const [x, y] = this.see(...o.at); o.el.style.transform = `translate(${(x + s.dx).toFixed(1)}px, ${(y + s.dy).toFixed(1)}px)`; }
+    this.names.move((at) => this.see(...at));
   }
   /** Names move out of the way of a line or marker that has just appeared. */
   makeRoom() { this.settledAt = 0; this.wake(0.05); }
@@ -272,7 +264,7 @@ export class CityView {
       if (!down.moved) { down.moved = true; this.point(-1); this.onHand(); }
       down.x = e.clientX; down.y = e.clientY;
       const d = Math.exp(this.at.l), u = (d * 2 * Math.tan((FOV / 2) * RAD)) / this.h; this.to.x = this.at.x - dx * u; this.to.z = this.at.z - (dy * u) / Math.sin(this.tilt(d)); this.leash();
-      Object.assign(this.at, { x: this.to.x, z: this.to.z }); this.v.x = this.v.z = 0; this.whole = false; this.moving = true; this.wake(ASLEEP);
+      Object.assign(this.at, { x: this.to.x, z: this.to.z }); this.glide.still(); this.whole = false; this.moving = true; this.wake(ASLEEP);
     });
     const up = (e: PointerEvent) => { const was = down; down = null; if (was && !was.moved && e.type === "pointerup") { const r = el.getBoundingClientRect(), i = this.pick(e.clientX - r.left, e.clientY - r.top); if (i >= 0 && this.model && i < this.model.notes) this.onNote(i); } };
     on("pointerup", up); on("pointercancel", up); on("pointerleave", () => { if (!down) this.point(-1); });
@@ -289,11 +281,10 @@ export class CityView {
     const dt = Math.min(0.05, gap / 1000); this.clock += dt; shared.uTime.value = this.clock;
     const flying = this.moving;
     if (this.moving) {
-      // A spring that never overshoots: it can be sent somewhere else half way without a jolt.
-      const w = 5.2, k = Math.exp(-w * dt); let rest = true;
-      for (const c of ["x", "z", "l"] as const) { const d = this.at[c] - this.to[c], q = (this.v[c] + w * d) * dt; this.v[c] = (this.v[c] - w * q) * k; this.at[c] = this.to[c] + (d + q) * k; if (Math.abs(this.at[c] - this.to[c]) > (c === "l" ? 0.0006 : 0.05)) rest = false; }
-      if (rest) { this.moving = false; Object.assign(this.at, this.to); this.settledAt = 0; }
+      if (this.glide.step(dt)) { this.moving = false; this.settledAt = 0; }
     }
+    // Ninety frames of flight at under 20 a second are no hiccup.
+    this.slow = flying && gap > 50 ? this.slow + 1 : Math.max(0, this.slow - 2); if (this.slow > 90) { this.slow = 0; this.onSlow(); return; }
     if (this.stirring) this.stir(dt);
     if (!this.reduced.matches) this.scenes?.move(this.clock);
     const d = Math.exp(this.at.l), p = this.tilt(d); this.camera.position.set(this.at.x, d * Math.sin(p), this.at.z + d * Math.cos(p)); this.camera.lookAt(this.at.x, 0, this.at.z);
@@ -301,5 +292,5 @@ export class CityView {
     const idle = !this.moving && !this.stirring && this.clock > this.awake && this.clock > this.trail.busyUntil + 0.5;
     this.frame = this.hidden || (idle && !(this.keep && !this.reduced.matches)) ? 0 : requestAnimationFrame(this.tick);
   };
-  destroy() { cancelAnimationFrame(this.frame); this.frame = 0; this.hidden = true; this.off.forEach((f) => f()); this.names.forEach((o) => o.el.remove()); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove(); }
+  destroy() { cancelAnimationFrame(this.frame); this.frame = 0; this.hidden = true; this.off.forEach((f) => f()); this.names.clear(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove(); }
 }

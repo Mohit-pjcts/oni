@@ -3,7 +3,7 @@
 import type { AgentGraphData } from "@/api";
 import type { SizedVault } from "@/city/model";
 import { chance } from "@/city/plan";
-import { TOWERS } from "@/city/shapes";
+import { TOWERS } from "@/city/towers";
 
 export interface Data { vault: SizedVault; agents: AgentGraphData; spaces: { id: string; note: string }[] }
 

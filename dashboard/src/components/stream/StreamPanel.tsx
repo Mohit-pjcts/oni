@@ -1,8 +1,8 @@
-// The conversation: Space tabs on top, the one Stream in the middle, the message box below. It lies on the map (see MapStage).
+// The conversation: Space tabs on top, the one Stream in the middle, the message box below. It stands beside the city (see CityStage).
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Search, TriangleAlert, X } from "lucide-react";
 import { InterruptGate } from "@/components/chat/InterruptGate";
-import { mapLink } from "@/components/map/link";
+import { cityLink } from "@/city/link";
 import { IconButton } from "@/components/ui/Button";
 import { Failed, Loading } from "@/components/ui/State";
 import { chatBus } from "@/lib/chatBus";
@@ -68,12 +68,12 @@ export function StreamPanel({ voice, offline = false, onFocus }: { voice?: Voice
   const [careful, setCareful] = useState(false);  // in All, the caution is one line until opened; in its own Space it is said in full
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => { onFocus?.(tab === "all" ? null : tab); mapLink.setSpace(tab === "all" ? null : tab); }, [tab, onFocus]);
-  useEffect(() => { mapLink.reset(); setCareful(false); }, [filter]);
+  useEffect(() => { onFocus?.(tab === "all" ? null : tab); cityLink.setSpace(tab === "all" ? null : tab); }, [tab, onFocus]);
+  useEffect(() => { cityLink.reset(); setCareful(false); }, [filter]);
 
   const select = useCallback((t: string) => { setTab(t); remember(SPACE, t === "all" ? null : t); setQ(null); setSince(null); setSearching(false); }, []);
   useEffect(() => chatBus.on((c) => { if (c.do === "search") setSearching(true); else if (c.do === "space") select(c.id); }), [select]);
-  useEffect(() => { mapLink.onPick(select); return () => mapLink.onPick(null); }, [select]);  // a territory on the map was clicked
+  useEffect(() => { cityLink.onPick(select); return () => cityLink.onPick(null); }, [select]);  // the name of a district was clicked
   const flash = (text: string) => { setNotice(text); setTimeout(() => setNotice((n) => (n === text ? null : n)), 6000); };
 
   // ---- scrolling: stick to the bottom while there, keep position when older messages load above ------------------

@@ -56,11 +56,13 @@ class VaultGraph:
             return by_stem.get(raw.removesuffix(".md").rsplit("/", 1)[-1].lower())
 
         edges: set[tuple[int, int]] = set()
+        sizes = [0] * len(notes)  # characters of text: how wide a note's building stands in the City
         for i, path in enumerate(notes):
             try:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
+            sizes[i] = len(text)
             for raw in _WIKILINK.findall(text):
                 j = target(raw)
                 if j is not None and j != i:
@@ -71,7 +73,7 @@ class VaultGraph:
             degree[a] += 1
             degree[b] += 1
         nodes = [
-            {"id": rel, "title": notes[i].stem, "folder": rel.split("/", 1)[0] if "/" in rel else "", "degree": degree[i]}
+            {"id": rel, "title": notes[i].stem, "folder": rel.split("/", 1)[0] if "/" in rel else "", "degree": degree[i], "size": sizes[i]}
             for i, rel in enumerate(rels)
         ]
         return {"root": str(root), "nodes": nodes, "links": sorted([a, b] for a, b in edges)}

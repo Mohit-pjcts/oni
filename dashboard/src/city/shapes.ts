@@ -42,28 +42,26 @@ export const FAMILIES: Record<Family, () => BufferGeometry> = {
   low: () => new Solid().box(0, 0, 1, 1, 0, 0.78).box(0.14, -0.12, 0.5, 0.56, 0.78, 1).done(),
 };
 
-export interface Tower { key: string; label: string; groups: string[]; x: number; z: number; /** where its name goes first: see labels.ts */ first: number; top: number; /** how far from its middle the roof is that Oni's marker stands on */ mark?: number; r: number; build: (s: Solid) => Solid }
-
-/** Downtown: ten towers around a square, low in front and high behind, so that none stands in another's way. */
-export const TOWERS: Tower[] = [
-  { key: "codex", label: "Codex", groups: ["codex"], x: -50, z: -13, first: 0, top: 46, r: 10,  // a stepped pyramid
-    build: (s) => s.box(0, 0, 19, 19, 0, 12).box(0, 0, 15, 15, 12, 24).box(0, 0, 11, 11, 24, 35).box(0, 0, 6.5, 6.5, 35, 42).box(0, 0, 2.5, 2.5, 42, 46) },
-  { key: "google", label: "Gmail & Google", groups: ["google"], x: -26, z: -36, first: 0, top: 58, mark: -7.4, r: 11,  // twins with a bridge between them
-    build: (s) => s.box(0, 0, 25, 12, 0, 6).box(-7.4, 0, 9, 9.5, 6, 58).box(7.4, 0, 9, 9.5, 6, 52).box(0, 0, 7, 4.5, 33, 37) },
-  { key: "web", label: "The web", groups: ["researcher"], x: 1, z: -40, first: 0, top: 54, r: 9,  // round, with a dome
-    build: (s) => s.round(0, 0, 10.5, 0, 5, 24).round(0, 0, 8.2, 5, 44, 24).round(0, 0, 8.2, 44, 48.5, 24, 0.8).round(0, 0, 6.56, 48.5, 51.5, 24, 0.62).round(0, 0, 4.07, 51.5, 53.2, 24, 0.2) },
-  { key: "mac", label: "Mac apps", groups: ["mac"], x: 28, z: -36, first: 0, top: 48, r: 10,  // two thin slabs, one behind the other
-    build: (s) => s.box(0, 0, 21, 17, 0, 4).box(-1.5, -4.6, 17, 6.4, 4, 48).box(2, 3.6, 17, 6.4, 4, 39) },
-  { key: "calendar", label: "Calendar", groups: ["schedule", "task"], x: -51, z: 17, first: 0, top: 33, r: 10,  // a broad slab on legs
-    build: (s) => { for (const x of [-9, -3, 3, 9]) s.box(x, 0, 1.6, 8.5, 0, 6); return s.box(0, 0, 21, 9.5, 6, 33); } },
-  { key: "runpod", label: "RunPod", groups: ["runpod", "runpod_volume"], x: 50, z: -13, first: 0, top: 36, r: 9,  // eight sides, narrowing
-    build: (s) => s.round(0, 0, 10, 0, 12, 8).round(0, 0, 8.4, 12, 25, 8).round(0, 0, 6.8, 25, 36, 8) },
-  { key: "files", label: "Files & shell", groups: ["builtin", "own_code"], x: -30, z: 40, first: 5, top: 27, r: 9,  // drawers, pulled out by turns
-    build: (s) => s.box(0, 0, 15, 13, 0, 6.6).box(2.2, 1, 15, 13, 6.6, 13.2).box(-1.4, -0.8, 15, 13, 13.2, 19.8).box(1.2, 0.6, 15, 13, 19.8, 26.4) },
-  { key: "voice", label: "Voice & sound", groups: ["elevenlabs"], x: 0, z: 45, first: 0, top: 25, r: 9,  // five blades, high and low like a sound
-    build: (s) => { [11, 19, 25, 16, 21].forEach((h, i) => s.box((i - 2) * 3.9, 0, 2.7, 11, 0, h)); return s; } },
-  { key: "screens", label: "Screens", groups: ["stage", "phone"], x: 51, z: 17, first: 0, top: 24, r: 9,  // one wide screen and one small
-    build: (s) => s.box(0, 0, 21, 11, 0, 3).box(-2.6, -1.6, 14.5, 3.4, 3, 24).box(7.6, 2, 4.6, 3, 3, 14.5) },
-  { key: "desk", label: "Oni's desk", groups: ["vault", "conversation", "board", "misc"], x: 30, z: 40, first: 5, top: 27, r: 9,  // a gate
-    build: (s) => s.box(-6.2, 0, 4.6, 11, 0, 20).box(6.2, 0, 4.6, 11, 0, 20).box(0, 0, 17, 11, 20, 27) },
-];
+/** How each tower of downtown is built, by its key in towers.ts. */
+export const BUILD: Record<string, (s: Solid) => Solid> = {
+  // a stepped pyramid
+  codex: (s) => s.box(0, 0, 19, 19, 0, 12).box(0, 0, 15, 15, 12, 24).box(0, 0, 11, 11, 24, 35).box(0, 0, 6.5, 6.5, 35, 42).box(0, 0, 2.5, 2.5, 42, 46),
+  // twins with a bridge between them
+  google: (s) => s.box(0, 0, 25, 12, 0, 6).box(-7.4, 0, 9, 9.5, 6, 58).box(7.4, 0, 9, 9.5, 6, 52).box(0, 0, 7, 4.5, 33, 37),
+  // round, with a dome
+  web: (s) => s.round(0, 0, 10.5, 0, 5, 24).round(0, 0, 8.2, 5, 44, 24).round(0, 0, 8.2, 44, 48.5, 24, 0.8).round(0, 0, 6.56, 48.5, 51.5, 24, 0.62).round(0, 0, 4.07, 51.5, 53.2, 24, 0.2),
+  // two thin slabs, one behind the other
+  mac: (s) => s.box(0, 0, 21, 17, 0, 4).box(-1.5, -4.6, 17, 6.4, 4, 48).box(2, 3.6, 17, 6.4, 4, 39),
+  // a broad slab on legs
+  calendar: (s) => { for (const x of [-9, -3, 3, 9]) s.box(x, 0, 1.6, 8.5, 0, 6); return s.box(0, 0, 21, 9.5, 6, 33); },
+  // eight sides, narrowing
+  runpod: (s) => s.round(0, 0, 10, 0, 12, 8).round(0, 0, 8.4, 12, 25, 8).round(0, 0, 6.8, 25, 36, 8),
+  // drawers, pulled out by turns
+  files: (s) => s.box(0, 0, 15, 13, 0, 6.6).box(2.2, 1, 15, 13, 6.6, 13.2).box(-1.4, -0.8, 15, 13, 13.2, 19.8).box(1.2, 0.6, 15, 13, 19.8, 26.4),
+  // five blades, high and low like a sound
+  voice: (s) => { [11, 19, 25, 16, 21].forEach((h, i) => s.box((i - 2) * 3.9, 0, 2.7, 11, 0, h)); return s; },
+  // one wide screen and one small
+  screens: (s) => s.box(0, 0, 21, 11, 0, 3).box(-2.6, -1.6, 14.5, 3.4, 3, 24).box(7.6, 2, 4.6, 3, 3, 14.5),
+  // a gate
+  desk: (s) => s.box(-6.2, 0, 4.6, 11, 0, 20).box(6.2, 0, 4.6, 11, 0, 20).box(0, 0, 17, 11, 20, 27),
+};

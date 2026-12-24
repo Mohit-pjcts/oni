@@ -1,7 +1,7 @@
 /* The city, what is written on it, and the chat that stands at its right. */
 @layer app {
 .city { position: absolute; inset: 0; opacity: 0; transition: opacity 0.4s ease; } .city.is-ready { opacity: 1; }
-.city-names, .city-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; } .shell:not([data-view=map]) .city-names { right: var(--col); } .city-marks { z-index: 13; } [data-missing] ~ .city-marks { display: none; }
+.city-names, .city-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; } .shell:not([data-view=city]) .city-names { right: var(--col); } .city-marks { z-index: 13; } [data-missing] ~ .city-marks { display: none; }
 .city-empty { position: absolute; top: 46%; left: 0; width: calc(100% - var(--col)); text-align: center; font-size: var(--text-m); color: var(--ink-2); }
 
 /* A name is print on a small solid tag: readable on any roof, by day and by night. */
@@ -33,7 +33,10 @@
 [data-place=chat]:not([data-view=read]) .transcript-inner { padding-right: 1.75rem; } [data-place=chat]:not([data-view=read]) .conversation-foot { padding-right: 1.75rem; }
 
 @container shell (max-width: 51.25rem) {
-  .city-tools { display: none; } .chat-edge { display: none; } [data-place=chat]:not([data-view=read]) > .column { padding: 0; }
+  .city-tools, .chat-edge { display: none; } .shell:not([data-view=city]) .city-names { right: 0; }
+  [data-place=chat]:not([data-view=read]) .transcript-inner, [data-place=chat]:not([data-view=read]) .conversation-foot { padding-right: 0.75rem; }
+  .step-mark { margin-left: 0.375rem; }
+  [data-place=chat]:not([data-view=read]) > .column { padding: 0; }
   [data-place=chat]:not([data-view=read]) > .column::before { inset: 0; border-left: 0; border-top: 1px solid var(--rule); }
 }
 }

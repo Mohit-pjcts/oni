@@ -3,29 +3,42 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Building2, Locate, Minus, Plus } from "lucide-react";
 import type { OniApi } from "@/api";
-import { mapLink } from "@/components/map/link";
+import { cityLink } from "@/city/link";
 import type { LiveBus } from "@/live";
 import { isPhone } from "@/lib/phone";
-import { useRemembered } from "@/lib/remember";
+import { recall, remember, useRemembered } from "@/lib/remember";
 import { streamApi } from "@/lib/stream";
 import { useTheme } from "@/lib/theme";
-import { CityView } from "./CityView";
-import { DAY, NIGHT } from "./look";
+import type { CityView } from "./CityView";
+import { DAY, NIGHT } from "./colours";
 import { buildCity, type CityModel } from "./model";
 import type { Line } from "./labels";
+import type { Memory } from "./plan";
+import type { View } from "./view";
 
 /** How long Oni has to stay somewhere before the camera goes in close: half of its steps are over sooner (measured over a week). */
-const DWELL_MS = 550, REST_MS = 7000;
+const DWELL_MS = 550, REST_MS = 7000, PLOTS = "oni-city-plots";
+/** Set once this computer has shown that it cannot draw the 3D city: until the page is loaded again it gets the flat plan. */
+let weak = false;
+
+/** The 3D city, or the same city as a flat plan on a phone and on weak graphics. Each comes as a file of its own, after the page. */
+async function viewFor(flat: boolean, host: HTMLElement, names: HTMLElement, dark: boolean): Promise<View> {
+  const look = dark ? NIGHT : DAY;
+  if (!flat) try { return (await import("./CityView")).CityView.create(host, names, look); } catch (e) { console.warn("No 3D here, so the city is drawn flat:", e); weak = true; }
+  return new (await import("./FlatView")).FlatView(host, names, look);
+}
+
 interface Stop { key: string; n: number; status: string; places: number[]; tool: string }
 
 export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
   api: OniApi; bus: Pick<LiveBus, "subscribe">; column: RefObject<HTMLElement | null>; open: boolean; onOpen: (open: boolean) => void; onReady?: (view: CityView) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), names = useRef<HTMLDivElement>(null), marks = useRef<HTMLDivElement>(null), leader = useRef<SVGPathElement>(null), under = useRef<SVGPathElement>(null);
-  const city = useRef<CityView | null>(null), follow = useRef(true), open_ = useRef(open); open_.current = open;
+  const city = useRef<View | null>(null), follow = useRef(true), open_ = useRef(open); open_.current = open;
   const recentre = useRef<() => void>(() => {}), reframe = useRef<() => void>(() => {}), ready = useRef(onReady); ready.current = onReady;
   const [following, setFollowing] = useState(true), [missing, setMissing] = useState(false), [bare, setBare] = useState(false);
   const [moving, setMoving] = useRemembered("oni-city-moving", false), moving_ = useRef(moving); moving_.current = moving;
+  const [flat, setFlat] = useState(() => weak || isPhone());
   const { resolvedTheme } = useTheme(), dark = useRef(resolvedTheme === "dark"); dark.current = resolvedTheme === "dark";
 
   useEffect(() => { city.current?.setLook(resolvedTheme === "dark" ? NIGHT : DAY); }, [resolvedTheme]);
@@ -33,7 +46,7 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
   useEffect(() => { reframe.current(); }, [open]);
 
   useEffect(() => {
-    let dead = false, model: CityModel | null = null, view: CityView | null = null, reload: ReturnType<typeof setTimeout> | undefined, rest: ReturnType<typeof setTimeout> | undefined, dwell: ReturnType<typeof setTimeout> | undefined;
+    let dead = false, model: CityModel | null = null, view: View | null = null, reload: ReturnType<typeof setTimeout> | undefined, rest: ReturnType<typeof setTimeout> | undefined, dwell: ReturnType<typeof setTimeout> | undefined;
     let went = "", shown = 0, spaceShown: string | null = null, stops: Stop[] = [], target: { key: string; place: number } | null = null;
     const pins = new Map<number, HTMLElement>();
     const setFollow = (on: boolean) => { follow.current = on; setFollowing(on); };
@@ -82,7 +95,7 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
     };
     const sync = () => {
       if (!view || !model || !marks.current) return;
-      const { route, lit, space } = mapLink.read();
+      const { route, lit, space } = cityLink.read();
       stops = (route?.stops ?? []).map((s) => ({ key: s.key, n: s.n, status: s.status, places: model!.find(s.place), tool: s.place.tool })).filter((s) => s.places.length);
       const live = route?.running ? stops.at(-1) : undefined, on = lit ? stops.find((s) => s.key === lit) : live;
       target = on ? { key: on.key, place: on.places[0] } : null;
@@ -101,16 +114,16 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
 
       if (space !== spaceShown) { spaceShown = space; setFollow(true); if (!live) goSpace(space); }
       if (live && live.key !== went) { if (!went) { clearTimeout(rest); } went = live.key; travel(live, stops.map((s) => s.places[0])); }
-      else if (!route?.running && went) { went = ""; clearTimeout(dwell); clearTimeout(rest); rest = setTimeout(() => { if (follow.current && !mapLink.read().route?.running) goSpace(mapLink.read().space); }, REST_MS); }
+      else if (!route?.running && went) { went = ""; clearTimeout(dwell); clearTimeout(rest); rest = setTimeout(() => { if (follow.current && !cityLink.read().route?.running) goSpace(cityLink.read().space); }, REST_MS); }
       layout();
     };
-    recentre.current = () => { setFollow(true); went = ""; if (mapLink.read().route?.running) sync(); else goSpace(mapLink.read().space); };
+    recentre.current = () => { setFollow(true); went = ""; if (cityLink.read().route?.running) sync(); else goSpace(cityLink.read().space); };
 
     const measure = () => {
       reframe.current = measure;
       const col = column.current?.getBoundingClientRect(); if (!view || !col?.width || !host.current?.clientWidth) return;
       const phone = isPhone(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16, said = phone || open_.current ? 0 : document.querySelector(".notices")?.getBoundingClientRect().bottom ?? 0;
-      view.setInsets(phone ? { top: 3 * rem, left: 8, right: 8, bottom: open_.current ? 5 * rem : Math.max(0, window.innerHeight - col.top) } : { top: Math.max(5 * rem, said), left: 16, right: open_.current ? 16 : window.innerWidth - col.left + 20, bottom: 5.5 * rem });
+      view.setInsets(phone ? { top: 4 * rem, left: 8, right: 8, bottom: open_.current ? 1 * rem : Math.max(0, host.current.getBoundingClientRect().bottom - col.top) } : { top: Math.max(5 * rem, said), left: 16, right: open_.current ? 16 : window.innerWidth - col.left + 20, bottom: 5.5 * rem });
       layout();
     };
     const load = async () => {
@@ -119,28 +132,34 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
       if (!vault && !agents) { setMissing(true); return; }
       await document.fonts.ready;  // the names are measured once, so their letters must be here
       if (dead || !view) return;
-      model = buildCity(vault, agents, spaces); pins.forEach((el) => el.remove()); pins.clear();
-      measure(); view.setCity(model); sync(); stage.current?.classList.add("is-ready"); setBare(!model.notes); ready.current?.(view);
+      model = buildCity(vault, agents, spaces, recall<Memory | null>(PLOTS, null)); if (model.notes) remember(PLOTS, model.plan.memory); pins.forEach((el) => el.remove()); pins.clear();
+      measure(); view.setCity(model); sync(); stage.current?.classList.add("is-ready"); setBare(!model.notes); if (!flat) ready.current?.(view as CityView);
     };
 
-    try { view = city.current = CityView.create(host.current!, names.current!, dark.current ? NIGHT : DAY); }
-    catch (e) { console.warn("The city cannot be drawn here:", e); setMissing(true); return; }
-    view.onView = layout; view.keepMoving(moving_.current);
-    view.onHand = () => { clearTimeout(dwell); if (follow.current) setFollow(false); };
-    view.onNote = (i) => { if (model) window.location.href = `obsidian://open?path=${encodeURIComponent(`${model.root}/${model.ids[i]}`)}`; };
-    view.onSpace = (s) => mapLink.pick(s);
-    void load();
+    const start = async () => {
+      const made = await viewFor(flat, host.current!, names.current!, dark.current).catch((e) => { console.warn("The city cannot be drawn here:", e); return null; });
+      if (dead) { made?.destroy(); return; }
+      if (!made) { setMissing(true); return; }
+      view = city.current = made; view.setLook(dark.current ? NIGHT : DAY);
+      view.onView = layout; view.keepMoving(moving_.current); view.onSlow = () => { weak = true; setFlat(true); };
+      view.onHand = () => { clearTimeout(dwell); if (follow.current) setFollow(false); };
+      view.onNote = (i) => { if (model) window.location.href = `obsidian://open?path=${encodeURIComponent(`${model.root}/${model.ids[i]}`)}`; };
+      view.onSpace = (s) => cityLink.pick(s);
+      await load();
+    };
+    void start();
 
-    const off = mapLink.subscribe(sync), offBus = bus.subscribe((e) => { if (e.type === "vault_touch" && e.data.kind === "write") { clearTimeout(reload); reload = setTimeout(() => void load(), 1500); } });
+    const off = cityLink.subscribe(sync), offBus = bus.subscribe((e) => { if (e.type === "vault_touch" && e.data.kind === "write") { clearTimeout(reload); reload = setTimeout(() => void load(), 1500); } });
     const ro = new ResizeObserver(measure); for (const el of [column.current, document.querySelector(".notices")]) if (el) ro.observe(el);
-    window.addEventListener("scroll", lead, true); window.addEventListener("resize", measure);
+    const turned = () => { measure(); setFlat(weak || isPhone()); };
+    window.addEventListener("scroll", lead, true); window.addEventListener("resize", turned);
     const grow = new MutationObserver(() => requestAnimationFrame(lead)); if (column.current) grow.observe(column.current, { childList: true, subtree: true });
     return () => {
       dead = true; off(); offBus(); ro.disconnect(); grow.disconnect(); clearTimeout(rest); clearTimeout(dwell); clearTimeout(reload);
-      window.removeEventListener("scroll", lead, true); window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", lead, true); window.removeEventListener("resize", turned);
       view?.destroy(); city.current = null; pins.forEach((el) => el.remove());
     };
-  }, [api, bus, column]);
+  }, [api, bus, column, flat]);
 
   return (
     <>
@@ -156,7 +175,7 @@ export default function CityStage({ api, bus, column, open, onOpen, onReady }: {
           <button type="button" onClick={() => onOpen(!open)} aria-pressed={open}><Building2 aria-hidden />{open ? "Back to chat" : "Open the city"}</button>
           <span><button type="button" onClick={() => city.current?.zoom(1 / 1.5)} aria-label="Zoom out"><Minus aria-hidden /></button><button type="button" onClick={() => city.current?.zoom(1.5)} aria-label="Zoom in"><Plus aria-hidden /></button></span>
           {!following && <button type="button" onClick={() => recentre.current()}><Locate aria-hidden />Follow Oni</button>}
-          <label><input type="checkbox" role="switch" checked={moving} onChange={(e) => setMoving(e.target.checked)} />Keep the city moving</label>
+          {!flat && <label><input type="checkbox" role="switch" checked={moving} onChange={(e) => setMoving(e.target.checked)} />Keep the city moving</label>}
         </div>
       )}
       {!open && <ChatEdge />}

@@ -24,7 +24,7 @@
 .code-block { background: var(--sunk); border-radius: var(--radius-m); overflow: hidden; } .code-block pre { overflow-x: auto; padding: 0.25rem 1.125rem 1rem; font-size: 0.9375rem; line-height: 1.6; overflow-wrap: normal; }
 .code-head { display: flex; align-items: center; justify-content: space-between; padding: 0.25rem 0.5rem 0 1.125rem; font-size: var(--text-xs); color: var(--ink-2); } .code-head button { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2.25rem; padding: 0 var(--s3); border-radius: var(--radius-full); } .code-head button:hover { color: var(--ink); background: var(--raised); } .code-head svg { width: 1.125rem; height: 1.125rem; }
 
-/* ---- steps hang in the gutter: their numbers are the numbers on the map ---- */
+/* ---- steps hang in the gutter: their numbers are the numbers in the city ---- */
 .turn > * { margin-top: 0.625rem; } .turn:empty { display: none; }
 .steps { margin-left: calc(-1 * var(--gutter)); }
 .step > button { display: grid; grid-template-columns: var(--gutter) 1fr; align-items: start; width: 100%; padding: 0.25rem 0; text-align: left; font-size: var(--text-s); line-height: 1.5rem; color: var(--ink-2); }

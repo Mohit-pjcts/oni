@@ -1,5 +1,5 @@
-// The conversation as it reads on the map: your message as a heading, what Oni did as numbered steps in plain words, then the
-// answer. The numbers are the same ones the map shows, so every line has a place. Full input and output open on click.
+// The conversation as it reads beside the city: your message as a heading, what Oni did as numbered steps in plain words, then the
+// answer. The numbers are the same ones the city shows, so every line has a place. Full input and output open on click.
 import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftRight, CircleAlert, CirclePause } from "lucide-react";
 import type { OnstageEntry } from "@/lib/api";
@@ -7,7 +7,7 @@ import { shortTool, streamApi, type ConversationTurn, type StreamApproval, type 
 import { InterruptGate } from "@/components/chat/InterruptGate";
 import { Markdown } from "@/components/chat/Markdown";
 import { plainError } from "@/components/ui/State";
-import { mapLink, placeOf } from "@/components/map/link";
+import { cityLink, placeOf } from "@/city/link";
 import { STOPPED, switched, type LiveStep, type LiveTurn, type Outgoing, type StepStatus } from "./model";
 import { about, clip, ownerOf, say, taskTitle, untrusted, unwrap } from "./say";
 import { SpaceChip } from "./SpaceChip";
@@ -120,8 +120,8 @@ const ToolLine = memo(function ToolLine({ step, n, stop, live }: { step: ToolSte
   const [open, setOpen] = useState(false);
   const { text, gist } = say(step);
   return (
-    <li className="step" data-testid="tool-line" data-status={step.status} data-live={live || undefined} onMouseEnter={() => mapLink.light(stop)} onMouseLeave={() => mapLink.light(null)}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) mapLink.light(stop); }} onBlur={() => mapLink.light(null)}>
+    <li className="step" data-testid="tool-line" data-status={step.status} data-live={live || undefined} onMouseEnter={() => cityLink.light(stop)} onMouseLeave={() => cityLink.light(null)}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) cityLink.light(stop); }} onBlur={() => cityLink.light(null)}>
         <i className="step-mark" data-stop={stop} aria-hidden>{n}</i>
         <span>{text}{gist && <em>{step.status === "error" ? ": " : ", "}{gist}</em>}{step.status === "pending" && <span className="sr-only"> (running)</span>}</span>
       </button>
@@ -185,7 +185,7 @@ export function TurnSteps({ message, live, reply, approvals, onAnswer, onStop }:
   const tools = useMemo(() => steps.filter((s): s is ToolStep => s.kind === "tool"), [steps]);
   const stopOf = (id: string) => `${message.id}:${id}`;
   useEffect(() => {
-    mapLink.publish({ id: message.id, running, stops: tools.map((s, i) => ({ key: `${message.id}:${s.id}`, n: i + 1, status: s.status, place: placeOf(s.name, s.input, unwrap(s.preview), s.agent) })) });
+    cityLink.publish({ id: message.id, running, stops: tools.map((s, i) => ({ key: `${message.id}:${s.id}`, n: i + 1, status: s.status, place: placeOf(s.name, s.input, unwrap(s.preview), s.agent) })) });
   }, [message.id, running, tools]);
 
   // While Oni works, its latest steps matter; afterwards, the first few say what it looked at.

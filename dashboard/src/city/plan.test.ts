@@ -33,6 +33,18 @@ describe("the city's plan", () => {
     for (const b of plan.buildings) expect(within(plan.outline, b.x, b.z)).toBe(true);
   });
   it("is the same city every time", () => { expect(planCity(notes, districts).buildings).toEqual(plan.buildings); });
+  it("leaves every note where it was when notes come and go", () => {
+    const at = (p: ReturnType<typeof planCity>, ids: NoteIn[]) => new Map(p.buildings.map((b) => [ids[b.note].id, [b.x, b.z].join()]));
+    const was = at(plan, notes), more = town(sizes.map((n, i) => (i === 2 ? n + 4 : i === 3 ? n - 5 : n)));
+    more.notes.forEach((n) => { n.degree = (n.degree * 3) % 50; });  // links change too, and with them who is tall
+    const now = at(planCity(more.notes, more.districts, plan.memory), more.notes);
+    for (const [id, p] of now) if (was.has(id)) expect(p).toBe(was.get(id));
+    expect(new Set(now.values()).size).toBe(more.notes.length);
+  });
+  it("finds a plot for all when a district outgrows its room", () => {
+    const more = town(sizes.map((n, i) => (i === 5 ? n * 2 : n))), p = planCity(more.notes, more.districts, plan.memory);
+    expect(new Set(p.buildings.map((b) => `${b.x},${b.z}`)).size).toBe(more.notes.length);
+  });
   it("stands up to one tiny district, or none", () => {
     const one = town([1]);
     expect(planCity(one.notes, one.districts).buildings).toHaveLength(1);

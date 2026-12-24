@@ -2,7 +2,8 @@
 // windows and is never magenta, so it cannot be taken for a note.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ExtrudeGeometry, Group, IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, PlaneGeometry, Quaternion, Shape, ShapeGeometry, Vector3, type Material } from "three";
 import { chance, middle, within, type CityPlan, type Pt } from "./plan";
-import { material, type Look } from "./look";
+import type { Look } from "./colours";
+import { material } from "./look";
 import { Solid } from "./shapes";
 
 const UP = new Vector3(0, 1, 0);

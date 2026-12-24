@@ -1,23 +1,22 @@
 // Turns what the backend serves (the Vault's graph, Oni's tools, the Spaces) into a city, and finds the building a step belongs to.
 import type { AgentGraphData, VaultGraphData } from "@/api";
-import type { Place } from "@/components/map/link";
+import type { Place } from "@/city/link";
 import { shortTool } from "@/lib/stream";
-import { planCity, type CityPlan, type DistrictIn } from "./plan";
-import { TOWERS } from "./shapes";
+import { planCity, type CityPlan, type DistrictIn, type Memory } from "./plan";
+import { TOWERS } from "./towers";
 
 /** A place Oni can be: first the notes, in the Vault's order, then the towers of downtown. */
 export interface CityModel {
   plan: CityPlan; names: string[]; ids: string[]; notes: number; root: string; near: number[][];
   find: (p: Place) => number[]; toolName: (tool: string) => string;
 }
-export type SizedVault = Omit<VaultGraphData, "nodes"> & { nodes: (VaultGraphData["nodes"][number] & { size?: number })[] };
 
 const folderOf = (id: string) => id.split("/").slice(0, -1).join("/");
 const stem = (id: string) => id.split("/").pop()!.replace(/\.md$/, "");
 /** A folder with fewer notes than this is no district of its own. */
 const FEW = 4;
 
-export function buildCity(vault: SizedVault | null, agents: AgentGraphData | null, spaces: { id: string; note: string }[]): CityModel {
+export function buildCity(vault: VaultGraphData | null, agents: AgentGraphData | null, spaces: { id: string; note: string }[], before?: Memory | null): CityModel {
   const notes = vault?.nodes ?? [];
   // A note belongs to the Space whose home folder it is in; the rest go by their folder, two levels deep.
   const homes = spaces.map((s) => ({ id: s.id, dir: folderOf(s.note) })).filter((h) => h.dir.includes("/") || !spaces.some((o) => o.id !== h.id && folderOf(o.note) === h.dir)).sort((a, b) => b.dir.length - a.dir.length);
@@ -33,7 +32,7 @@ export function buildCity(vault: SizedVault | null, agents: AgentGraphData | nul
   districts.sort((a, b) => b.notes.length - a.notes.length || a.id.localeCompare(b.id));
 
   const homeNotes = new Set(spaces.map((s) => s.note));
-  const plan = planCity(notes.map((n) => ({ id: n.id, degree: n.degree, size: n.size ?? 5500, home: homeNotes.has(n.id) })), districts);
+  const plan = planCity(notes.map((n) => ({ id: n.id, degree: n.degree, size: n.size ?? 5500, home: homeNotes.has(n.id) })), districts, before);
   const near = notes.map(() => [] as number[]);
   for (const [a, b] of vault?.links ?? []) { near[a]?.push(b); near[b]?.push(a); }
 

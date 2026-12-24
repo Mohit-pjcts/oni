@@ -45,7 +45,7 @@ export function Composer({ tab, likely, isRunning, voice, onSend, onError }: {
     onSend({ key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, text: body, space: target, files: files.map((f) => f.path), at: Date.now() / 1000, error: null });
     sent();
     edit(empty(tab));
-    // On a phone the keyboard goes away and the map comes back, to show where Oni is going.
+    // On a phone the keyboard goes away and the city comes back, to show where Oni is going.
     if (isPhone()) input.current?.blur(); else input.current?.focus();
   };
   const attach = async (list: FileList | null) => {

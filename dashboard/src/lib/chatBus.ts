@@ -1,4 +1,4 @@
-// How the rest of the window reaches the conversation: the palette, a shortcut, a territory on the map.
+// How the rest of the window reaches the conversation: the palette, a shortcut, the name of a district.
 type ChatCommand = { do: "compose"; text?: string } | { do: "search" } | { do: "space"; id: string } | { do: "spaces" };
 
 const listeners = new Set<(c: ChatCommand) => void>();

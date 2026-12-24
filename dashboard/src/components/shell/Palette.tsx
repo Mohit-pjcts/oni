@@ -1,6 +1,6 @@
 // Cmd K: type a few letters of a place, a Space or something to do. What matches nothing can be written to Oni instead.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, FolderOpen, Keyboard, Map as MapIcon, PenLine, Plus, Search, Send, Square, type LucideIcon } from "lucide-react";
+import { BookOpen, FolderOpen, Keyboard, Building2, PenLine, Plus, Search, Send, Square, type LucideIcon } from "lucide-react";
 import { Dialog } from "@/components/ui/Dialog";
 import { chatBus } from "@/lib/chatBus";
 import { PLACES, type Tab } from "@/lib/places";
@@ -27,7 +27,7 @@ export function rank(commands: Command[], text: string): Command[] {
   return commands.map((c, i) => ({ c, i, s: score(c) })).filter((x) => x.s < Infinity).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => x.c);
 }
 
-export function Palette({ onClose, go, onReading, onMap, onHelp, reading }: { onClose: () => void; go: (t: Tab) => void; onReading: () => void; onMap: () => void; onHelp: () => void; reading: boolean }) {
+export function Palette({ onClose, go, onReading, onCity, onHelp, reading }: { onClose: () => void; go: (t: Tab) => void; onReading: () => void; onCity: () => void; onHelp: () => void; reading: boolean }) {
   const [text, setText] = useState(""), [at, setAt] = useState(0), [spaces, setSpaces] = useState<SpaceInfo[]>(knownSpaces);
   const { setTheme } = useTheme();
   const list = useRef<HTMLUListElement>(null);
@@ -39,15 +39,15 @@ export function Palette({ onClose, go, onReading, onMap, onHelp, reading }: { on
       ...PLACES.map((p) => ({ id: p.value, label: p.label, group: "Go to", icon: p.icon, run: () => go(p.value) })),
       { id: "compose", label: "Write a message", group: "Chat", icon: PenLine, words: "new ask", run: chat(() => chatBus.send({ do: "compose" })) },
       { id: "search", label: "Search the conversation", group: "Chat", icon: Search, words: "find date history", run: chat(() => chatBus.send({ do: "search" })) },
-      { id: "read", label: reading ? "Leave reading mode" : "Reading mode", group: "Chat", icon: BookOpen, words: "focus hide map", run: chat(onReading) },
-      { id: "map", label: "Open the map", group: "Chat", icon: MapIcon, words: "vault notes graph", run: chat(onMap) },
+      { id: "read", label: reading ? "Leave reading mode" : "Reading mode", group: "Chat", icon: BookOpen, words: "focus hide city map", run: chat(onReading) },
+      { id: "city", label: "Open the city", group: "Chat", icon: Building2, words: "map vault notes graph", run: chat(onCity) },
       ...spaces.filter((s) => s.running).map((s) => ({ id: `stop-${s.id}`, label: `Stop ${s.id}`, group: "Chat", icon: Square, words: "cancel", run: () => void streamApi.stop(s.id).catch(() => undefined) })),
       ...spaces.filter((s) => s.status === "active").map((s) => ({ id: `space-${s.id}`, label: s.id, group: "Spaces", icon: FolderOpen, words: s.aliases.join(" "), run: chat(() => chatBus.send({ do: "space", id: s.id })) })),
       { id: "new-space", label: "New Space or manage Spaces", group: "Spaces", icon: Plus, words: "create archive reopen learned", run: chat(() => chatBus.send({ do: "spaces" })) },
       ...(Object.keys(THEMES) as Theme[]).map((t) => ({ id: `theme-${t}`, label: `Theme: ${THEMES[t].label}`, group: "Settings", icon: THEMES[t].icon, words: "colour appearance", run: () => setTheme(t) })),
       { id: "keys", label: "Keyboard shortcuts", group: "Settings", icon: Keyboard, words: "help", run: () => setTimeout(onHelp, 0) },
     ];
-  }, [spaces, go, onReading, onMap, onHelp, reading, setTheme]);
+  }, [spaces, go, onReading, onCity, onHelp, reading, setTheme]);
 
   const found = rank(commands, text), typed = text.trim();
   const rows: Command[] = typed.length > 2 ? [...found, { id: "write", label: `Write to Oni: ${typed}`, group: "Ask", icon: Send, run: () => { go("chat"); setTimeout(() => chatBus.send({ do: "compose", text: typed }), 0); } }] : found;

@@ -1,6 +1,6 @@
 // Turns a tool call into a sentence a person would say: "Checked your board, 6 tasks". Never raw JSON, and never a claim the
 // result does not support: a count is given only when the whole result is here to be counted.
-import { HIT } from "@/components/map/link";
+import { HIT } from "@/city/link";
 import { shortTool } from "@/lib/stream";
 
 interface Call { name: string; input: unknown; preview: string | null; status: "pending" | "ok" | "error" }

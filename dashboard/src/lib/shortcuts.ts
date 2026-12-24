@@ -14,12 +14,12 @@ export const SHORTCUTS: { group: string; items: Shortcut[] }[] = [
   { group: "Go to", items: PLACES.map((p, i) => ({ keys: [String(i + 1)], what: p.label })) },
   { group: "In Chat", items: [
     { keys: ["/"], what: "Write a message" }, { keys: ["F"], what: "Search the conversation" }, { keys: ["S"], what: "Open a Space" },
-    { keys: ["R"], what: "Reading mode, on and off" }, { keys: ["M"], what: "Open the map, and close it" },
+    { keys: ["R"], what: "Reading mode, on and off" }, { keys: ["M"], what: "Open the city, and close it" },
     { keys: ["Enter"], what: "Send", always: true }, { keys: ["Shift", "Enter"], what: "New line", always: true },
   ] },
 ];
 
-export interface ShortcutActions { palette: () => void; help: () => void; go: (t: Tab) => void; compose: () => void; search: () => void; spaces: () => void; reading: () => void; map: () => void }
+export interface ShortcutActions { palette: () => void; help: () => void; go: (t: Tab) => void; compose: () => void; search: () => void; spaces: () => void; reading: () => void; city: () => void }
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
@@ -28,7 +28,7 @@ export function actionFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" |
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") return (a) => a.palette();
   if (!single || busy || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return null;
   if (/^[1-8]$/.test(e.key)) return (a) => a.go(PLACES[Number(e.key) - 1].value);
-  const table: Record<string, (a: ShortcutActions) => void> = { "?": (a) => a.help(), "/": (a) => a.compose(), f: (a) => a.search(), s: (a) => a.spaces(), r: (a) => a.reading(), m: (a) => a.map() };
+  const table: Record<string, (a: ShortcutActions) => void> = { "?": (a) => a.help(), "/": (a) => a.compose(), f: (a) => a.search(), s: (a) => a.spaces(), r: (a) => a.reading(), m: (a) => a.city() };
   return table[e.key.toLowerCase()] ?? null;
 }
 

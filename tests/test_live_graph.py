@@ -37,6 +37,7 @@ def test_vault_graph_resolves_aliases_headings_and_embeds_and_drops_dangling_lin
     assert pairs == {("Alpha.md", "Beta.md"), ("Alpha.md", "Projects/Gamma.md"), ("Beta.md", "Projects/Gamma.md")}
     degrees = {n["id"]: n["degree"] for n in g["nodes"]}
     assert degrees == {"Alpha.md": 2, "Beta.md": 2, "Lonely.md": 0, "Projects/Gamma.md": 2}
+    assert {n["id"]: n["size"] for n in g["nodes"]}["Projects/Gamma.md"] == len("no links")
     assert {n["id"]: n["folder"] for n in g["nodes"]}["Projects/Gamma.md"] == "Projects"
 
 

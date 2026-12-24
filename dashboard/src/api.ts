@@ -47,7 +47,7 @@ export interface PendingApproval { id: string; thread_id: string; tool: string; 
 export interface VaultGraphData {
   version: string;
   root: string;
-  nodes: { id: string; title: string; folder: string; degree: number }[];
+  nodes: { id: string; title: string; folder: string; degree: number; /** characters; an older backend does not send it */ size?: number }[];
   links: [number, number][];
 }
 interface AgentNodeData { id: string; kind: "supervisor" | "subagent" | "toolbox" | "tool"; label: string; group: string; doc?: string; tool_name?: string }

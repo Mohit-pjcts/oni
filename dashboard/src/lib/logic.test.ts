@@ -11,13 +11,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the palette", () => {
   const command = (label: string, words = ""): Command => ({ id: label, label, words, group: "", icon: (() => null) as unknown as Command["icon"], run: () => undefined });
-  const all = [command("Calendar"), command("Open the map", "vault notes"), command("Night Radio"), command("Cost")];
+  const all = [command("Calendar"), command("Open the city", "vault notes"), command("Night Radio"), command("Cost")];
   const find = (q: string) => rank(all, q).map((c) => c.label);
 
   it("puts the start of a name first, then any word, then letters in order", () => {
-    expect(find("c")).toEqual(["Calendar", "Cost"]);
+    expect(find("c")).toEqual(["Calendar", "Cost", "Open the city"]);
     expect(find("radio")).toEqual(["Night Radio"]);
-    expect(find("vault")).toEqual(["Open the map"]);
+    expect(find("vault")).toEqual(["Open the city"]);
     expect(find("clnd")).toEqual(["Calendar"]);
     expect(find("zzz")).toEqual([]);
     expect(find(" ")).toHaveLength(4);

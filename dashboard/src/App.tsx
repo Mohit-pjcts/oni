@@ -21,7 +21,7 @@ import { useShortcuts } from "./lib/shortcuts";
 import { LiveBus } from "./live";
 import { useVoice, type VoiceControls } from "./useVoice";
 
-// Only the conversation is in the first download. The map follows it, and the other pages once the browser has nothing better to do.
+// Only the conversation is in the first download. The city follows it, and the other pages once the browser has nothing better to do.
 const CityStage = later(() => import("./city/CityStage"));
 const PAGES: Record<Exclude<Tab, "chat">, Later<object>> = {
   calendar: later(() => import("./components/calendar/CalendarPanel"), "Calendar"),
@@ -66,7 +66,7 @@ function useApprovals(bus: LiveBus) {
   return { approvals, turnTick };
 }
 
-type View = "both" | "read" | "map";
+type View = "both" | "read" | "city";
 
 export default function App() {
   const bus = useMemo(() => new LiveBus(oni), []);
@@ -77,19 +77,19 @@ export default function App() {
   const [dialog, setDialog] = useState<"palette" | "keys" | "approvals" | null>(null);
   const [single, setSingle] = useRemembered("oni-single-keys", true);
   const [opened, setOpened] = useState<Tab[]>([tab]);
-  const [mapWanted, setMapWanted] = useState(false);
+  const [cityWanted, setCityWanted] = useState(false);
   const column = useRef<HTMLElement>(null);
   const voice = useVoice(oni);
 
   const chat = tab === "chat";
-  const go = useCallback((t: Tab) => { setTab(t); setViewNow((v) => (v === "map" ? "both" : v)); }, [setTab]);
-  const setView = useCallback((v: View) => { setViewNow(v); if (v !== "map") remember("oni-view", v); }, []);
+  const go = useCallback((t: Tab) => { setTab(t); setViewNow((v) => (v === "city" ? "both" : v)); }, [setTab]);
+  const setView = useCallback((v: View) => { setViewNow(v); if (v !== "city") remember("oni-view", v); }, []);
   const toggleReading = useCallback(() => setView(view === "read" ? "both" : "read"), [view, setView]);
-  const toggleMap = useCallback(() => { setTab("chat"); setView(view === "map" ? "both" : "map"); }, [view, setView, setTab]);
+  const toggleCity = useCallback(() => { setTab("chat"); setView(view === "city" ? "both" : "city"); }, [view, setView, setTab]);
 
   useEffect(() => { setOpened((o) => (o.includes(tab) ? o : [...o, tab])); document.title = tab === "chat" ? "Oni" : `${PLACES.find((p) => p.value === tab)!.label} · Oni`; }, [tab]);
-  // The conversation paints first; the map's code follows once the page is quiet.
-  useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setMapWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
+  // The conversation paints first; the city's code follows once the page is quiet.
+  useEffect(() => { if (chat && view !== "read") { const id = setTimeout(() => setCityWanted(true), 60); return () => clearTimeout(id); } }, [chat, view]);
   // Ready before they are asked for: opening a page is then instant, and still works if Oni has stopped answering by then.
   useEffect(() => { const id = setTimeout(() => { for (const page of Object.values(PAGES)) void page.preload(); }, 2500); return () => clearTimeout(id); }, []);
   useEffect(() => { if (dialog === "approvals" && !approvals.length) setDialog(null); }, [dialog, approvals.length]);
@@ -98,15 +98,15 @@ export default function App() {
   useShortcuts({
     palette: () => setDialog((d) => (d === "palette" ? null : "palette")), help: () => setDialog("keys"), go,
     compose: inChat(() => chatBus.send({ do: "compose" })), search: inChat(() => chatBus.send({ do: "search" })), spaces: inChat(() => chatBus.send({ do: "spaces" })),
-    reading: () => { if (chat) toggleReading(); }, map: toggleMap,
+    reading: () => { if (chat) toggleReading(); }, city: toggleCity,
   }, single);
 
   const voiceControls: VoiceControls = { phase: voice.phase, speaking: voice.speaking, credits: voice.credits, start: () => void voice.start(), stop: () => void voice.stop() };
-  const elsewhere = chat && view !== "map" ? [] : approvals;  // in the conversation the question stands under its message
+  const elsewhere = chat && view !== "city" ? [] : approvals;  // in the conversation the question stands under its message
 
   return (
     <div className="shell" data-place={chat ? "chat" : "page"} data-view={view}>
-      <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onMap={toggleMap} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
+      <TopBar tab={tab} onChange={go} health={health} reading={view === "read"} onReading={toggleReading} onCity={toggleCity} onPalette={() => setDialog("palette")} waiting={approvals.length} onWaiting={() => setDialog("approvals")} />
       <div className="notices">
         {lost && <div role="status" className="notice"><p><strong>Oni isn't answering.</strong> Start it on the Mac with <code>oni-server</code>. This page reconnects by itself, and what you write here is kept.</p></div>}
         {health && <EngineNotice health={health} />}
@@ -131,10 +131,10 @@ export default function App() {
         );
       })}
       {/* After the conversation, so that the keyboard reaches what you came for first. */}
-      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><CityStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
+      {cityWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The city" quiet><CityStage api={oni} bus={bus} column={column} open={view === "city"} onOpen={(on) => setView(on ? "city" : "both")} /></RenderBoundary></div>}
       <PhoneBar tab={tab} onChange={go} health={health} />
 
-      {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onMap={toggleMap} onHelp={() => setDialog("keys")} reading={view === "read"} />}
+      {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onCity={toggleCity} onHelp={() => setDialog("keys")} reading={view === "read"} />}
       {dialog === "keys" && <Shortcuts onClose={() => setDialog(null)} single={single} onSingle={setSingle} />}
       {dialog === "approvals" && approvals.length > 0 && (
         <Dialog title={approvals.length === 1 ? "Oni is asking" : `Oni is asking ${approvals.length} things`} onClose={() => setDialog(null)} width="42rem" testId="approvals">

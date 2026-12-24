@@ -8,7 +8,9 @@ export interface NoteIn { id: string; degree: number; size: number; home: boolea
 export interface DistrictIn { id: string; label: string; space: string | null; notes: number[] }
 export interface Building { note: number; x: number; z: number; w: number; d: number; h: number; turn: number; family: Family; fill: number; seed: number }
 export interface District { id: string; label: string; space: string | null; ground: Pt[]; blocks: Pt[][]; x: number; z: number; top: number; notes: number[] }
-export interface CityPlan { buildings: Building[]; districts: District[]; downtown: Pt[]; outline: Pt[]; /** the outline with the quay around it */ quay: Pt[]; trees: { x: number; z: number; r: number }[]; half: Pt; /** the mouths of the inlets, and which way a boat in them points */ inlets: { x: number; z: number; heading: number }[] }
+/** What has to be remembered for the city to stay as it is: the districts in order with the room each was given, and the plot of every note. */
+export interface Memory { districts: [id: string, room: number][]; plots: Record<string, number> }
+export interface CityPlan { memory: Memory; buildings: Building[]; districts: District[]; downtown: Pt[]; outline: Pt[]; /** the outline with the quay around it */ quay: Pt[]; trees: { x: number; z: number; r: number }[]; half: Pt; /** the mouths of the inlets, and which way a boat in them points */ inlets: { x: number; z: number; heading: number }[] }
 
 const AVENUE = 5.5, PLOT = 9.2, STREET = 3.4, DOWNTOWN = 12_100, DEEP = 1.42;
 
@@ -164,8 +166,12 @@ function familyOf(h: number, pick: number, taste: number): Family {
   return pick < 0.42 ? "low" : pick < 0.72 ? "court" : "terrace";
 }
 
-export function planCity(notes: NoteIn[], districts: DistrictIn[]): CityPlan {
-  const names = districts.map((d) => d.id), room = districts.map((d) => Math.ceil(d.notes.length * 1.12) + 3);
+/** With what was remembered from the last time, every note keeps its plot, and new ones move into the empty ones. Only a district that
+ *  has outgrown its room, or one that is new or gone, makes the ground be shared out again. */
+export function planCity(notes: NoteIn[], given: DistrictIn[], before?: Memory | null): CityPlan {
+  const had = new Map(before?.districts.map(([id, room], i) => [id, { room, i }])), kept = before?.plots ?? {};
+  const districts = [...given].sort((a, b) => (had.get(a.id)?.i ?? 1e6) - (had.get(b.id)?.i ?? 1e6));
+  const names = districts.map((d) => d.id), room = districts.map((d) => { const was = had.get(d.id)?.room ?? 0; return was >= d.notes.length ? was : Math.ceil(d.notes.length * 1.12) + 3; });
   const turns = names.map((n) => (0.24 + 0.5 * chance(n, 3)) * (chance(n, 4) < 0.5 ? -1 : 1)), longs = names.map((n) => (chance(n, 5) < 0.5 ? 3 : 4));
   const each = PLOT * PLOT * 1.5;
   let need = room.map((r) => r * each + 260), shape = outlineOf(1), cells: Pt[][] = [], grids: ReturnType<typeof streets>[] = [];
@@ -176,30 +182,33 @@ export function planCity(notes: NoteIn[], districts: DistrictIn[]): CityPlan {
     grids = districts.map((_, i) => { const g = shrink(cells[i + 1], AVENUE / 2); return g.length > 2 ? streets(g, turns[i], longs[i], PLOT) : { plots: [], blocks: [] }; });
     need = need.map((a, i) => a * Math.max(0.82, Math.min(1.3, room[i] / Math.max(1, grids[i].plots.length))));
   }
-  const buildings: Building[] = [], trees: CityPlan["trees"] = [];
+  const buildings: Building[] = [], trees: CityPlan["trees"] = [], memory: Memory = { districts: names.map((id, i) => [id, room[i]]), plots: {} };
   const done = districts.map((d, i): District => {
     let g = grids[i], plot = PLOT;
     // Ground that stayed too tight gets smaller plots rather than a note without a place.
     while (g.plots.length < d.notes.length && plot > 1.5) { plot *= 0.95; g = streets(shrink(cells[i + 1], AVENUE / 2), turns[i], longs[i], plot); }
-    const plots = [...g.plots].sort((a, b) => a.from - b.from), taste = chance(d.id, 9);
+    const plots = [...g.plots].sort((a, b) => a.from - b.from), free = new Set(plots.keys()), stands = new Map<number, number>(), taste = chance(d.id, 9);
     // The tall ones stand near the middle, but not in a perfect cone.
     const order = [...d.notes].sort((a, b) => Number(notes[b].home) - Number(notes[a].home) || rank(notes[b]) - rank(notes[a]) || notes[a].id.localeCompare(notes[b].id));
-    const home = notes[order[0]]?.home && d.notes.length > 11 && plots.length >= d.notes.length + 3;
-    if (home) { const [sq] = plots; plots.splice(1, 3).forEach((p) => trees.push({ x: p.x, z: p.z, r: 1.7 }, { x: (p.x + sq.x) / 2, z: (p.z + sq.z) / 2, r: 1.3 })); }
+    for (const n of order) { const k = kept[notes[n].id]; if (free.delete(k)) stands.set(n, k); }
+    // The home note has a square of its own, unless somebody lives there already.
+    const square = [1, 2, 3];
+    if (notes[order[0]]?.home && d.notes.length > 11 && plots.length >= d.notes.length + 3 && square.every((k) => free.has(k))) { const sq = plots[0]; square.map((k) => { free.delete(k); return plots[k]; }).forEach((p) => trees.push({ x: p.x, z: p.z, r: 1.7 }, { x: (p.x + sq.x) / 2, z: (p.z + sq.z) / 2, r: 1.3 })); }
     let top = 0;
-    order.forEach((n, k) => {
-      const p = plots[k], note = notes[n], pick = chance(note.id, 1), h = heightOf(note.degree), family = familyOf(h, pick, taste);
+    order.forEach((n) => {
+      if (!stands.has(n)) { const [k] = free; free.delete(k); stands.set(n, k); }
+      const k = stands.get(n)!, p = plots[k], note = notes[n], pick = chance(note.id, 1), h = heightOf(note.degree), family = familyOf(h, pick, taste);
       const wide = family === "slim" ? 0.62 : family === "court" ? 0.88 : 0.8, vary = 0.92 + 0.14 * chance(note.id, 2);
       buildings.push({ note: n, x: p.x, z: p.z, w: plot * wide * vary, d: plot * wide * (1.96 - vary), h, turn: -turns[i] + (chance(note.id, 6) < 0.5 ? 0 : Math.PI / 2), family, fill: fillOf(note.size), seed: chance(note.id, 7) });
-      top = Math.max(top, h);
+      top = Math.max(top, h); memory.plots[note.id] = k;
     });
     // Plots nobody has built on yet are small greens.
-    plots.slice(order.length).forEach((p, k) => { for (let t = 0; t < 3; t++) { const a = chance(`${d.id}${k}`, t) * 6.283, r = plot * 0.28; trees.push({ x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r, r: 1.1 + 0.9 * chance(`${d.id}${k}`, t + 20) }); } });
+    [...free].forEach((i, k) => { const p = plots[i]; for (let t = 0; t < 3; t++) { const a = chance(`${d.id}${k}`, t) * 6.283, r = plot * 0.28; trees.push({ x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r, r: 1.1 + 0.9 * chance(`${d.id}${k}`, t + 20) }); } });
     const [x, z] = middle(cells[i + 1]);
     return { id: d.id, label: d.label, space: d.space, ground: shrink(cells[i + 1], AVENUE / 2 - 0.8), blocks: g.blocks, x, z, top, notes: d.notes };
   });
   const { bend, shore, quay, inlets } = coast(shape.outline, shape.half, cells), moved = <T extends { x: number; z: number }>(o: T): T => { const [x, z] = bend([o.x, o.z]); return { ...o, x, z }; };
-  return { buildings: buildings.map(moved), trees: trees.map(moved), downtown: fine(shrink(cells[0], AVENUE / 2), 7.5).map((p) => bend(p)), outline: shore, quay, half: shape.half, inlets,
+  return { memory, buildings: buildings.map(moved), trees: trees.map(moved), downtown: fine(shrink(cells[0], AVENUE / 2), 7.5).map((p) => bend(p)), outline: shore, quay, half: shape.half, inlets,
     districts: done.map((d) => ({ ...moved(d), ground: fine(d.ground, 7.5).map((p) => bend(p)), blocks: d.blocks.map((k) => k.map((p) => bend(p))) })) };
 }
 const rank = (n: NoteIn) => Math.log1p(n.degree) + 1.1 * chance(n.id, 8);

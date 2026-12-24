@@ -10,7 +10,7 @@ interface Props {
 }
 
 /** Catches an error while drawing and shows it in place. Without one, a single record in an unexpected shape would blank the whole
- *  window until a reload. One around each page, the map and each Stage run, so a bad record costs only that. (React has no hook for this.) */
+ *  window until a reload. One around each page, the city and each Stage run, so a bad record costs only that. (React has no hook for this.) */
 export class RenderBoundary extends Component<Props, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
 
