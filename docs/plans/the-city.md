@@ -142,4 +142,4 @@ Measured alone in headless Chrome on the M4 Pro at 1800x1130: about 900 frames o
 city is asleep. The 3D code is a file of its own (162 kB compressed) that loads after the page. All 97 unit tests and 33 browser tests pass, the browser tests
 against the demo Oni. Not checked: Safari, a phone, a weak graphics chip, a screen of 120 Hz.
 
-Next: Mohit tries it. Nothing goes on before their yes.
+Mohit tried it on 24 December and liked it. The rest is in `docs/STEPS.md`, entry 123.

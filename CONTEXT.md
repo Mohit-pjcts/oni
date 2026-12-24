@@ -139,3 +139,20 @@ _Avoid_: recipe, macro, plan (a plan is what the model makes)
 `~/Documents/OniMedia/` — generated images, audio, video and trained models, each with a
 sidecar JSON (prompt, engine, cost, thread). Separate from the Vault, which holds Notes.
 _Avoid_: vault, workspace
+
+**City**:
+The dashboard's picture of the Vault and of Oni's tools. A building is one Note; its height comes from its links and its
+windows from its length. A Note keeps its plot when others come or go.
+_Avoid_: map, atlas, graph
+
+**District**:
+The part of the City that holds the Notes of one Space, or of one folder that belongs to no Space.
+_Avoid_: territory, region
+
+**Downtown**:
+The middle of the City: ten towers, one for each group of Oni's tools.
+_Avoid_: harbours, ports
+
+**Scenery**:
+Everything in the City that stands for nothing: water, hills, trees, boats, outskirts. It has no names, no lit windows and
+is never magenta.

@@ -1830,3 +1830,25 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - It now goes on for its whole 30 seconds and stops as soon as the window it wants is found. Browsers are searched when the helper starts, so the first job does
   not pay for it. A job in the first seconds after a restart can still fail while that search runs.
 - Live-verified through the running Stage: two web jobs with hidden windows, 11.4 s and 10.4 s, both answers right, under $0.002 each.
+
+## 123. The City (2026-12-24)
+
+Plan and reasons: `docs/plans/the-city.md` and ADR 0016. Mohit tried the preview and liked it, so the rest was built, on branch `city`.
+
+- The Atlas is gone: its layout worker, renderer, styles, colours and `d3-force`. Its data stays, and `/vault/graph` also gives each note's `size`.
+- Notes keep their plots. A test adds, removes and relinks notes and compares every place that was there before.
+- Phones and slow graphics get `FlatView`, a 2D plan of the same city. The 3D file is not even asked for there. It also takes over when
+  WebGL is missing, or when a flight stays under 20 frames a second for 90 frames; that last case has not been seen on a real computer.
+- Nothing is drawn while another page is open. Before this, "Keep the city moving" went on behind the Board.
+- The README's picture showed a text waiting for a click. Texts have not asked since ADR 0013, so it shows an email now, and two sentences
+  that promised more than Oni does were corrected.
+- `scripts/screenshots.mjs` waited for two graphs on Chat; there is one.
+
+| Measured in headless Chrome on the M4 Pro | Result |
+|---|---|
+| Real layout, 1800x1130, 900 frames of flight | 95% within 16.7 ms, slowest 16.8 ms |
+| Frames drawn asleep, and with the Board open | 0 |
+| Until the message box and the replies are there, against the Atlas | 90 ms and 89 ms (demo data, 7 loads each) |
+
+33 browser tests pass against the demo Oni, and every page was looked at by day and by night, 1440x900 and 390x844.
+Not checked: Safari, a real phone, a weak graphics chip, a screen of 120 Hz.

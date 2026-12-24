@@ -41,7 +41,7 @@ function playwright() {
 async function startStack() {
   if (args.url) return { url: args.url, stop() {} };
   const flags = ["scripts/demo_stack.py", "--port", args.port, "--scenario", args.scenario, ...(args.dashboard ? ["--dashboard", path.resolve(args.dashboard)] : [])];
-  const child = spawn(path.join(REPO, ".venv/bin/python"), flags, { cwd: REPO, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.env.ONI_PYTHON ?? path.join(REPO, ".venv/bin/python"), flags, { cwd: REPO, env: { ...process.env, PYTHONPATH: path.join(REPO, "src") }, stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((ok, no) => {
     child.stdout.on("data", (d) => String(d).includes("demo stack up") && ok());
     child.on("exit", (code) => no(new Error(`the demo stack exited with ${code}`)));
@@ -92,7 +92,7 @@ async function ready(page, tab, state) {
     && [...document.images].every((i) => i.complete || i.loading === "lazy")));
   let drawn = [];
   // On chat, wait for the graphs to exist. Where the layout shows none (a phone, say), 6 s without a canvas is the answer.
-  if (tab === "chat" && !blankIsFine) await until(6_000, async () => (drawn = await graphs(page)).length >= 2 && drawn.every((g) => g.draws > 0));
+  if (tab === "chat" && !blankIsFine) await until(6_000, async () => (drawn = await graphs(page)).length >= 1 && drawn.every((g) => g.draws > 0));
   const resting = await until(12_000, async () => (drawn = await graphs(page)).every((g) => (g.draws || blankIsFine) && g.rested_ms !== null ? g.rested_ms > 500 : blankIsFine));  // a busy graph never rests
   await page.waitForTimeout(700);  // entrance animations
   return { settled, resting, graphs: drawn };

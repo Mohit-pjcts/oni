@@ -102,7 +102,7 @@ Follow "make my MATH9100 notes shorter" from keystroke to reply.
 7. **Every tool call passes the gate** (section 7). Most pass silently. Email and protected actions pause the turn and
    put an approval card in the Stream, right under the message that caused it.
 8. **Events stream live** to the dashboard over SSE (`/stream/events`): each step appears as a numbered
-   line and as a mark on the map, and the reply appears word by word. Every event is also written to the trace store for later inspection.
+   line and as a mark on the city, and the reply appears word by word. Every event is also written to the trace store for later inspection.
 9. **Reply stored** with a link back to your message, so overlapping replies can quote what they answer.
 10. **Afterwards**: the session's size is checked. If it has grown 20,000 tokens past its first call, it is closed, the
     Working Log is updated by Haiku, and the next message starts a fresh, small session.
@@ -390,7 +390,7 @@ you are signed out, or the conversation cannot be identified, Stage stops. Perso
 
 ## 8. The tools
 
-The tools are grouped into toolboxes, which are also the marks around the edge of the map. The model calls them by full name,
+The tools are grouped into toolboxes, which are also the towers downtown in the City. The model calls them by full name,
 e.g. `mcp__oni__search_vault`.
 
 | Toolbox | Tools | What for |
@@ -507,15 +507,17 @@ per token.
 top: **Chat**, **Calendar**, **Board**, **Journal**, **Brief & alerts**, **Automations**, **Media** and **Cost**. On a phone
 they move to the bottom.
 
-![The map of an invented Vault, with Oni's tools around its edge](img/atlas.png)
+![The City of an invented Vault, with Oni's tools downtown](img/city.png)
 
-### Chat: the map and the conversation
+### Chat: the City and the conversation
 
-The map is on the left and the Stream on the right.
+The City is on the left and the Stream on the right.
 
-- **The map.** Each Space is land, higher where there are more notes. A dot is a note, a line between dots is a `[[link]]`. Around
-  the edge are Oni's toolboxes. While Oni works, a magenta line runs to where it is, and each stop has the number of its step in
-  the conversation. Click land to see that Space's messages. `M` opens the map on its own, `R` hides it (reading mode).
+- **The City.** Each Space is a district and each note a building: taller with more links, more windows with more text. The ten
+  towers downtown are Oni's tools. While Oni works, its building turns magenta, a line joins it to its step in the conversation,
+  and what stands in front turns to glass. Click a building to open the note in Obsidian, or a district's name to see that Space's
+  messages. A note keeps its place when others are added. `M` opens the City on its own, `R` hides it (reading mode). Drag the
+  chat's left edge to change its width. On a phone, and where the graphics are too slow, the City is a flat plan.
 - **Space tabs.** *All*, and a tab for each Space that is busy, waiting or used lately. The rest are in a menu; `+` makes a new
   Space. Writing in a Space's tab **pins** that Space.
 - **The transcript.** Your message with its Space, a numbered line for each step (press it for the full input and output), then the
@@ -538,7 +540,7 @@ The map is on the left and the Stream on the right.
 | **Media** | Everything generated, by kind and Space. |
 | **Cost** | How much of each plan is left, and what used it (section 14). |
 
-`⌘K` finds a place, a Space or a command, and `?` lists every key. The map's data, the Stream and most other pages are served
+`⌘K` finds a place, a Space or a command, and `?` lists every key. The City's data, the Stream and most other pages are served
 to this Mac only, so the page on a phone shows less. [The dashboard's README](../dashboard/README.md) has the design system and
 the code.
 
@@ -727,11 +729,12 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0012** | macOS holds every shell command; the gate only decides what to ask | No reading of a command's text can tell what it will do |
 | **0014** | Oni writes a short list of its own rules | It learns from corrections at almost no cost, and outside text cannot plant a rule |
 | **0015** | Oni changes its own code in a tested copy | It can fix itself, and a change that does not come up is taken back |
+| **0016** | The City replaces the Atlas | You asked for a place Oni moves through; it had to stay as readable and as light as the map |
 
 [PLAN.md](PLAN.md) carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
 trusted; email normally asks; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage
-stays Oni's computer-use engine; the dashboard began as a copy of v1's and was replaced by the
-map (the Atlas) in December 2026.
+stays Oni's computer-use engine; the dashboard began as a copy of v1's and was replaced by a
+map and then by the City, both in December 2026.
 
 ---
 
@@ -797,7 +800,6 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Alert**: a model-free notification of a material calendar change, sent to your own phone.
 **Approval**: a paused action waiting for your click; shown inline under the message that raised it.
 **Archive**: a Space status that removes it from routing and tabs; notes and files stay.
-**Atlas**: the dashboard's map of the Vault.
 **Automation**: a recurring unattended goal, optionally pre-approved to send to exact recipients.
 **Backstage**: Stage's background agents that work in app windows through the accessibility tree.
 **Board**: the kanban board you and Oni share.
@@ -805,6 +807,7 @@ spends or deletes, and add tests with mocked I/O. Restart `oni-tools`.
 **Carry-over**: a note passed to a Space's session when a message is re-filed into it.
 **Channel**: where a message came from: dashboard, Talk, terminal or phone.
 **Chip**: the Space label by a message; click it to move or re-file.
+**City**: the dashboard's picture of the Vault and Oni's tools.
 **Conflict copy**: a note version that lost a sync race, kept in `_conflicts/`, never searched.
 **Detached turn**: a turn that continues if the client disconnects.
 **Engine**: the model runtime that answers a turn: Claude, or Codex on failover.

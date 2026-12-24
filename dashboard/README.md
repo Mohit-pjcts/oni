@@ -17,7 +17,8 @@ Chrome of its own and four files run at a time, so a new test goes into the file
 
 ## The design system
 
-The dashboard is a map with a conversation on it. Pale sea is the page, land is what you know, and chart magenta is Oni.
+The dashboard is a city with a conversation beside it. Stone by day and graphite by night are the page, buildings are what you know, and
+magenta is Oni.
 
 **Tokens** are in [`src/styles/tokens.css`](src/styles/tokens.css): type, space, control sizes, elevation, motion and both themes. A
 component takes its values from there or not at all. Sizes are in `rem`, so `⌘+` and `⌘-` scale everything, including where the
@@ -31,7 +32,7 @@ layout folds.
 | `--mark` | Oni: where it is, what it touches, what it asks. Nothing else is magenta |
 | `--caution` | care: untrusted content, a limit coming up, a message that goes out by itself |
 | `--alarm`, `--moss` | it failed, it worked. Always with words or a sign too |
-| `--target`, `--icon` | 48 px and 26 px: nothing pressable in the bar, around the map or in the message box is smaller |
+| `--target`, `--icon` | 48 px and 26 px: nothing pressable in the bar, around the city or in the message box is smaller |
 | `--text-xs` to `--text-xl` | 14, 16, 18, 22, 32 px. Controls are 18 or more; 14 is only for a second line |
 
 Text keeps at least 4.5:1 against what is behind it and control edges 3:1, in both themes.
@@ -45,16 +46,18 @@ Text keeps at least 4.5:1 against what is behind it and control edges 3:1, in bo
 | `Shown`, `Loading`, `Empty`, `Failed`, `Refresh` | the states of a page's data. What was read before stays when a refresh fails |
 | `Dialog`, `Confirm`, `Menu` | the browser's own `<dialog>`; focus stays inside and goes back where it was |
 | `Field`, `Switch` | a label, help and an error, joined for a screen reader |
-| `RenderBoundary` | around each page and the map: a record that cannot be drawn costs that part only |
+| `RenderBoundary` | around each page and the city: a record that cannot be drawn costs that part only |
 
 **When it gets narrow**, things fold and never shrink: the second usage figure goes first, then the last four places go behind More,
 and on a phone the places move to the bottom. Space tabs are measured, and those that do not fit go into a menu.
 
 ## Where things are
 
-- `src/App.tsx`: the frame. Chat is in the first download; the map and the other pages follow, through `lib/later.tsx`.
+- `src/App.tsx`: the frame. Chat is in the first download; the city and the other pages follow, through `lib/later.tsx`.
 - `src/components/stream`: the conversation. `model.ts` is its state as a pure reducer; `useStream.ts` is the one event connection.
-- `src/components/map` and `src/graph`: the map. A worker lays the notes out (`atlas.ts`) and a small WebGL renderer draws them (`gl.ts`).
+- `src/city`: the City. `plan.ts` lays it out (pure, and remembered in this browser so that notes keep their plots), `CityView.ts` draws it
+  with three.js, `FlatView.ts` draws the same plan flat for phones and slow graphics, `CityStage.tsx` ties either to the conversation.
+  `preview/` shows it with a pretend Oni inside the page: `npx vite --config preview/vite.config.ts`.
 - `src/components/<page>`: one folder for each page. `lib/panel.ts` loads a page's data and refreshes it while the page is open.
 - `src/components/chat/gate`: what a question from Oni shows of the action it asks about, one body for each kind of tool.
 - `src/components/EngineNotice.tsx`: who answers when Claude cannot, why, what waits and until when. Calm while Codex answers.
@@ -68,4 +71,4 @@ Space, reading mode and your place in the conversation stay in this browser.
 ## Keys
 
 `⌘K` finds a place, a Space or a command. `1` to `8` open the pages, `/` writes, `F` searches, `S` opens Spaces, `R` is reading mode,
-`M` opens the map, `?` lists all of them. The single keys rest while you type and can be switched off in that list.
+`M` opens the city, `?` lists all of them. The single keys rest while you type and can be switched off in that list.

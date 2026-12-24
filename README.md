@@ -1,18 +1,18 @@
 # Oni
 
 Oni is a personal AI assistant that runs on your own Mac. You type or talk in one place. It remembers in plain Markdown
-notes, works in your apps, mail and calendar, and asks before it sends anything to another person.
+notes, works in your apps, mail and calendar, and asks before it sends an email.
 
 It thinks with Claude, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/python), on an ordinary
 Claude subscription. When Claude is at its limit, Codex takes over in the middle of the message.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/asks-dark.png">
-  <img src="docs/img/asks-light.png" alt="Oni's dashboard: a relief map of the notes on the left, the conversation on the right. Oni has searched the notes, looked up a contact, and now waits for a click before it sends a text.">
+  <img src="docs/img/asks-light.png" alt="Oni's dashboard: the notes as a city on the left, the conversation on the right. Oni has searched the notes, looked up a contact, and now waits for a click before it sends an email.">
 </picture>
 
-<sub>The dashboard with invented data. The map is the note collection: each area of life is land, higher where there are more
-notes. The numbered line is what Oni did for this message.</sub>
+<sub>The dashboard with invented data. Every building is a note, every district an area of life, and the towers downtown are
+Oni's tools. The numbers are what Oni did for this message.</sub>
 
 One person built it for one Mac, and it is still changing. [Status](#status) says what works and what does not.
 
