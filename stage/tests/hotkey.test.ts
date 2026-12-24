@@ -114,7 +114,7 @@ let ran: string[] = [];
 const fakeRun = (async (o: any) => {
   ran.push(o.command);
   await new Promise<void>((resolve) => { release = resolve; o.signal.addEventListener("abort", () => resolve()); });
-  const t = { id: "t1", agent: "Mint-3", app: "Calculator", goal: "compute", brain: "jev", status: "done", steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 1, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [], answer: "12" };
+  const t = { id: "t1", agent: "Mint-3", app: "Calculator", goal: "compute", brain: "oni", status: "done", steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 1, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [], answer: "12" };
   return { tasks: [t], totals: { tasks: 1, done: 1, failed: 0, seconds: 1, decisionsUsd: 0, helperUsd: 0, decisions: 1, actions: 1, medianDecideMs: 1 }, plan: [], planCostUsd: 0 };
 }) as unknown as typeof runCommand;
 const fakeDriver = { medianClickMs: () => 0, fast: { on: false }, counts: {}, cuaCursors: true, listApps: async () => [], listWindows: async () => ({ windows: [] }) } as unknown as CliDriver;
@@ -122,7 +122,6 @@ const fakeDriver = { medianClickMs: () => 0, fast: { on: false }, counts: {}, cu
 let panel: ReturnType<typeof startPanel>;
 let ws: WebSocket;
 beforeAll(async () => {
-  process.env.TYPESAFE_API_KEY ||= "test";
   panel = startPanel(0, TOKEN, { driver: fakeDriver, run: fakeRun, onstage: fakeOnstage, locked: async () => false });
   ws = new WebSocket(`ws://127.0.0.1:${panel.port}/overlay?token=${TOKEN}`);
   await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = () => rej(new Error("overlay socket failed")); });

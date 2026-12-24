@@ -113,7 +113,7 @@ class LiveProcess:
             self._ready.set()
             self._inbox.put_nowait(end)
 
-    async def ask(self, prompt: str, options: ClaudeAgentOptions) -> AsyncIterator[Any]:
+    async def ask(self, prompt: str | AsyncIterator[dict[str, Any]], options: ClaudeAgentOptions) -> AsyncIterator[Any]:
         """Send one message and yield what comes back, up to and including its result. Ends early if the process does."""
         self.rest(None)
         await self._ready.wait()
@@ -144,11 +144,11 @@ class LiveProcess:
         return (not self.spoiled and not self._active and options.resume == self.session_id
                 and (options.resume is not None or self.turns == 0) and self.fixed == fixed_part(options))
 
-    def rest(self, expired: Callable[[], Any] | None) -> None:
+    def rest(self, expired: Callable[[], Any] | None, after: float | None = None) -> None:
         """Call ``expired`` when nobody has asked anything for a while (``None``: it is needed again)."""
         if self._timer:
             self._timer.cancel()
-        self._timer = asyncio.get_running_loop().call_later(IDLE_S, expired) if expired else None
+        self._timer = asyncio.get_running_loop().call_later(IDLE_S if after is None else after, expired) if expired else None
 
     async def close(self) -> None:
         """End the process and wait until it has. Safe to call more than once."""

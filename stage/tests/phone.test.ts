@@ -1,8 +1,8 @@
-// Phone runs (phone.ts): the computer-toolset loop over iPhone Mirroring, offline. The phone and the model are fakes:
-// the model is a script of turns, the phone records what it was asked to do. Also the server's /api/phone/* routes.
-import type Anthropic from "@anthropic-ai/sdk";
+// Phone runs (phone.ts): the loop over iPhone Mirroring, offline. The phone and Oni are fakes:
+// Oni is a script of turns, the phone records what it was asked to do. Also the server's /api/phone/* routes.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { PhoneRunner, cuaKeys, fitImage, type PhoneIO, type PhoneModel } from "../src/phone.ts";
+import type { Ask, Think } from "../src/mind.ts";
+import { PhoneRunner, cuaKeys, fitImage, type PhoneAction, type PhoneIO, type PhoneTurn } from "../src/phone.ts";
 import { startPanel } from "../src/server.ts";
 
 function fakePhone(fail: Record<string, string> = {}) {
@@ -23,25 +23,22 @@ function fakePhone(fail: Record<string, string> = {}) {
   return { io, log };
 }
 
-let ids = 0;
-const use = (name: string, input: object, toolset = true) =>
-  ({ type: "tool_use", id: `tu${++ids}`, name, input, ...(toolset ? { toolset_name: "computer" } : {}) }) as unknown as Anthropic.ContentBlock;
-const turn = (...content: Anthropic.ContentBlock[]): Anthropic.Message =>
-  ({ id: "m", type: "message", role: "assistant", model: "x", content, stop_reason: "tool_use", stop_sequence: null,
-    usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }) as unknown as Anthropic.Message;
-const finish = (input: object) => use("finish", input, false);
+const turn = (...actions: PhoneAction[]): PhoneTurn => ({ actions });
+const finish = (f: PhoneTurn["finish"]): PhoneTurn => ({ finish: f });
+const tap = (x: number, y: number): PhoneAction => ({ do: "tap", at: [x, y] });
 
-/** a model that plays `turns` in order and keeps every request it got */
-function script(turns: Anthropic.Message[]) {
-  const requests: Anthropic.MessageCreateParamsNonStreaming[] = [];
-  const model: PhoneModel = async (p) => {
-    requests.push(structuredClone(p));
+/** plays `turns` in order and keeps every question it got */
+function script(turns: PhoneTurn[]) {
+  const requests: Ask[] = [];
+  const model: Think = async (ask) => {
+    requests.push(structuredClone(ask));
     const next = turns.shift();
     if (!next) throw new Error("model script ran out");
-    return next;
+    return { input: next as any, model: "stand-in", ms: 1, costUsd: 0 };
   };
   return { model, requests };
 }
+const said = (a: Ask) => (a.user as any[])[0].text as string;
 
 async function settle(r: PhoneRunner, id: string, until: string[]) {
   for (let i = 0; i < 200; i++) {
@@ -52,42 +49,33 @@ async function settle(r: PhoneRunner, id: string, until: string[]) {
   throw new Error("run never settled");
 }
 
-test("a run acts on the phone, answers every call with the computer toolset's name, and finishes with the answer", async () => {
+test("a run acts on the phone, tells what each action did, and finishes with the answer", async () => {
   const { io, log } = fakePhone();
   const { model, requests } = script([
-    turn(use("key", { text: "super+3" }), use("type", { text: "Deliveroo" }), use("key", { text: "Return" })),
-    turn(use("left_click", { coordinate: [300, 700] }), use("right_click", { coordinate: [10, 20] })),
-    turn(finish({ status: "done", summary: "Top dish: Margherita, HK$98" })),
+    turn({ do: "key", text: "super+3" }, { do: "type", text: "Deliveroo" }, { do: "key", text: "Return" }),
+    turn(tap(300, 700), { do: "long_press", at: [10, 20] }, { do: "swipe", at: [300, 900], to: [300, 300] }),
+    finish({ status: "done", summary: "Top dish: Margherita, HK$98" }),
   ]);
   const r = new PhoneRunner(io, model);
-  const s0 = r.start("read the top dish at Pizza Place in Deliveroo");
-  expect(s0.ok).toBe(true);
-  const s = await settle(r, (s0 as any).runId, ["done", "failed"]);
-  expect(s.status).toBe("done");
-  expect(s.summary).toBe("Top dish: Margherita, HK$98");
-  expect(s.actions).toBe(5);
-  expect(log.filter((l) => l !== "front")).toEqual(["key super+3", "type Deliveroo", "key Return", "tap 300,700", "long-press 10,20", "restore"]);
-  // the first request: the goal and a screenshot; the model is Sonnet 5.5 with the toolset and finish
-  expect(requests[0]!.model).toBe("claude-sonnet-5-5");
-  expect((requests[0]!.tools as any[]).map((t) => t.type ?? t.name)).toEqual(["computer_toolset_20260801", "finish"]);
-  const firstUser = requests[0]!.messages[0]!.content as any[];
-  expect(firstUser[0].text).toContain("Deliveroo");
-  expect(firstUser[1].type).toBe("image");
-  // the second request answers all three calls, each echoing toolset_name, the new screen on the last one only
-  const results = (requests[1]!.messages[2]!.content as any[]);
-  expect(results.map((x) => x.toolset_name)).toEqual(["computer", "computer", "computer"]);
-  expect(results[0].content).toBe("OK");
-  expect(results[2].content.map((b: any) => b.type)).toEqual(["text", "image"]);
-  expect(s.costUsd).toBeGreaterThan(0);
+  const s0 = r.start("read the top dish at Pizza Place in Deliveroo") as any;
+  const s = await settle(r, s0.runId, ["done", "failed"]);
+  expect([s.status, s.summary, s.actions]).toEqual(["done", "Top dish: Margherita, HK$98", 6]);
+  expect(log.filter((l) => l !== "front")).toEqual(["key super+3", "type Deliveroo", "key Return", "tap 300,700", "long-press 10,20", "drag 300,900>300,300", "restore"]);
+  // one talk with the careful model: the rules and the goal first, afterwards only what is new
+  expect(requests.map((q) => [q.talk, q.first, q.careful])).toEqual([[s0.runId, true, true], [s0.runId, false, true], [s0.runId, false, true]]);
+  expect(requests[0]!.system).toContain("Never make the final tap");
+  expect(said(requests[0]!)).toContain("Deliveroo");
+  expect(said(requests[1]!)).toBe("1. key: OK\n2. type: OK\n3. key: OK\nThe screen now:");
+  for (const q of requests) expect((q.user as any[]).map((b) => b.type)).toEqual(["text", "image"]);
 });
 
 test("it stops on the final screen; approving makes that one tap and the run goes on to the confirmation", async () => {
   const { io, log } = fakePhone();
   const { model, requests } = script([
-    turn(use("left_click", { coordinate: [314, 1200] })),
-    turn(finish({ status: "needs_approval", summary: "At checkout", approval: { action: "Place order", details: "1x Margherita HK$98, total HK$121, to 1 Main St, Visa 4242" } })),
-    turn(use("left_click", { coordinate: [314, 1300] })),
-    turn(finish({ status: "done", summary: "Order #A12 placed, arriving 19:40" })),
+    turn(tap(314, 1200)),
+    finish({ status: "needs_approval", summary: "At checkout", approval: { action: "Place order", details: "1x Margherita HK$98, total HK$121, to 1 Main St, Visa 4242" } }),
+    turn(tap(314, 1300)),
+    finish({ status: "done", summary: "Order #A12 placed, arriving 19:40" }),
   ]);
   const r = new PhoneRunner(io, model);
   const { runId } = r.start("order a margherita from Pizza Place") as any;
@@ -106,17 +94,15 @@ test("it stops on the final screen; approving makes that one tap and the run goe
   expect(done.status).toBe("done");
   expect(done.summary).toContain("#A12");
   expect(log.filter((l) => l.startsWith("tap"))).toEqual(["tap 314,1200", "tap 314,1300"]);
-  // the approval answered the finish call itself, with a fresh screenshot
-  const answer = (requests[2]!.messages.at(-1)!.content as any[])[0];
-  expect(answer.type).toBe("tool_result");
-  expect(answer.content[0].text).toContain('approved "Place order"');
-  expect(answer.content[1].type).toBe("image");
+  // the approval comes with a fresh screenshot
+  expect(said(requests[2]!)).toContain('approved "Place order"');
+  expect((requests[2]!.user as any[])[1].type).toBe("image");
 });
 
 test("declining taps nothing more and asks the model nothing more", async () => {
   const { io, log } = fakePhone();
   const { model, requests } = script([
-    turn(finish({ status: "needs_approval", summary: "At checkout", approval: { action: "Pay", details: "total $10" } })),
+    finish({ status: "needs_approval", summary: "At checkout", approval: { action: "Pay", details: "total $10" } }),
   ]);
   const r = new PhoneRunner(io, model);
   const { runId } = r.start("buy it") as any;
@@ -130,41 +116,33 @@ test("declining taps nothing more and asks the model nothing more", async () => 
   expect(r.confirm(runId, true).ok).toBe(false); // nothing waiting any more
 });
 
-test("after a failed action, the rest of the batch is answered as not executed (the API's rule)", async () => {
+test("after a failed action, the rest of its turn is not done", async () => {
   const { io, log } = fakePhone({ tap: "window gone" });
-  const { model, requests } = script([
-    turn(use("left_click", { coordinate: [1, 2] }), use("type", { text: "x" })),
-    turn(finish({ status: "failed", summary: "couldn't tap" })),
-  ]);
+  const { model, requests } = script([turn(tap(1, 2), { do: "type", text: "x" }), finish({ status: "failed", summary: "couldn't tap" })]);
   const r = new PhoneRunner(io, model);
   const { runId } = r.start("x") as any;
-  const s = await settle(r, runId, ["done", "failed"]);
-  expect(s.status).toBe("failed");
+  expect((await settle(r, runId, ["done", "failed"])).status).toBe("failed");
   expect(log).not.toContain("type x");
-  const results = requests[1]!.messages.at(-1)!.content as any[];
-  expect(results[0].is_error).toBe(true);
-  expect(results[0].content).toContain("window gone");
-  expect(results[1]).toMatchObject({ is_error: true, content: "Not executed: an earlier computer action in this turn failed.", toolset_name: "computer" });
+  expect(said(requests[1]!)).toContain("1. tap: failed: window gone\n2. type: not done, because an earlier action failed");
 });
 
-test("finish sent together with actions is refused and the run carries on", async () => {
+test("finish together with actions, without the button's name, or no answer at all: refused, and the run carries on", async () => {
   const { io } = fakePhone();
   const { model, requests } = script([
-    turn(use("left_click", { coordinate: [5, 5] }), finish({ status: "done", summary: "too soon" })),
-    turn(finish({ status: "done", summary: "checked" })),
+    { ...turn(tap(5, 5)), ...finish({ status: "done", summary: "too soon" }) },
+    finish({ status: "needs_approval", summary: "at checkout" }),
+    {},
+    finish({ status: "done", summary: "checked" }),
   ]);
   const r = new PhoneRunner(io, model);
   const { runId } = r.start("x") as any;
-  const s = await settle(r, runId, ["done", "failed"]);
-  expect(s.summary).toBe("checked");
-  const results = requests[1]!.messages.at(-1)!.content as any[];
-  expect(results[1]).toMatchObject({ is_error: true });
-  expect(results[1].toolset_name).toBeUndefined(); // finish is our own tool, not the toolset's
+  expect((await settle(r, runId, ["done", "failed", "needs_approval"])).summary).toBe("checked");
+  expect(requests.slice(1).map((q) => said(q).split("\n").at(-2)!.slice(0, 32))).toEqual(["finish was not accepted: it must", "finish was not accepted: its sta", "That held neither actions nor fi"]);
 });
 
 test("a replayed request finds its run again; stop ends a waiting run", async () => {
   const { io } = fakePhone();
-  const { model } = script([turn(finish({ status: "needs_approval", summary: "s", approval: { action: "Book", details: "d" } }))]);
+  const { model } = script([finish({ status: "needs_approval", summary: "s", approval: { action: "Book", details: "d" } })]);
   const r = new PhoneRunner(io, model);
   const a = r.start("book it", "call-1") as any;
   const b = r.start("book it", "call-1") as any;
@@ -184,7 +162,7 @@ test("key names and screenshot sizes", () => {
   expect(fitImage(628, 1386)).toEqual({ width: 628, height: 1386 }); // the window's own 2x size fits
   const big = fitImage(1256, 2772);
   expect(Math.ceil(big.width / 28) * Math.ceil(big.height / 28)).toBeLessThanOrEqual(4784);
-  expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(2576);
+  expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(2000);
 });
 
 // ---- the server routes ----
@@ -194,9 +172,8 @@ let server: ReturnType<typeof startPanel>;
 let base = "";
 let locked = false;
 const routePhone = fakePhone();
-const routeModel = script([turn(finish({ status: "needs_approval", summary: "s", approval: { action: "Place order", details: "total $5" } }))]);
+const routeModel = script([finish({ status: "needs_approval", summary: "s", approval: { action: "Place order", details: "total $5" } })]);
 beforeAll(() => {
-  process.env.TYPESAFE_API_KEY ||= "test";
   server = startPanel(0, TOKEN, { locked: async () => locked, phone: new PhoneRunner(routePhone.io, routeModel.model) });
   base = `http://127.0.0.1:${server.port}`;
 });

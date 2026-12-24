@@ -6,25 +6,25 @@ import { matchApp } from "../src/apps.ts";
 import type { Brain, Decision, Facts, Helper, Item, LogLine, PlanStep, Task } from "../src/contracts.ts";
 import { RunLogger } from "../src/logger.ts";
 import { runTask } from "../src/loop.ts";
-import { planWithoutLlm, runCommand, totalsOf, waitsFor } from "../src/manager.ts";
+import { runCommand, totalsOf, waitsFor } from "../src/manager.ts";
 import { perceive, relevantLines, screenFromMarkdown, windowElements } from "../src/perceive.ts";
 import { SimCalc } from "./sim-calc.ts";
 
 const newTask = (goal: string): Task => ({
-  id: "t1", agent: "Mint-3", app: "Calculator", goal, brain: "jev", status: "queued", steps: 0, seconds: 0,
+  id: "t1", agent: "Mint-3", app: "Calculator", goal, brain: "oni", status: "queued", steps: 0, seconds: 0,
   cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
 });
 
 /** follows the plan like a perfectly grounded classifier would (or returns a fixed low confidence) */
 class PlanFollower implements Brain {
-  readonly kind = "jev" as const;
+  readonly kind = "oni" as const;
   readonly model = "replay";
   constructor(private conf = 0.95) {}
   async classify(f: Facts, items: Item[]): Promise<Decision> {
     const st = f.plan?.[f.planPos ?? 0];
     const it = st ? items.find((i) => i.text === st.target) : undefined;
     return {
-      kind: st ? "click" : "done", item: it?.i, kindConf: this.conf, itemConf: this.conf, gate: this.conf, backend: "jev",
+      kind: st ? "click" : "done", item: it?.i, kindConf: this.conf, itemConf: this.conf, gate: this.conf, backend: "oni",
       model: "replay", inputTokens: 1000, outputTokens: 0, costUsd: 1000 * 0.042e-6, ms: 1,
     };
   }
@@ -106,15 +106,6 @@ test("actions that keep failing end the task with the driver's reason", async ()
   expect(["driver_refused", "stalled"]).toContain(task.exception!.code);
 });
 
-test("planning without an LLM key: 'App: goal' and 'in App' forms", () => {
-  const apps = ["Calculator", "TextEdit", "Safari"];
-  expect(planWithoutLlm("Calculator: compute 6x7; TextEdit: write hello", apps)).toEqual([
-    { app: "Calculator", goal: "compute 6x7" },
-    { app: "TextEdit", goal: "write hello" },
-  ]);
-  expect(planWithoutLlm("compute 6x7 in Calculator", apps)).toEqual([{ app: "Calculator", goal: "compute 6x7 in Calculator" }]);
-});
-
 test("merge off keeps a plan as given, one agent per task, the same app's tasks waiting for each other in order; by default they merge into one goal", async () => {
   const stopped = new AbortController();
   stopped.abort(); // every task ends at once ("stopped before it started"): only the shape of the plan is under test here
@@ -123,7 +114,7 @@ test("merge off keeps a plan as given, one agent per task, the same app's tasks 
     { app: "Calculator", goal: "compute 2 plus 2 and tell me the answer" },
   ];
   const run = (merge?: boolean) => runCommand({
-    runId: "t", command: "x", brainKind: "jev", makeBrain: () => { throw new Error("not reached"); }, helper: {} as Helper,
+    runId: "t", command: "x", makeBrain: () => { throw new Error("not reached"); }, helper: {} as Helper,
     driver: new SimCalc(), log: { write() {} }, signal: stopped.signal, plan, merge,
   });
   const kept = (await run(false)).tasks;
@@ -140,7 +131,7 @@ test("the run_start line says who asked for the run (source, clientRunId), and c
   const runStart = async (meta?: { source?: string; clientRunId?: string }) => {
     const lines: LogLine[] = [];
     await runCommand({
-      runId: "t", command: "x", brainKind: "jev", makeBrain: () => { throw new Error("not reached"); }, helper: {} as Helper,
+      runId: "t", command: "x", makeBrain: () => { throw new Error("not reached"); }, helper: {} as Helper,
       driver: new SimCalc(), log: { write: (l) => { lines.push(l); } }, signal: stopped.signal,
       plan: [{ app: "Calculator", goal: "compute 6 times 7 and tell me the answer" }], meta,
     });
@@ -188,9 +179,9 @@ test("safety: never types into a text area that already holds someone else's tex
   let typed = false;
   d.typeText = async () => { typed = true; return { ok: true, channel: "ax", ms: 1, cli: "sim" }; };
   class TypeHere implements Brain {
-    readonly kind = "jev" as const; readonly model = "x";
+    readonly kind = "oni" as const; readonly model = "x";
     async classify(_f: Facts, items: Item[]): Promise<Decision> {
-      return { kind: "type_text", item: items[0]!.i, text: "Japan itinerary", kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
+      return { kind: "type_text", item: items[0]!.i, text: "Japan itinerary", kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
     }
   }
   const task = await runTask(ctx(d, new TypeHere(), new StubHelper("x", [{ action: "type", text: "Japan itinerary" }])), newTask("write a Japan itinerary in Notes"));
@@ -213,9 +204,9 @@ test("the body of a reply being written (it holds the quoted thread, and a Send 
   let typed = false;
   d.typeText = async () => { typed = true; return { ok: true, channel: "ax", ms: 1, cli: "sim" }; };
   class TypeHere implements Brain {
-    readonly kind = "jev" as const; readonly model = "x";
+    readonly kind = "oni" as const; readonly model = "x";
     async classify(_f: Facts, items: Item[]): Promise<Decision> {
-      return { kind: "type_text", item: items[0]!.i, text: "Japan itinerary", kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
+      return { kind: "type_text", item: items[0]!.i, text: "Japan itinerary", kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
     }
   }
   const task = await runTask(ctx(d, new TypeHere(), new StubHelper("x", [{ action: "type", text: "Japan itinerary" }])), newTask("in the open reply, type the text: Japan itinerary"));
@@ -237,9 +228,9 @@ test("the agent may keep typing into a note it created itself (own text is not '
   const typed: string[] = [];
   (d as any).typeText = async (_h: string, _w: unknown, _t: string, text: string) => { typed.push(text); value += text; return { ok: true, channel: "ax", ms: 1, cli: "sim" }; };
   class TypeTwice implements Brain {
-    readonly kind = "jev" as const; readonly model = "x"; n = 0;
+    readonly kind = "oni" as const; readonly model = "x"; n = 0;
     async classify(f: Facts, items: Item[]): Promise<Decision> {
-      return { kind: "type_text", item: items[0]!.i, kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
+      return { kind: "type_text", item: items[0]!.i, kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
     }
   }
   const helper = new StubHelper("Title Item one", [{ action: "type", text: "Title\n" }, { action: "type", text: "Item one" }]);
@@ -299,16 +290,16 @@ test("titled lists are composed without an LLM", async () => {
   expect(titledList("a note titled 'Ideas' with a long description of everything we might do at the hackathon this weekend")).toBeNull();
 });
 
-test("LLM only where needed: jev starts alone, escalates once when unsure, and the reason is recorded", async () => {
+test("a plan only where needed: it starts without one, asks once when unsure, and the reason is recorded", async () => {
   const d = new SimCalc();
   // a brain that is only confident when it has a plan step to ground
   class OnlyWithPlan implements Brain {
-    readonly kind = "jev" as const; readonly model = "x";
+    readonly kind = "oni" as const; readonly model = "x";
     async classify(f: Facts, items: Item[]): Promise<Decision> {
       const st = f.plan?.[f.planPos ?? 0];
       const it = st ? items.find((i) => i.text === st.target) : undefined;
       const conf = it ? 0.95 : 0.2;
-      return { kind: "click", item: it?.i ?? 0, kindConf: conf, itemConf: conf, gate: conf, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
+      return { kind: "click", item: it?.i ?? 0, kindConf: conf, itemConf: conf, gate: conf, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 };
     }
   }
   const planned: string[] = [];
@@ -322,9 +313,9 @@ test("LLM only where needed: jev starts alone, escalates once when unsure, and t
     async verify(_g, screen) { const ok = screen.includes("42"); return { achieved: ok, answer: ok ? "42" : "", reason: ok ? "shown" : "no", costUsd: 0, ms: 1 }; },
   };
   const task = await runTask(ctx(d, new OnlyWithPlan(), helper), newTask("compute 6 times 7"));
-  expect(planned).toEqual(["none", "llm"]); // no LLM up front; one LLM plan when jev got stuck
+  expect(planned).toEqual(["none", "llm"]); // no plan up front; one when it got stuck
   expect(task.llmCalls.length).toBe(1);
-  expect(task.llmCalls[0]).toContain("jev stuck");
+  expect(task.llmCalls[0]).toContain("stuck");
   expect(task.status).toBe("done");
   expect(task.answer).toBe("42");
 });
@@ -336,8 +327,8 @@ test("known sites: several at once, in a new window; the place ('in a new Brave 
   expect(p[0]!.target).toBe("new window");
   expect(openSitesPlan("open the claude dashboard")![0]!.text).toBe("https://platform.claude.com");
   expect(openSitesPlan("search youtube for lofi")).toBeNull(); // a search, not just opening a site
-  const { planWithJev } = await import("../src/manager.ts");
-  const r = await planWithJev("open up claude dashbaord and typesafe dashboard in a new brave window", ["Safari", "Brave Browser", "Claude", "Notes"]);
+  const { planInCode } = await import("../src/manager.ts");
+  const r = await planInCode("open up claude dashbaord and typesafe dashboard in a new brave window", ["Safari", "Brave Browser", "Claude", "Notes"]);
   expect(r.tasks.map((t) => t.app)).toEqual(["Brave Browser"]);
 });
 
@@ -355,12 +346,12 @@ test("a Word document: written in TextEdit, then saved as .docx in code (never N
   expect(WORD_DOC.test("write a note about the word of the day")).toBe(false);
   const plan = writePlan("make a word doc with a packing list", [{ id: 0, text: "First Text View", role: "AXTextArea", state: "empty" } as any])!;
   expect(plan.map((s) => s.action)).toEqual(["type", "save_as"]);
-  const { planWithJev } = await import("../src/manager.ts");
-  const r = await planWithJev("make a seven day japan itinerary from hong kong and make a word doc about it.", ["Notes", "TextEdit", "Safari"]);
+  const { planInCode } = await import("../src/manager.ts");
+  const r = await planInCode("make a seven day japan itinerary from hong kong and make a word doc about it.", ["Notes", "TextEdit", "Safari"]);
   expect(r.tasks.map((t) => t.app)).toEqual(["TextEdit"]);
 });
 
-test("the hotkey router: jobs go to the agents, questions to explain mode (decided in code, no jev call)", async () => {
+test("the hotkey router: jobs go to the agents, questions to explain mode (decided in code, Oni is not asked)", async () => {
   const { route } = await import("../src/router.ts");
   const ctx = { lesson: false, agentsBusy: false };
   for (const t of ["Clear the calculator and compute 128 times 37", "In Calculator, what is 15% of 2480?", "can you open YouTube and play the first video", "make a seven day japan itinerary and make a word doc about it"]) {
@@ -398,9 +389,9 @@ test("Maps and Stocks open straight to the answer from a link (no LLM, no clicki
 });
 
 test("one long command splits into one task per app; a sentence that asks for nothing is context, not a task", async () => {
-  const { planWithJev } = await import("../src/manager.ts");
+  const { planInCode } = await import("../src/manager.ts");
   const names = ["Maps", "Weather", "Stocks", "Safari", "Brave Browser", "TextEdit", "Calendar", "Notes"];
-  const p = await planWithJev("I am flying to Tokyo tomorrow. In Maps, how long does it take to drive from HKU to the airport, in Weather check the weather in Tokyo, in Stocks check Sony stock price, in Safari find how much 10000 yen is in HKD, in Brave find the flight time from Hong Kong to Tokyo, and make a word doc with a 3 day Tokyo itinerary", names);
+  const p = await planInCode("I am flying to Tokyo tomorrow. In Maps, how long does it take to drive from HKU to the airport, in Weather check the weather in Tokyo, in Stocks check Sony stock price, in Safari find how much 10000 yen is in HKD, in Brave find the flight time from Hong Kong to Tokyo, and make a word doc with a 3 day Tokyo itinerary", names);
   expect(p.tasks.map((t) => t.app)).toEqual(["Maps", "Weather", "Stocks", "Safari", "Brave Browser", "TextEdit"]);
 });
 

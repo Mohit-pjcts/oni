@@ -151,7 +151,6 @@ const before = process.env.ONI_URL;
 const send = (m: object) => ws.send(JSON.stringify(m));
 const until = async (c: () => boolean) => { for (let i = 0; i < 200 && !c(); i++) await Bun.sleep(10); expect(c()).toBe(true); };
 beforeAll(async () => {
-  process.env.TYPESAFE_API_KEY ||= "test";
   oni = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (r) => {
     if (new URL(r.url).pathname === "/hotkey/turn") toOni.push(JSON.stringify(await r.json()));
     return Response.json({ type: "message", content: "From Oni." });
@@ -161,7 +160,7 @@ beforeAll(async () => {
   const live = (async (o: any) => {
     heard.push(o.talk);
     while (!o.talk.final && !o.signal.aborted) await Bun.sleep(5);
-    const t = { id: "t1", agent: "Mint-3", app: "Notes", goal: o.talk.text, brain: "jev", status: outcome.status, steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [], answer: outcome.answer, ...(outcome.reason ? { exception: { code: "not_achieved", reason: outcome.reason } } : {}) };
+    const t = { id: "t1", agent: "Mint-3", app: "Notes", goal: o.talk.text, brain: "oni", status: outcome.status, steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [], answer: outcome.answer, ...(outcome.reason ? { exception: { code: "not_achieved", reason: outcome.reason } } : {}) };
     return { task: t, totals: { tasks: 1, done: 1, failed: 0, seconds: 1, decisionsUsd: 0, helperUsd: 0, decisions: 0, actions: 1, medianDecideMs: 0 } };
   }) as any;
   const driver = { medianClickMs: () => 0, fast: { on: false }, counts: {}, cuaCursors: true, listApps: async () => [], listWindows: async () => ({ windows: [] }) } as unknown as CliDriver;

@@ -23,7 +23,7 @@ let lastSignal: AbortSignal | undefined;
 let lastRun: Parameters<typeof runCommand>[0] | undefined; // what the server asked the engine to run
 let update: ((tasks: Task[]) => void) | undefined;
 const task = (status: Task["status"]): Task => ({
-  id: "t1", agent: "Mint-3", app: "Calculator", goal: "compute", brain: "jev", status, steps: 1, seconds: 1,
+  id: "t1", agent: "Mint-3", app: "Calculator", goal: "compute", brain: "oni", status, steps: 1, seconds: 1,
   cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 1, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 },
   decideMs: [], llmCalls: [], answer: status === "done" ? "12" : undefined,
 });
@@ -93,7 +93,6 @@ let server: ReturnType<typeof startPanel>;
 let base = "";
 const started: string[] = [];
 beforeAll(() => {
-  process.env.TYPESAFE_API_KEY ||= "test";
   server = startPanel(0, TOKEN, { driver: fakeDriver, run: fakeRun, onstage: fakeOnstage, locked: async () => locked, forms: fakeForms });
   base = `http://127.0.0.1:${server.port}`;
 });
@@ -286,7 +285,7 @@ test("a tasks request starts the run with Oni's plan as given: the apps' real na
     ],
     { clientRunId: "oni-call-1", purpose: "History check" },
   );
-  expect(r.json).toEqual({ ok: true, runId: expect.stringMatching(/^run-jev-/) });
+  expect(r.json).toEqual({ ok: true, runId: expect.stringMatching(/^run-oni-/) });
   expect(lastRun?.plan).toEqual([
     { app: "Calculator", goal: "compute 2026 minus 1911" }, // "calculator" is found, and named as the app is
     { app: "Brave Browser", goal: "go to news.ycombinator.com and tell me the title of the top story" },
@@ -296,7 +295,7 @@ test("a tasks request starts the run with Oni's plan as given: the apps' real na
   const display = "History check — 1. compute 2026 minus 1911 [Calculator] 2. go to news.ycombinator.com and tell me the title of the top story [Brave Browser] 3. create a new note that says: I'll call Mum's phone and bring the charger [Notes]";
   expect(lastRun?.command).toBe(display);
   const rec = (await get(`/api/runs/${r.json.runId}`)).json.run;
-  expect([rec.command, rec.clientRunId, rec.source, rec.brain]).toEqual([display, "oni-call-1", "api", "jev"]);
+  expect([rec.command, rec.clientRunId, rec.source, rec.brain]).toEqual([display, "oni-call-1", "api", "oni"]);
   await settle(r.json.runId);
 });
 

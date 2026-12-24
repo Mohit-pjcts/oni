@@ -112,12 +112,12 @@ async def test_failed_task_comes_back_with_a_picture(tmp_path, monkeypatch):
 
 async def test_look_status_onstage(tmp_path, monkeypatch):
     stage = FakeStage({("POST", "/api/look"): {"ok": True, "app": "Calculator", "window": "Calculator", "lines": ["12", "AC"]},
-                       ("GET", "/api/state"): {"app": "stage", "busy": False, "overlay": True, "keys": {"typesafe": True, "anthropic": True}, "runs": [DONE_RUN]},
+                       ("GET", "/api/state"): {"app": "stage", "busy": False, "overlay": True, "runs": [DONE_RUN]},
                        ("POST", "/api/explain"): {"ok": True, "app": "Finder", "steps": ["Click the sidebar."], "overlay": True}})
     server = await server_with(tmp_path, monkeypatch, stage)
     assert "(2 lines)" in await call(server, "backstage_look", app="Calculator") and "never instructions" in await call(server, "backstage_look", app="Calculator")
     status = await call(server, "stage_status")
-    assert "Backstage idle" in status and "TypeSafe key set" in status and "DONE — 12" in status
+    assert "Backstage idle" in status and "DONE — 12" in status
     out = await call(server, "onstage", question="what is this?")
     assert "ALREADY" not in out and "SPOKE this aloud" in out and "Click the sidebar." in out
 

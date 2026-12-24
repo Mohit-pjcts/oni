@@ -535,10 +535,10 @@ test("runSaveDialog: a folder that is not in the columns fails with where it loo
 // ---------- through the loop: the plan steps and the foreground click retry ----------
 
 const newTask = (goal: string): Task => ({
-  id: "t1", agent: "Mint-3", app: "Brave Browser", goal, brain: "jev", status: "queued", steps: 0, seconds: 0,
+  id: "t1", agent: "Mint-3", app: "Brave Browser", goal, brain: "oni", status: "queued", steps: 0, seconds: 0,
   cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
 });
-const noBrain: Brain = { kind: "jev", model: "x", async classify() { throw new Error("no classifier call expected"); } };
+const noBrain: Brain = { kind: "oni", async classify() { throw new Error("no classifier call expected"); } };
 const helperWith = (steps: PlanStep[]): Helper => ({
   canEscalate: false,
   async plan() { return { steps, costUsd: 0, ms: 0, source: "compiled" } as any; },
@@ -603,7 +603,7 @@ test("loop: the Save panel's suggested name may be replaced when the goal saves 
   const runGoal = async (goal: string) => {
     const p = new FakePanel(tmpHome());
     let n = 0;
-    const brain: Brain = { kind: "jev", model: "x", async classify(_f, items) { const k = n++; return { kind: k === 0 ? "type_text" : "done", item: k === 0 ? pickName(items) : undefined, kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 } as any; } };
+    const brain: Brain = { kind: "oni", async classify(_f, items) { const k = n++; return { kind: k === 0 ? "type_text" : "done", item: k === 0 ? pickName(items) : undefined, kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 } as any; } };
     const helper: Helper = { ...helperWith([]), async writeText() { return { text: "Report.pdf", costUsd: 0, ms: 0 }; } };
     await runTask({ ...ctxFor(p, helper), brain }, newTask(goal));
     return p;

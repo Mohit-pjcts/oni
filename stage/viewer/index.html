@@ -35,8 +35,6 @@
   button.danger{color:var(--bad);border-color:var(--bad)}
   button.danger:hover:not(:disabled){background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad);border-color:var(--bad)}
   button:disabled{opacity:.4;cursor:not-allowed}
-  .seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}
-  .seg label{padding:6px 12px;font-size:13px;cursor:pointer;color:var(--mute)}.seg input{display:none}.seg input:checked+span{font-weight:600;color:var(--accent)}
   .chip{display:inline-block;padding:4px 11px;border-radius:99px;background:transparent;border:1px solid var(--edge);color:var(--mute);font-size:12.5px;cursor:pointer;margin:8px 6px 0 0;transition:color .15s,border-color .15s}
   .chip:hover{color:var(--accent);border-color:var(--accent)}
   .err{color:var(--bad);font-size:13.5px;margin-top:6px}
@@ -58,13 +56,10 @@
   table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
   th{color:var(--mute);font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase}td.num{font:400 12.5px var(--mono);text-align:right}th.num{text-align:right}
   .tag{font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:99px;border:1px solid var(--edge)}
-  .tag.jev{color:var(--accent);border-color:var(--accent)}.tag.llm{color:var(--warn);border-color:var(--warn)}
   #feed{max-height:52vh;overflow:auto;font-size:13px}
   .ln{padding:6px 0 6px 12px;border-left:3px solid var(--c);margin-bottom:6px}
   .ln .h{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font:400 11.5px var(--mono)}
   .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}@media (max-width:1000px){.grid2{grid-template-columns:1fr}}
-  .callout{font-size:12.5px;color:var(--mute);margin-top:10px}
-  .verdict{margin-top:12px;padding:10px 12px;border-radius:6px;border:1px solid var(--ok);background:color-mix(in srgb,var(--ok) 10%,transparent);color:var(--ok);font-weight:600;font-size:14px;display:none}
   td.cmd{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px}::-webkit-scrollbar-thumb:hover{background:var(--edge)}
 </style>
@@ -76,8 +71,7 @@ document.documentElement.dataset.theme=t==="light"?"light":"dark"})();
 </head>
 <body>
 <header>
-  <div class="grow"><h1>Stage · Backstage</h1><div class="sub">Tell it what to do. Coloured agents work in your apps' windows in the background. A cheap classifier decides every step instead of an LLM.</div></div>
-  <span class="pill" id="kTs">TypeSafe</span><span class="pill" id="kAn">Anthropic</span><span class="pill" id="speed" style="display:none"></span><button id="theme" title="Switch between Oni's dark and light themes">Light</button>
+  <div class="grow"><h1>Stage · Backstage</h1><div class="sub">Tell it what to do. Coloured agents work in your apps' windows in the background. What code cannot decide, Stage asks Oni.</div></div><span class="pill" id="speed" style="display:none"></span><button id="theme" title="Switch between Oni's dark and light themes">Light</button>
 </header>
 <main>
   <section>
@@ -90,9 +84,7 @@ document.documentElement.dataset.theme=t==="light"?"light":"dark"})();
       <span class="chip" data-c="Clear the calculator and compute 45 times 12 in Calculator, and in TextEdit write a short note saying the team meeting moved to 5pm">Two agents at once</span>
     </div>
     <div class="row">
-      <span class="seg"><label><input type="radio" name="brain" value="jev" checked><span>jev (classifier)</span></label><label><input type="radio" name="brain" value="llm"><span id="llmLbl">LLM</span></label></span>
       <button class="primary" id="run">Run</button>
-      <button id="cmp" title="Runs the same plan with jev, then with the LLM, and adds both to the table">Compare jev vs LLM</button>
       <button class="danger" id="stop">Stop</button>
     </div>
     <div class="err" id="err"></div>
@@ -109,10 +101,8 @@ document.documentElement.dataset.theme=t==="light"?"light":"dark"})();
       <div id="feed"><div class="sub">Steps appear here as the agents work.</div></div>
     </section>
     <section>
-      <h2>Runs: cost and speed</h2>
-      <table><thead><tr><th>Run</th><th>Brain</th><th class="num">Done</th><th class="num">Time</th><th class="num">Decisions</th><th class="num">Median decision</th><th class="num">Decisions $</th><th class="num">LLM helper $</th><th class="num">Total $</th></tr></thead><tbody id="runs"></tbody></table>
-      <div class="verdict" id="verdict"></div>
-      <div class="callout">"Decisions $" is the brain choosing every step. "LLM helper $" covers the one-off plan, the final check and the dispatcher, used by both brains. In Compare, both brains run the same plan.</div>
+      <h2>Runs</h2>
+      <table><thead><tr><th>Run</th><th class="num">Done</th><th class="num">Time</th><th class="num">Decisions</th><th class="num">Median decision</th></tr></thead><tbody id="runs"></tbody></table>
     </section>
   </div>
 </main>
@@ -120,13 +110,11 @@ document.documentElement.dataset.theme=t==="light"?"light":"dark"})();
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let S = null; const lastStep = {};
-const brain = () => document.querySelector("input[name=brain]:checked").value;
 // this launch's token (main.ts prints the panel's URL with it): every request carries it
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
 const post = (p, b) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json", "X-Stage-Token": TOKEN }, body: JSON.stringify(b || {}) }).then((r) => r.json());
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("cmd").value = c.dataset.c; });
-$("run").onclick = async () => { $("err").textContent = ""; const r = await post("/api/run", { command: $("cmd").value, brain: brain(), source: "panel" }); if (!r.ok) $("err").textContent = r.error; else $("feed").innerHTML = ""; };
-$("cmp").onclick = async () => { $("err").textContent = ""; const r = await post("/api/compare", { command: $("cmd").value }); if (!r.ok) $("err").textContent = r.error; else $("feed").innerHTML = ""; };
+$("run").onclick = async () => { $("err").textContent = ""; const r = await post("/api/run", { command: $("cmd").value, source: "panel" }); if (!r.ok) $("err").textContent = r.error; else $("feed").innerHTML = ""; };
 $("stop").onclick = () => post("/api/stop");
 const root = document.documentElement;
 const syncTheme = () => { $("theme").textContent = root.dataset.theme === "light" ? "Dark" : "Light"; };
@@ -135,7 +123,6 @@ syncTheme();
 $("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("run").click(); });
 
 const col = (h) => (S && S.colours[h]) || "#888";
-const money = (x) => "$" + (x < 0.001 ? x.toFixed(5) : x.toFixed(4));
 function bar(name, p, conf) {
   if (conf == null) return "";
   const top = p ? Object.entries(p).sort((a, b) => b[1] - a[1])[0] : null;
@@ -143,7 +130,7 @@ function bar(name, p, conf) {
 }
 function renderAgents() {
   const run = S.runs[0];
-  $("runLbl").textContent = run ? `· ${run.brain === "jev" ? "jev" : "LLM (" + run.model + ")"} · ${run.status}${run.totals ? " · " + run.totals.seconds.toFixed(1) + " s" : ""}` : "";
+  $("runLbl").textContent = run ? `· ${run.status}${run.totals ? " · " + run.totals.seconds.toFixed(1) + " s" : ""}` : "";
   if (!run || !run.tasks.length) { $("agents").innerHTML = '<div class="sub">No agents working yet.</div>'; return; }
   $("agents").innerHTML = run.tasks.map((t) => {
     const ls = lastStep[run.runId + "/" + t.id];
@@ -155,38 +142,23 @@ function renderAgents() {
       <div class="t"><span class="badge"><i></i>${esc(t.agent)} · ${esc(t.app)}</span><span class="st ${t.status}">${t.status}</span></div>
       <div class="goal">${esc(t.goal)}</div>${plan}
       ${t.now ? `<div class="now">now: ${esc(t.now)}</div>` : ""}
-      ${d ? `<div class="last">step ${ls.step}: <b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} <span class="sub">(${esc(ls.acted)})</span><div class="bars">${bar("kind", d.kindP, d.kindConf)}${d.backend === "jev" ? bar("item", d.itemP, d.itemConf) : ""}<span>${d.ms} ms · ${money(d.costUsd)}</span></div></div>` : ""}
+      ${d ? `<div class="last">step ${ls.step}: <b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} <span class="sub">(${esc(ls.acted)})</span><div class="bars">${bar("kind", d.kindP, d.kindConf)}<span>${d.ms} ms</span></div></div>` : ""}
       ${res}
-      <div class="meta"><span title="${esc((t.llmCalls || []).join("\n"))}" style="color:${(t.llmCalls || []).length ? "var(--warn)" : "var(--ok)"}">${(t.llmCalls || []).length ? "LLM ×" + t.llmCalls.length + ": " + esc(t.llmCalls[0].slice(0, 40)) : "no LLM"}</span>${t.counts.foreground ? `<span style="color:var(--warn)">⚠ ${t.counts.foreground} foreground step${t.counts.foreground > 1 ? "s" : ""}</span>` : ""}<span>${t.steps} steps</span><span>${t.seconds.toFixed(1)} s</span><span>decisions ${money(t.cost.decisionsUsd)}</span><span>helper ${money(t.cost.helperUsd)}</span></div></div>`;
+      <div class="meta"><span title="${esc((t.llmCalls || []).join("\n"))}" style="color:${(t.llmCalls || []).length ? "var(--warn)" : "var(--ok)"}">${(t.llmCalls || []).length ? "asked Oni ×" + t.llmCalls.length + ": " + esc(t.llmCalls[0].slice(0, 40)) : "by code alone"}</span>${t.counts.foreground ? `<span style="color:var(--warn)">⚠ ${t.counts.foreground} foreground step${t.counts.foreground > 1 ? "s" : ""}</span>` : ""}<span>${t.steps} steps</span><span>${t.seconds.toFixed(1)} s</span><span>decisions ${money(t.cost.decisionsUsd)}</span><span>helper ${money(t.cost.helperUsd)}</span></div></div>`;
   }).join("");
 }
 function renderRuns() {
   $("runs").innerHTML = S.runs.map((r) => {
     const t = r.totals;
-    return `<tr><td class="cmd" title="${esc(r.command)}">${r.compareGroup ? '<span class="sub">compare · </span>' : ""}${esc(r.command)}</td>
-      <td><span class="tag ${r.brain}">${r.brain === "jev" ? "jev" : "LLM"}</span></td>
+    return `<tr><td class="cmd" title="${esc(r.command)}">${esc(r.command)}</td>
       <td class="num">${t ? t.done + "/" + t.tasks : r.status}</td><td class="num">${t ? t.seconds.toFixed(1) + " s" : ""}</td>
-      <td class="num">${t ? t.decisions : ""}</td><td class="num">${t ? t.medianDecideMs + " ms" : ""}</td>
-      <td class="num">${t ? money(t.decisionsUsd) : ""}</td><td class="num">${t ? money(t.helperUsd) : ""}</td><td class="num"><b>${t ? money(t.decisionsUsd + t.helperUsd) : ""}</b></td></tr>`;
+      <td class="num">${t ? t.decisions : ""}</td><td class="num">${t ? t.medianDecideMs + " ms" : ""}</td></tr>`;
   }).join("") || '<tr><td colspan="9" class="sub">No runs yet.</td></tr>';
 }
-function renderVerdict() {
-  const v = $("verdict");
-  const [a, b] = S.runs;
-  if (!a || !b || !a.compareGroup || a.compareGroup !== b.compareGroup || !a.totals || !b.totals) { v.style.display = "none"; return; }
-  const jev = a.brain === "jev" ? a : b, llm = a.brain === "llm" ? a : b;
-  const J = jev.totals, L = llm.totals;
-  const x = (p, q) => (q > 0 ? (p / q).toFixed(p / q >= 10 ? 0 : 1) + "×" : "–");
-  v.style.display = "";
-  v.textContent = `Same plan, ${J.done}/${J.tasks} vs ${L.done}/${L.tasks} done. Per decision jev was ${x(L.decisionsUsd / Math.max(1, L.decisions), J.decisionsUsd / Math.max(1, J.decisions))} cheaper and ${x(L.medianDecideMs, J.medianDecideMs)} faster; whole run ${x(L.decisionsUsd + L.helperUsd, J.decisionsUsd + J.helperUsd)} cheaper and ${x(L.seconds, J.seconds)} faster.`;
-}
 function render() {
-  $("kTs").className = "pill" + (S.keys.typesafe ? "" : " off"); $("kTs").textContent = "TypeSafe " + (S.keys.typesafe ? "✓" : "missing");
-  $("kAn").className = "pill" + (S.keys.anthropic ? "" : " off"); $("kAn").textContent = "Anthropic " + (S.keys.anthropic ? "✓" : "missing");
-  $("llmLbl").textContent = "LLM (" + S.llmModel + ")";
   if (S.medianClickMs) { $("speed").style.display = ""; $("speed").textContent = "median click " + Math.round(S.medianClickMs) + " ms"; }
   ["run", "cmp"].forEach((b) => ($(b).disabled = S.busy)); $("stop").disabled = !S.busy;
-  renderAgents(); renderRuns(); renderVerdict();
+  renderAgents(); renderRuns();
 }
 function feed(l) {
   const f = $("feed"); if (f.querySelector(".sub")) f.innerHTML = "";
@@ -194,14 +166,14 @@ function feed(l) {
   if (l.type === "step") {
     lastStep[l.runId + "/" + l.taskId] = l;
     const d = l.decision, item = d.item != null ? (l.items.find((x) => x.i === d.item) || {}).text : "";
-    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · step ${l.step} · ${esc(d.backend)}</span><span>decide ${d.ms} ms · act ${l.ms.act} ms · ${money(d.costUsd)}</span></div><b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} · ${esc(l.acted)}</div>`;
+    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · step ${l.step} · ${esc(d.backend)}</span><span>decide ${d.ms} ms · act ${l.ms.act} ms</span></div><b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} · ${esc(l.acted)}</div>`;
   } else if (l.type === "helper") {
-    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · ${esc(l.what)} (LLM helper)</span><span>${l.ms} ms · ${money(l.costUsd)}</span></div>${esc(l.detail.slice(0, 260))}</div>`;
+    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · ${esc(l.what)}</span><span>${l.ms} ms</span></div>${esc(l.detail.slice(0, 260))}</div>`;
   } else if (l.type === "task_end") {
     const t = l.task;
     h = `<div class="ln" style="--c:${col(t.agent)}"><div class="h"><span>${esc(t.agent)} finished</span><span>${t.seconds.toFixed(1)} s</span></div>${t.status === "done" ? "✓ " + esc(t.answer || "done") : "✗ " + esc(t.exception.reason)}</div>`;
   } else if (l.type === "run_start") {
-    h = `<div class="ln" style="--c:#888"><div class="h"><span>new run · ${esc(l.brain)}</span></div>${l.tasks.map((t) => esc(t.agent + " → " + t.app + ": " + t.goal)).join("<br>")}</div>`;
+    h = `<div class="ln" style="--c:#888"><div class="h"><span>new run</span></div>${l.tasks.map((t) => esc(t.agent + " → " + t.app + ": " + t.goal)).join("<br>")}</div>`;
   } else return;
   f.insertAdjacentHTML("afterbegin", h);
   if (S) renderAgents();

@@ -34,8 +34,6 @@ test("what is said next goes on with the running job", async () => {
   expect(goesOnWith("what's on my calendar tomorrow")).toBe(false);
 });
 
-const keyBefore = process.env.TYPESAFE_API_KEY;
-process.env.TYPESAFE_API_KEY ||= "test"; // a job is refused without one
 const jobs: string[] = [];
 let onText: (t: string) => void = () => {}, final = "";
 const panel = startPanel(0, "tok", {
@@ -46,11 +44,11 @@ const panel = startPanel(0, "tok", {
   live: async (o: any) => {
     while (!o.talk.final) await o.talk.next(o.signal);
     jobs.push(o.talk.text);
-    return { task: { id: "t1", agent: "Mint-3", app: "Notes", goal: o.talk.text, brain: "jev", status: "done", steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [] },
+    return { task: { id: "t1", agent: "Mint-3", app: "Notes", goal: o.talk.text, brain: "oni", status: "done", steps: 1, seconds: 1, cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 1, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [] },
       totals: { tasks: 1, done: 1, failed: 0, seconds: 1, decisionsUsd: 0, helperUsd: 0, decisions: 0, actions: 1, medianDecideMs: 0 } };
   },
 } as any);
-afterAll(() => { panel.stop(true); if (keyBefore === undefined) delete process.env.TYPESAFE_API_KEY; });
+afterAll(() => { panel.stop(true); });
 
 test("only what follows the name is done, and a sentence that is not for Oni is dropped", async () => {
   const got: any[] = [], ws = new WebSocket(`ws://127.0.0.1:${panel.port}/overlay?token=tok`);

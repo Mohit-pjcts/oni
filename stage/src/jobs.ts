@@ -7,9 +7,9 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { userIdle, windowsOf } from "./apps.ts";
 import type { AxElement, Task } from "./contracts.ts";
-import { JevBrain } from "./decide.ts";
+import { OniBrain } from "./decide.ts";
 import { CliDriver } from "./driver.ts";
-import { makeHelper } from "./helpers.ts";
+import { CodeFirstHelper } from "./helper.ts";
 import { RunLogger } from "./logger.ts";
 import { runCommand } from "./manager.ts";
 import { Routes } from "./routes.ts";
@@ -120,8 +120,8 @@ async function runJob(j: Job, agentOffset: number) {
   const timer = setTimeout(() => ac.abort(), CAP_MS);
   const t0 = performance.now();
   const res = await runCommand({
-    runId, command: j.goal, brainKind: "jev", makeBrain: () => new JevBrain(), helper: makeHelper("jev"), driver,
-    log: new RunLogger(runId), signal: ac.signal, routes, plannerMode: "jev", merge: false, agentOffset, plan: [{ app: j.app, goal: j.goal, ...(j.url ? { url: j.url } : {}) }],
+    runId, command: j.goal, makeBrain: () => new OniBrain(), helper: new CodeFirstHelper(), driver,
+    log: new RunLogger(runId), signal: ac.signal, routes, merge: false, agentOffset, plan: [{ app: j.app, goal: j.goal, ...(j.url ? { url: j.url } : {}) }],
   }).finally(() => clearTimeout(timer));
   const seconds = +((performance.now() - t0) / 1000).toFixed(1);
   const task = res.tasks[0]!;
@@ -138,7 +138,7 @@ async function runJob(j: Job, agentOffset: number) {
   const said = task.status === "done";
   const row = { job: j.name, app: j.app, pass, said, seconds, usd: +(res.totals.decisionsUsd + res.totals.helperUsd).toFixed(5), steps: task.steps, decisions: task.counts.decisions, llm: task.llmCalls.length, answer: after.answer.slice(0, 80), why: (task.exception?.reason ?? "").slice(0, 130), runId };
   rows.push(row);
-  console.log(`${pass ? "PASS" : "FAIL"}${pass === said ? " " : "!"} ${j.name.padEnd(12)} ${String(seconds).padStart(5)} s  $${row.usd.toFixed(5)}  steps ${String(row.steps).padStart(2)}  jev×${row.decisions} LLM×${row.llm}  ${row.answer || row.why}`.slice(0, 210));
+  console.log(`${pass ? "PASS" : "FAIL"}${pass === said ? " " : "!"} ${j.name.padEnd(12)} ${String(seconds).padStart(5)} s  $${row.usd.toFixed(5)}  steps ${String(row.steps).padStart(2)}  asked×${row.decisions} LLM×${row.llm}  ${row.answer || row.why}`.slice(0, 210));
   if (browser) await closeNew(j.app, before).catch(() => {});
 }
 

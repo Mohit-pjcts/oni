@@ -7,7 +7,7 @@ import { CLAUSE_JOIN, calcChain, calculatorPlan, compilePlan, explicitText, goal
 import { folderIn, sameFolder } from "../src/fsops.ts";
 import { overlapShare } from "../src/loop.ts";
 import { mergeSameApp, splitAtAppBoundaries } from "../src/manager.ts";
-import { groundedIn } from "../src/jevhelper.ts";
+import { groundedIn } from "../src/helper.ts";
 import { isPlaceholder, namesOfRows, perceive, pressableText } from "../src/perceive.ts";
 import { clickForbidden } from "../src/safety.ts";
 
@@ -143,7 +143,7 @@ test("Wikipedia goals find the topic whatever leads in and whatever is asked aft
 
 const city = (goal: string) => weatherPlan(goal)?.[0]?.text ?? null;
 
-test("Weather: the city also comes from 'search for X' and the other verbs (live, 'search for Tokyo and tell me …' compiled to nothing and jev wandered)", () => {
+test("Weather: the city also comes from 'search for X' and the other verbs (live, 'search for Tokyo and tell me …' compiled to nothing and the agent wandered)", () => {
   // the two goals as Oni sent them through the real supervisor
   expect(city("search for Tokyo and tell me the current temperature shown")).toBe("Tokyo");
   expect(city("search for Hong Kong and tell me today's forecast, including the high temperature in Celsius")).toBe("Hong Kong"); // it used to find the city "Celsius"

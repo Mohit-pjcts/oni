@@ -11,7 +11,7 @@ import { SimCalc } from "./sim-calc.ts";
 
 const OK: ActionResult = { ok: true, channel: "ax", ms: 1, cli: "fake" };
 const newTask = (goal: string, app = "Notes"): Task => ({
-  id: "t1", agent: "Mint-3", app, goal, brain: "jev", status: "queued", steps: 0, seconds: 0,
+  id: "t1", agent: "Mint-3", app, goal, brain: "oni", status: "queued", steps: 0, seconds: 0,
   cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
 });
 const ctxOf = (driver: Driver & { win: WindowRef }, brain: Brain, helper: Helper, ac = new AbortController(), maxSteps?: number) => ({
@@ -19,11 +19,11 @@ const ctxOf = (driver: Driver & { win: WindowRef }, brain: Brain, helper: Helper
   log: new RunLogger("t-" + Math.random().toString(36).slice(2), mkdtempSync(join(tmpdir(), "runs-"))),
 });
 const decide = (kind: Decision["kind"], item?: number, text?: string): Decision =>
-  ({ kind, item, text, kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 });
+  ({ kind, item, text, kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 });
 
 /** a scripted brain: picks by label (or a function of the screen) */
 class Scripted implements Brain {
-  readonly kind = "jev" as const; readonly model = "x"; calls = 0;
+  readonly kind = "oni" as const; readonly model = "x"; calls = 0;
   constructor(private pick: (items: Item[], n: number) => Decision) {}
   async classify(_f: Facts, items: Item[]) { return this.pick(items, this.calls++); }
 }
@@ -36,7 +36,7 @@ class StubHelper implements Helper {
   async writeText() { return { text: this.opts.write?.() ?? "", costUsd: 0, ms: 0 }; }
   async verify(_g: string, screen: string[]) {
     this.verifies++;
-    if (this.opts.failVerifyOnce && this.verifies === 1) throw new Error("jev blip");
+    if (this.opts.failVerifyOnce && this.verifies === 1) throw new Error("blip");
     const ok = this.opts.achieved?.(screen) ?? false;
     return { achieved: ok, answer: ok ? "done" : "", reason: ok ? "shown" : "not shown", costUsd: 0, ms: 0 };
   }
@@ -138,7 +138,7 @@ test("a filled form field is not blanked; a search field is replaced", async () 
   expect(lossy.sets).toContainEqual(["t1", "Tokyo"]);
 });
 
-test("an empty plan is not 'finished': jev decides step by step", async () => {
+test("an empty plan is not 'finished': Oni is asked step by step", async () => {
   const app = new FakeApp([el(0, "AXWindow", "Notes"), el(1, "AXButton", "Show")]);
   const brain = new Scripted(() => decide("done"));
   const helper = new StubHelper([], { source: "llm", achieved: () => true });
@@ -336,7 +336,7 @@ test("pressing the page's Search link does not retype the address bar's text (it
 
 /**
  * WhatsApp (live, 6 Oct): background key events are ignored (the call says ok, the box stays empty and reports NO value), a
- * Return sent nothing, and jev wandered onto the "changed their phone number" notice. The box only shows a Send button once real text is
+ * Return sent nothing, and the agent wandered onto the "changed their phone number" notice. The box only shows a Send button once real text is
  * in it. Foreground keystrokes land; pressing the Send button sends.
  */
 const whatsapp = (conversation = "Rishabh", earlier = false) => {
@@ -419,7 +419,7 @@ test("Instagram: once the text is confirmed in the box, the Send button is press
 
 test("WhatsApp: an identical earlier message on screen does not make a send goal 'done' (live: a second \"hi\" to Rishabh was never typed or sent)", async () => {
   const w = whatsapp("Rishabh", true);
-  const brain = new Scripted((items, n) => n < 4 ? decide("done") : decide("done")); // jev sees "hi" already in the chat and keeps saying done
+  const brain = new Scripted((items, n) => n < 4 ? decide("done") : decide("done")); // the model sees "hi" already in the chat and keeps saying done
   const { ctx, acted } = withSteps(ctxOf(w.app, brain, new StubHelper([], { achieved: (screen) => screen.some((l) => l.includes("4:05 AM")) }), undefined, 10));
   const task = await runTask(ctx, newTask("open the chat with Rishabh and send a message that says: hi", "WhatsApp"));
   expect(w.log).toEqual(["sent:hi"]); // sent exactly once, by this task

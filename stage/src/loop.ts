@@ -16,10 +16,10 @@ import { siteGoal, asksQuestion, calculatorPlan, clickGoal, controlNoun, FIND_FI
 import { searches } from "./searches.ts";
 import { addressOf, controlFor, evidenceShown, fingerprint, hostOf, sameTitle, latePart, outline, pageLoading, pageReady, refind, searchAddress, searchByAddress, searchDone, type PilotInput, type PilotTurn } from "./pilot.ts";
 import { BlankSites, linkAddress } from "./links.ts";
-import { LLM_BRAIN_MODEL, OUT_OF_CREDIT, outOfCredit } from "./llm.ts";
+import { NoAnswer } from "./mind.ts";
 import type { Routes } from "./routes.ts";
 import { firstOrder, isEmailSend, lastOrder, plainCommand, type LiveTalk } from "./live.ts";
-import { groundedIn } from "./jevhelper.ts";
+import { groundedIn } from "./helper.ts";
 import { inWebPage, itemOf, PLACEHOLDER, perceive, screenFromMarkdown, screenText, showsPrompt, signature, TEXT_INPUT } from "./perceive.ts";
 import { isOpen, placeholderText, parseChats } from "./chatTree.ts";
 import { secretText, addressBarForbidden, clickBlocked, editAllowed, enterForbidden, searchButton, typingForbidden } from "./safety.ts";
@@ -262,12 +262,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   let plan: PlanStep[] | undefined;
   let planPos = 0;
   let planSource = "none"; // where the current plan came from (per call, not a helper-wide field shared by agents)
-  const usePlan = brain.kind === "jev"; // the LLM arm decides every step itself, like a normal LLM agent
-  let freeMode = false; // no plan available: jev decides step by step from the goal alone
-  const planActive = () => usePlan && !!plan && !freeMode;
+  let freeMode = false; // no plan available: Oni is asked step by step, from the goal alone
+  const planActive = () => !!plan && !freeMode;
   // the pilot (src/pilot.ts): one cheap call per screen that plans all its steps, sees what was tried and says when it is
   // done. It takes over wherever no compiled plan covers the goal, and wherever one got stuck
-  const canPilot = usePlan && !!helper.pilot;
+  const canPilot = !!helper.pilot;
   let piloting = false;
   let pilotTurns = 0;
   let pilotNote: string | undefined; // what the next call must know (a rejected answer, why the last plan failed)
@@ -286,7 +285,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     piloting = true; freeMode = false; plan = []; planPos = 0; planSource = "pilot"; pilotNote = why ?? pilotNote;
     idle = 0; resetCounts(); tried.length = 0;
   };
-  // every LLM call is recorded with the reason it was needed. A pure-LLM helper (HELPER=haiku) counts every call.
+  // every question to Oni is recorded with the reason it was needed. A helper that cannot plan again by itself counts every call.
   const llmHelper = helper.canEscalate === undefined;
 
   const makePlan = async (screen: string[], items: Item[], why?: string, obsForFiles?: { elements: unknown[] }) => {
@@ -319,8 +318,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     }
     task.plan = plan;
     planSource = (r as { source?: string }).source ?? (llmHelper ? "llm" : "none");
-    freeMode = plan.length === 0; // an empty plan never means "finished": jev carries on step by step
-    log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "plan", detail: `[${planSource}] ` + (plan.length ? plan.map(stepText).join(" → ") : "(no plan: jev decides step by step)"), costUsd: r.costUsd, ms: r.ms });
+    freeMode = plan.length === 0; // an empty plan never means "finished": it goes on step by step
+    log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "plan", detail: `[${planSource}] ` + (plan.length ? plan.map(stepText).join(" → ") : "(no plan: Oni decides step by step)"), costUsd: r.costUsd, ms: r.ms });
   };
 
   const noteLlm = (what: string) => task.llmCalls.push(what);
@@ -329,27 +328,27 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   /**
    * Why a browser's own address bar may not be used, or null (it is not one, or the app is no browser). The element is
    * found by token among `els` (what the agent last read, unless given). Sites open with open_url: nothing is ever typed
-   * there, and no Enter pressed in it, whoever chose it (jev, a plan, the search for a missing contact, code).
+   * there, and no Enter pressed in it, whoever chose it (Oni, a plan, the search for a missing contact, code).
    */
   const addressBarOf = (token: string | undefined, els: AxElement[] = (curObs?.elements ?? []) as AxElement[]): string | null => {
     if (!token || !BROWSERS.test(task.app)) return null;
     const e = els.find((x) => x.token === token);
     return e ? addressBarForbidden(els, e) : null;
   };
-  /** jev is stuck: ask the LLM for a plan from the CURRENT screen, once or twice per task. false = no LLM available */
+  /** stuck: ask for a plan from the CURRENT screen, once or twice per task. false = nobody to ask */
   const escalate = async (p: { screen: string[]; items: Item[] }, reason: string): Promise<boolean> => {
     if (canPilot) { if (pilotTurns >= PILOT_MAX) return false; takeOver(reason); return true; }
-    if (!usePlan || llmHelper || !helper.canEscalate || escalations >= 2) return false;
+    if (llmHelper || !helper.canEscalate || escalations >= 2) return false;
     escalations++;
-    noteLlm(`plan (jev stuck: ${reason.slice(0, 90)})`);
-    await makePlan(p.screen, p.items, `jev was stuck: ${reason}`, curObs).catch(() => {});
+    noteLlm(`plan (stuck: ${reason.slice(0, 90)})`);
+    await makePlan(p.screen, p.items, `stuck: ${reason}`, curObs).catch(() => {});
     idle = 0; resetCounts(); tried.length = 0;
     return (plan?.length ?? 0) > 0;
   };
 
   /**
    * EVERY click the agent makes goes through here: the Send rule, the irreversible rule (also for a dialog's OK) and
-   * Stop are checked right before acting, whoever chose the target (jev, a plan, a search result, code).
+   * Stop are checked right before acting, whoever chose the target (Oni, a plan, a search result, code).
    */
   /** in Oni's own window out of view Enter does nothing: the search box's own button is pressed, under the rules of every click */
   const pressSearch = async (els: AxElement[], field: string | undefined): Promise<ActionResult | undefined> => {
@@ -506,10 +505,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       notDoneReason = reason;
       prev.push(`(checked: ${reason})`);
       if (notDone >= 3) return finish("not_achieved", `the message was never sent: ${reason}`);
-      if (usePlan) {
-        if (llmHelper) { noteLlm("re-plan"); await makePlan(p.screen, p.items, reason).catch(() => {}); }
-        else if (!(await escalate(p, `not done yet: ${reason}`))) { freeMode = true; plan = []; planPos = 0; }
-      }
+      if (llmHelper) { noteLlm("re-plan"); await makePlan(p.screen, p.items, reason).catch(() => {}); }
+      else if (!(await escalate(p, `not done yet: ${reason}`))) { freeMode = true; plan = []; planPos = 0; }
       return undefined;
     }
     // a planned save is part of the goal: not done until the file is saved
@@ -535,11 +532,11 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // for file tasks the file system itself is the ground truth: give the verifier the real folder contents
     const evidence = fileOps ? [`(contents of ${fileOps.root}, read from the file system:)`, ...listTree(fileOps.root)] : [];
     const verify = () => helper.verify(task.goal, [...evidence, ...p.screen], p.items, baseline, { acted: task.counts.actions > 0 });
-    // a jev blip must not turn a finished task into an error: one retry
+    // a blip must not turn a finished task into an error: one retry
     const v = await verify().catch(async () => { await sleep(500); return verify(); });
     task.counts.helperCalls++;
     task.cost.helperUsd += v.costUsd;
-    if (v.llm || llmHelper) noteLlm(llmHelper ? "verify" : "verify (jev borderline)");
+    if (v.llm || llmHelper) noteLlm(llmHelper ? "verify" : "verify");
     log.write({ type: "helper", runId: ctx.runId, t: nowIso(), taskId: task.id, agent, what: "verify", detail: `${why} → ${v.achieved ? "achieved" : "NOT achieved"}: ${v.answer} (${v.reason})`, costUsd: v.costUsd, ms: v.ms });
     // (LLM plans are never cached: they are re-plans made from window text, and an injected plan would become
     // permanent once it "verified". Compiled plans need no cache.)
@@ -572,10 +569,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     notDoneReason = v.reason;
     prev.push(`(checked: the screen does not show the goal achieved yet: ${v.reason})`);
     if (notDone >= 3) return finish("not_achieved", `the screen does not show the goal achieved: ${v.reason}`);
-    if (usePlan) {
-      if (llmHelper) { noteLlm("re-plan"); await makePlan(p.screen, p.items, v.reason).catch(() => {}); }
-      else if (!(await escalate(p, `not done yet: ${v.reason}`))) { freeMode = true; plan = []; planPos = 0; } // no LLM: jev carries on alone
-    }
+    if (llmHelper) { noteLlm("re-plan"); await makePlan(p.screen, p.items, v.reason).catch(() => {}); }
+    else if (!(await escalate(p, `not done yet: ${v.reason}`))) { freeMode = true; plan = []; planPos = 0; }
     return undefined;
   };
 
@@ -684,7 +679,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
   /** what the pilot is asked about a window */
   const pilotInput = (o: Awaited<ReturnType<Driver["observe"]>>, text: string): PilotInput => ({
     goal: task.goal, app: task.app, title: o.window.title, outline: text, search: BROWSERS.test(task.app) ? searchAddress(o.elements, "WORDS", siteOpened()) : undefined, history: [...prev], note: pilotNote,
-    ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(pilotStrong ? { model: LLM_BRAIN_MODEL } : {}),
+    ...(trail && !fileOps ? { before: trail.hint(o.elements) } : {}), ...(pilotStrong ? { careful: true } : {}),
   });
   /**
    * The pilot reads a page while the page is still being watched for more: about a second of thinking that used to begin only
@@ -811,10 +806,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       const ask = () => helper.pilot!(input);
       const before = early.take(input);
       ahead = before?.ahead ?? 0;
-      turn = await (before?.turn ?? ask()).catch(async (e) => { if (outOfCredit(e)) throw e; await sleep(700); return ask(); }); // one retry: a blip must not end the task
+      turn = await (before?.turn ?? ask()).catch(async (e) => { if (e instanceof NoAnswer && e.hopeless) throw e; await sleep(700); return ask(); }); // one retry: a blip must not end the task
     } catch (e: any) {
-      if (outOfCredit(e)) return finish("error", OUT_OF_CREDIT);
-      return finish("error", `the planning model failed: ${String(e?.message ?? e).slice(0, 200)}`);
+      return finish("error", `${e instanceof NoAnswer ? "" : "the next step could not be planned: "}${String(e?.message ?? e).slice(0, 300)}`);
     }
     if (!known) {
       task.counts.helperCalls++;
@@ -1078,7 +1072,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
 
     curObs = obs;
     if (live && !plan) takeOver();
-    if (usePlan && !plan) {
+    if (!plan) {
       try {
         if (llmHelper) noteLlm("plan");
         await makePlan(p.screen, p.items, undefined, obs);
@@ -1285,7 +1279,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       continue;
     }
 
-    // Weather: switch to a city in code (the search lists airports and look-alikes first; jev and the LLM both
+    // Weather: switch to a city in code (the search lists airports and look-alikes first; the models both
     // picked "Hong Kong International Airport" or nothing): clear the search, type the city, pick the result that
     // STARTS with the city's name and isn't an airport
     if (planActive() && plan![planPos]?.action === "pick_city" && task.app === "Weather") {
@@ -1420,7 +1414,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
           task.counts.decisions++;
           task.cost.decisionsUsd += c.costUsd;
           task.decideMs.push(c.ms);
-          if (c.choice === "leave_in_place" || (brain.kind === "jev" && c.confidence < GATE)) {
+          if (c.choice === "leave_in_place" || c.confidence < GATE) {
             const why = c.choice === "leave_in_place" ? "no folder fits" : `unsure: confidence ${c.confidence.toFixed(2)}`;
             lines.push(`left "${f.text}" in place (${why})`);
             left.push(`${f.text} (${why})`);
@@ -1585,7 +1579,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     const coded = planActive() && planSource === "compiled" && plan![planPos]?.action === "click" ? plan![planPos]!.target : undefined;
     const exact = coded ? p.items.filter((i) => i.text === coded) : [];
     // ...and a compiled TYPE step with its text but no named field goes into the one new, unlabeled, empty field a coded
-    // click just brought up (Reminders' new row). Live, jev called it "done" there instead (the title was already in the
+    // click just brought up (Reminders' new row). Live, the model called it "done" there instead (the title was already in the
     // list from earlier), so nothing was typed. The typing still goes through every guard below.
     const codedType = planActive() && planSource === "compiled" && plan![planPos]?.action === "type" && !plan![planPos]!.target && plan![planPos]!.text !== undefined;
     const blank = codedType ? p.items.filter((i) => isTextInput(i) && i.state === "empty" && /\(no label\)$/.test(i.text)) : [];
@@ -1643,7 +1637,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
     // Stop must stop the NEXT action too: a classifier call takes a while
     if (signal.aborted) return finish("stopped", "stopped by the user");
     // A goal that sends a message is not done until THIS task has sent one. The chat can already show an earlier, identical
-    // message ("hi" sent a minute ago) and jev calls that done: nothing was typed or sent (live, 6 Oct: a second "hi" to
+    // message ("hi" sent a minute ago) and the model calls that done: nothing was typed or sent (live, 6 Oct: a second "hi" to
     // Rishabh, three "done?" checks, nothing sent). The message goes into the open chat's message box instead.
     if (dec.kind === "done" && sendText && !messageSent) {
       const box = p.items.find((i) => isTextInput(i) && i.token && MESSAGE_FIELD.test(i.text) && !FIND_FIELD.test(i.text));
@@ -1658,15 +1652,15 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       });
     // background input refused (Electron text fields, apps with several windows): one counted foreground retry (refusedInBackground, top of file)
 
-    // ---- the gate: only for the calibrated brain (jev). An LLM's self-reported confidence is not calibrated. ----
-    if (dec.backend === "jev" && !["done", "wait", "none"].includes(dec.kind) && dec.gate < GATE) {
+    // ---- the gate: a step it is not sure of is not taken ----
+    if (dec.backend === "oni" && !["done", "wait", "none"].includes(dec.kind) && dec.gate < GATE) {
       task.counts.gated++;
       logStep(`gated: confidence ${dec.gate.toFixed(2)} < ${GATE} (${topOf(dec.kindP)}; ${topOf(dec.itemP)})`, [], 0);
       if (await escalate(p, `unsure what to do next (confidence ${dec.gate.toFixed(2)})`)) continue;
       return finish("low_confidence", `not sure what to do next (confidence ${dec.gate.toFixed(2)}). It stopped instead of guessing.`);
     }
     if (dec.kind === "none") {
-      if (dec.backend === "jev" && dec.kindConf < 0.5) {
+      if (dec.backend === "oni" && dec.kindConf < 0.5) {
         // unsure "nothing helps" usually means "it's already done": let the verifier read the screen
         logStep(`unsure (none ${dec.kindConf.toFixed(2)}): checking the screen`, [], 0);
         const r = await checkDone(p, "classifier unsure");
@@ -1674,7 +1668,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         continue;
       }
       logStep("nothing on screen helps", [], 0);
-      if (await escalate(p, "jev sees nothing on screen that helps")) continue;
+      if (await escalate(p, "nothing on screen that helps")) continue;
       return finish("stalled", "nothing on this screen can make progress toward the goal");
     }
 
@@ -1791,7 +1785,7 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
         const mayEdit = composing || editAllowed(task.goal, `${purpose}\n${before}`) || (/\b(save|download|export)\b/i.test(task.goal) && isSaveNameField(obs.elements, chosen.token));
         if (chosen.role === "AXTextArea" && chosen.state === "filled" && !placeholder && !own && !mayEdit) {
           desc = `blocked: '${chosen.text.slice(0, 30)}' already contains someone else's text (create a new item first)`;
-          if (usePlan && safetyReplans < 1) {
+          if (safetyReplans < 1) {
             safetyReplans++;
             logStep(desc, [], 0);
             if (canPilot) takeOver("the text area shows EXISTING content that must not be edited: first create a new item (for example click New Note or New Document), then type into it");

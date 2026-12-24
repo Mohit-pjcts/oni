@@ -219,6 +219,10 @@ class AppServer:
     async def __aexit__(self, *exc: object) -> None:
         await self.close()
 
+    @property
+    def gone(self) -> bool:
+        return self._gone
+
     async def close(self) -> None:
         """End the process and everything it started, and any tool call still running for it. Always to the end."""
         if self._closing is None:
@@ -365,10 +369,11 @@ class AppServer:
         return thread["id"]
 
     async def turn(self, thread_id: str, text: str, items: set[str], effort: str | None = None,
-                   model: str | None = None) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+                   model: str | None = None, pictures: Iterable[str] = ()) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """Run one turn and yield its notifications. Ends when the turn is complete and raises CodexError when it fails.
-        ``items`` are the kinds of item this session may produce; any other kind means Codex used something Oni did not give."""
-        params: dict[str, Any] = {"threadId": thread_id, "input": [{"type": "text", "text": text}]}
+        ``items`` are the kinds of item this session may produce; any other kind means Codex used something Oni did not give.
+        ``pictures`` are ``data:`` addresses."""
+        params: dict[str, Any] = {"threadId": thread_id, "input": [{"type": "text", "text": text}, *({"type": "image", "url": p} for p in pictures)]}
         params |= {k: v for k, v in (("effort", effort), ("model", model)) if v}
         await self.request("turn/start", params)
         while True:

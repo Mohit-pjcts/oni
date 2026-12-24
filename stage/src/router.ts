@@ -1,10 +1,10 @@
 // One hotkey for everything: is what the user said a job for the agents ("compute 128 times 37 in Calculator",
 // "open YouTube and play the first video") or a question about the screen ("how do I…", "what does this button do")?
-// Clear cases are decided in code; only an unclear one goes to jev. When jev isn't sure either, it is treated as a
+// Clear cases are decided in code; only an unclear one goes to Oni. When Oni isn't sure either, it is treated as a
 // question: explaining never changes anything on the screen, acting does.
-import { JevBrain } from "./decide.ts";
+import { OniBrain } from "./decide.ts";
 
-export type Route = { to: "agents" | "explain" | "stop"; via: "code" | "jev"; ms: number; confidence?: number };
+export type Route = { to: "agents" | "explain" | "stop"; via: "code" | "oni"; ms: number; confidence?: number };
 
 const STOP = /^(stop|cancel|abort|halt)( (it|that|everything|the agents|agents|now))?$/;
 export const DISMISS = /^(stop|cancel|clear|never ?mind|hide|that's all|thanks|thank you)$/;
@@ -14,7 +14,7 @@ const EXPLAIN = /^(underline|ring|circle|highlight|point (at|to|out)|draw|mark|a
 const DO = /^((please|can you|could you|would you|go and|hey (back)?stage,?) )*(open|launch|start|compute|calculate|work out|clear|add|subtract|multiply|divide|write|type|draft|make|create|save|search|look up|google|find|play|watch|organi[sz]e|sort|tidy|move|rename|put|set|turn|send|go to|visit|show|take|book|plan)\b/;
 const IN_APP = /\b(in|on|using|with|via) (a new |the |my )?(calculator|safari|textedit|finder|notes|reminders|brave|chrome|word|youtube|google)\b/;
 
-let jev: JevBrain | undefined;
+const oni = new OniBrain();
 
 export async function route(text: string, ctx: { lesson: boolean; agentsBusy: boolean }): Promise<Route> {
   const t0 = performance.now();
@@ -25,10 +25,8 @@ export async function route(text: string, ctx: { lesson: boolean; agentsBusy: bo
   if (EXPLAIN.test(w)) return done("explain");
   if (DO.test(w) || IN_APP.test(w)) return done("agents");
   if (ctx.lesson && w.split(" ").length <= 3) return done("explain"); // short replies during a lesson
-  if (!process.env.TYPESAFE_API_KEY) return done("explain");
-  jev ??= new JevBrain();
   try {
-    const c = await jev.choose(
+    const c = await oni.choose(
       `The user pressed the assistant hotkey and said: "${text}". Should agents DO this on the computer, or should the assistant EXPLAIN something on the screen?`,
       {
         agents: "a task to carry out in an app: open, compute, write, search, play, organise files",
@@ -36,7 +34,7 @@ export async function route(text: string, ctx: { lesson: boolean; agentsBusy: bo
       },
       { said: text },
     );
-    return done(c.confidence >= 0.6 && c.choice === "agents" ? "agents" : "explain", "jev", c.confidence);
+    return done(c.confidence >= 0.6 && c.choice === "agents" ? "agents" : "explain", "oni", c.confidence);
   } catch {
     return done("explain");
   }

@@ -57,6 +57,7 @@ from oni.router import SpaceRouter
 from oni.scheduled_tasks import TaskRunner, TaskStore
 from oni.scheduler import ticker
 from oni.spaces import SpaceRegistry
+from oni.stage_mind import StageMind, build_mind_router
 from oni.status_routes import build_status_router
 from oni.stream import SpaceStream
 from oni.stream_routes import build_stream_router
@@ -140,6 +141,7 @@ def create_app(
     trace = TraceStore() if trace is None else trace
     tokens = quick.tokens = TokenLog(settings.db_path("tokens.sqlite"))
     turns = TurnManager(engine, trace, tokens)
+    mind = StageMind(settings, usage, tokens)
     spaces = SpaceRegistry(settings.vault_dir)
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
@@ -246,6 +248,7 @@ def create_app(
         await task_runner.close()
         await stream.close()
         await turns.shutdown()
+        await mind.close()
         if lock:
             lock.close()
 
@@ -274,6 +277,7 @@ def create_app(
     app.state.threads, app.state.turns, app.state.approvals, app.state.usage = threads, turns, approvals, usage
 
     app.include_router(build_status_router(engine, usage, outage, turns, threads, vault_graph, agent_graph, learned))
+    app.include_router(build_mind_router(mind))
     app.include_router(build_job_router(automations, automation_runner, brief, alerts))
     app.include_router(build_channel_router(stream, threads, approvals, spaces, phone))
     app.include_router(build_thread_router(settings, threads, turns, approvals, trace))

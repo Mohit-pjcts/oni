@@ -120,12 +120,12 @@ export const stepText = (s: PlanStep) => `${s.action.replace("_", " ")}${s.targe
 export const KINDS = ["click", "type_text", "press_enter", "press_escape", "scroll_down", "scroll_up", "wait", "done", "none"] as const;
 export type Kind = (typeof KINDS)[number];
 
-export type BrainKind = "jev" | "llm";
+/** who chose a step that code did not. Run logs from before 24 Dec 2026 say "jev" (a paid classifier) or "llm" */
+export type BrainKind = "oni";
 
 export interface Decision {
   kind: Kind;
   item?: number;
-  /** only the LLM brain proposes text itself; the jev brain asks the writer */
   text?: string;
   kindP?: Record<string, number>;
   itemP?: Record<string, number>;
@@ -135,8 +135,9 @@ export interface Decision {
   gate: number;
   backend: BrainKind | "replay" | "code";
   model: string;
-  inputTokens: number;
-  outputTokens: number;
+  /** only in older run logs */
+  inputTokens?: number;
+  outputTokens?: number;
   costUsd: number;
   ms: number;
 }
@@ -145,9 +146,8 @@ export interface Choice { choice: string; confidence: number; probs?: Record<str
 
 export interface Brain {
   readonly kind: BrainKind;
-  readonly model: string;
   classify(facts: Facts, items: Item[]): Promise<Decision>;
-  /** one typed question (e.g. "which folder does this file belong in?"): the cheap classifier's home ground */
+  /** one typed question (e.g. "which folder does this file belong in?") */
   choose?(question: string, options: Record<string, string>, state: object): Promise<Choice>;
 }
 
@@ -163,7 +163,7 @@ export interface Helper {
   verify(goal: string, screenText: string[], items: Item[], before?: string[], opts?: { acted?: boolean }): Promise<{ achieved: boolean; answer: string; reason: string; costUsd: number; ms: number; llm?: boolean }>;
   /** optional: one call per screen that plans, checks and answers (src/pilot.ts); without it the older per-step path runs */
   pilot?(i: import("./pilot.ts").PilotInput): Promise<import("./pilot.ts").PilotTurn>;
-  /** true if this helper can call an LLM when jev is stuck */
+  /** true if this helper can plan again when the loop is stuck */
   canEscalate?: boolean;
   /** optional: read the answer to a question off ONE picture of the agent's own window, for apps that draw their content
    * without accessibility (App Store's results). Read only: nothing is ever clicked from a picture */
@@ -191,7 +191,7 @@ export interface Task {
   cost: { decisionsUsd: number; helperUsd: number };
   plan?: PlanStep[];
   counts: { decisions: number; actions: number; helperCalls: number; gated: number; foreground: number; scripted: number };
-  /** every LLM call this task needed, with the reason (empty = done by jev and code alone) */
+  /** every LLM call this task needed, with the reason (empty = done by code alone) */
   llmCalls: string[];
   decideMs: number[];
   now?: string;

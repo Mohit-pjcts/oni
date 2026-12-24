@@ -1,6 +1,6 @@
 // Plan compilers: turn common goals into exact steps IN CODE (no LLM, no cost, no latency).
 // "Code computes facts; the classifier only chooses" (the awlevin principle). Anything not covered returns null,
-// and the agent falls back to a cached plan, then (optionally) to an LLM planner, then to jev on its own.
+// and the agent falls back to a cached plan, then to Oni.
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
@@ -661,7 +661,7 @@ export function writePlan(goal: string, items: Item[]): PlanStep[] | null {
 // ---------- Reminders ----------
 
 /**
- * "add a reminder called X" -> press Add Reminder (in code), then type X into the new row. Live, left to jev and the LLM
+ * "add a reminder called X" -> press Add Reminder (in code), then type X into the new row. Live, left to the models
  * planner, it once called the task done before adding anything, then twice planned only "click Add Reminder" and left
  * two blank reminders behind.
  */
@@ -775,7 +775,7 @@ function placeAfterVerb(goal: string): string | null {
  * "check the weather in Hong Kong" -> switch the Weather app to that city (done in code: search, pick the city). The
  * city is read from "weather / forecast / temperature … in | for | at <City>" first, then from the verb that names it:
  * "search (for) <City>", "look up", "find", "show (me)", "switch to", "check". (Live, "search for Tokyo and tell me the
- * current temperature shown" compiled to nothing and jev wandered; "… the high temperature in Celsius" found the city
+ * current temperature shown" compiled to nothing and the agent wandered; "… the high temperature in Celsius" found the city
  * "Celsius", and "weather in Tokyo and tell me the temperature" the city "Tokyo and tell me the temperature".) The city
  * ends before "and", "then", a comma or a full stop, and is never a unit, a time or a generic word.
  */

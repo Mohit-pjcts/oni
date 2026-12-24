@@ -83,4 +83,3 @@ if (process.env.OVERLAY !== "off" && existsSync(overlay)) {
   })();
   console.log("Onstage: hold Control + Option to talk, tap it to type (overlay in the menu bar)");
 } else if (!existsSync(overlay)) console.log("Onstage and the agent widgets need the overlay: build it once with  bash scripts/build-overlay.sh");
-console.log(`TypeSafe key ${process.env.TYPESAFE_API_KEY ? "set" : "MISSING"} · Anthropic key ${process.env.ANTHROPIC_API_KEY ? "set" : "MISSING"}`);

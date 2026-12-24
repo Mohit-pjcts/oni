@@ -6,11 +6,10 @@ import { timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { AppInfo, BrainKind, LogLine, Observation, RunTotals, Task, WindowRef } from "./contracts.ts";
 import { AGENT_COLOURS } from "./contracts.ts";
-import { JevBrain, LlmBrain, jevModel } from "./decide.ts";
-import { makeHelper } from "./helpers.ts";
+import { OniBrain } from "./decide.ts";
+import { CodeFirstHelper } from "./helper.ts";
 import { CliDriver } from "./driver.ts";
 import { folderIn } from "./fsops.ts";
-import { LLM_BRAIN_MODEL, hasClaude } from "./llm.ts";
 import { RunLogger } from "./logger.ts";
 import { Ears, earsReady, keyterms } from "./ears.ts";
 import { LiveTalk, goesOnWith, isEmailSend, startsLive } from "./live.ts";
@@ -27,7 +26,8 @@ import { windowShots } from "./shot.ts";
 import { LOCKED_MESSAGE, checkUrl, resolveAppStrict, screenLocked, suggestApps, windowsOf } from "./apps.ts";
 import { AgentBrowser, type FieldAnswer } from "./webform.ts";
 import { MacPhone, PhoneRunner } from "./phone.ts";
-import { createMessage } from "./llm.ts";
+import { think } from "./mind.ts";
+import { pilotReady } from "./pilot.ts";
 import { fromThisComputer } from "./localonly.ts";
 import type { ServerWebSocket } from "bun";
 
@@ -38,7 +38,6 @@ interface RunRecord {
   runId: string;
   command: string;
   brain: BrainKind;
-  model: string;
   source: RunSource;
   /** the caller's own id for this request (Oni sends its tool-call id), so a replayed request finds this run again */
   clientRunId?: string;
@@ -48,7 +47,6 @@ interface RunRecord {
   tasks: Task[];
   totals?: RunTotals;
   error?: string;
-  compareGroup?: string;
   startedAt: string;
   /** bumped on every change, so a long poll (GET /api/runs/:id?since=) returns as soon as something happened */
   version: number;
@@ -74,7 +72,7 @@ const LOOK_SESSION = "Look"; // a driver session of its own: a look never shares
 /** a run as the API reports it: everything a caller needs, none of the per-step bulk (plans, timings, counts) */
 function summary(r: RunRecord) {
   return {
-    runId: r.runId, command: r.command, brain: r.brain, model: r.model, source: r.source, clientRunId: r.clientRunId,
+    runId: r.runId, command: r.command, brain: r.brain, source: r.source, clientRunId: r.clientRunId,
     status: r.status, outcome: r.outcome, error: r.error, startedAt: r.startedAt, version: r.version, totals: r.totals,
     tasks: r.tasks.map((t) => ({
       id: t.id, agent: t.agent, app: t.app, goal: t.goal, status: t.status, now: t.now, answer: t.answer,
@@ -176,9 +174,9 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   }, 15_000);
   tidy.unref();
   const isLocked = deps.locked ?? screenLocked;
-  let helper: ReturnType<typeof makeHelper> | undefined;
+  let helper: CodeFirstHelper | undefined;
   const forms = deps.forms ?? new AgentBrowser();
-  const phone = deps.phone ?? new PhoneRunner(new MacPhone(), createMessage);
+  const phone = deps.phone ?? new PhoneRunner(new MacPhone(), think);
   const viewerDir = join(import.meta.dir, "..", "viewer");
   // Oni's fonts are inlined into the page (not served from a route: every route needs the launch token, which a CSS font
   // fetch can't send). Read per request so editing either file shows up on refresh, as it did when this was a Bun.file.
@@ -210,8 +208,6 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     overlay: overlays.size, // 0: Onstage can't speak or draw, and Backstage has no widgets
     runs: runs.map(summary),
     colours: AGENT_COLOURS,
-    keys: { typesafe: !!process.env.TYPESAFE_API_KEY, anthropic: hasClaude() },
-    llmModel: LLM_BRAIN_MODEL,
     medianClickMs: driver.medianClickMs(),
     fastLane: { on: driver.fast.on, ...driver.counts },
   });
@@ -230,16 +226,17 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
    * start a run (the caller has checked guard() and set busy). Everything up to the first await is synchronous, so the
    * returned record is already in `runs` when this returns. Never throws: a failure is recorded on the run.
    */
-  function execute(command: string, brain: BrainKind, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; compareGroup?: string; clientRunId?: string; live?: LiveTalk; chat?: string; keep?: boolean; front?: boolean } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
-    const runId = `run-${brain}-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
+  function execute(command: string, source: RunSource, opts: { plan?: PlannedTask[]; merge?: boolean; clientRunId?: string; live?: LiveTalk; chat?: string; keep?: boolean; front?: boolean } = {}): { rec: RunRecord; done: Promise<RunRecord> } {
+    const runId = `run-oni-${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 6)}`;
     const rec: RunRecord = {
-      runId, command, brain, model: brain === "jev" ? jevModel() : LLM_BRAIN_MODEL, source, clientRunId: opts.clientRunId,
-      status: "running", tasks: [], compareGroup: opts.compareGroup, startedAt: new Date().toISOString(), version: 0,
+      runId, command, brain: "oni", source, clientRunId: opts.clientRunId,
+      status: "running", tasks: [], startedAt: new Date().toISOString(), version: 0,
     };
     runs.unshift(rec);
     runs.splice(MAX_RUNS);
     const abort = new AbortController();
     aborts.set(runId, abort);
+    if (!opts.live) pilotReady(); // a live job was announced when the talk key went down
     const done = (async () => {
       try {
         const log = new RunLogger(runId);
@@ -250,12 +247,12 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         });
         changed(rec);
         const res = opts.live ? await live({
-          runId, talk: opts.live, makeBrain: () => new JevBrain(), helper: helper ??= makeHelper(), driver, log, signal: abort.signal,
+          runId, talk: opts.live, makeBrain: () => new OniBrain(), helper: helper ??= new CodeFirstHelper(), driver, log, signal: abort.signal,
           onUpdate: (tasks) => { rec.tasks = tasks; rec.command = opts.live!.text || command; changed(rec); },
         }).then((r) => ({ tasks: [r.task], totals: r.totals })) : await run({
-          runId, command, brainKind: brain,
-          makeBrain: () => (brain === "llm" ? new LlmBrain() : new JevBrain()),
-          helper: helper ??= makeHelper(), driver, log, signal: abort.signal, routes, plan: opts.plan, merge: opts.merge,
+          runId, command,
+          makeBrain: () => new OniBrain(),
+          helper: helper ??= new CodeFirstHelper(), driver, log, signal: abort.signal, routes, plan: opts.plan, merge: opts.merge,
           windows, chat: opts.chat, keep: opts.keep, front: opts.front,
           meta: { source, clientRunId: opts.clientRunId }, // written on the log's run_start line, for Oni's History panel
           onUpdate: (tasks) => { rec.tasks = tasks; changed(rec); },
@@ -277,10 +274,8 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     return { rec, done };
   }
 
-  function guard(brain: BrainKind | "both"): string | null {
+  function guard(): string | null {
     if (busy) return "Backstage's agents are busy with another job: wait, or stop it";
-    if ((brain === "jev" || brain === "both") && !process.env.TYPESAFE_API_KEY) return "TYPESAFE_API_KEY is missing in stage/.env";
-    if ((brain === "llm" || brain === "both") && !hasClaude()) return "ANTHROPIC_API_KEY is missing in stage/.env";
     return null;
   }
 
@@ -452,7 +447,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
       speaking = running;
       return speaking.talk.hear(text);
     }
-    if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text, performance.now() - inBrowserAt < 180_000) || isEmailSend(text) || guard("jev")) return;
+    if (holdOver || process.env.STAGE_LIVE === "0" || busy || oniTurn || onstage.inLesson || !startsLive(text, performance.now() - inBrowserAt < 180_000) || isEmailSend(text) || guard()) return;
     console.log("[live] started while the user is speaking");
     speaking = startLive(text);
   }
@@ -462,7 +457,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     onstage.discard();
     const talk = new LiveTalk();
     talk.hear(text);
-    const { done } = execute(text, "jev", "hotkey", { live: talk });
+    const { done } = execute(text, "hotkey", { live: talk });
     const job: Live = { talk, done, hold };
     running = job;
     void done.then((r) => { inBrowserAt = /safari|chrome|brave|arc|edge|firefox/i.test(r.tasks[0]?.app ?? "") ? performance.now() : -Infinity; }, () => undefined);
@@ -514,11 +509,11 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
     if (r.to === "explain") return onstage.ask(q, cursor);
     onstage.discard();
     if (r.to === "stop") { stop(); return onstage.say("Stopping the agents.", 4000); }
-    const err = guard("jev");
+    const err = guard();
     if (err) return onstage.say(`${err[0]!.toUpperCase()}${err.slice(1)}.`, 6000);
     busy = true;
     onstage.say("On it.", 3000);
-    void execute(q, "jev", "hotkey").done
+    void execute(q, "hotkey").done
       .then((rec) => onstage.say(spokenSummary(rec.tasks, rec.status, rec.error), 12000))
       .finally(() => { busy = false; changed(); });
   }
@@ -556,7 +551,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         if (typeof raw !== "string") return sound(raw);
         let m: any;
         try { m = JSON.parse(String(raw)); } catch { return; }
-        if (m.type === "begin") { hold++; hands = m.hands === "call" || m.hands === "awake" ? m.hands : undefined; holdOver = false; heardAny = false; ears?.drop(); ears = undefined; onstage.begin(); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
+        if (m.type === "begin") { hold++; hands = m.hands === "call" || m.hands === "awake" ? m.hands : undefined; holdOver = false; heardAny = false; ears?.drop(); ears = undefined; onstage.begin(); pilotReady(true); } // hotkey down: capture the screen now (dropped if it's a job for the agents)
         else if (m.type === "stop") stop(); // the overlay's menu: Stop agents
         else if (m.type === "step") onstage.go(m.go === "back" ? "back" : m.go === "repeat" ? "repeat" : "next"); // ⌃⌥ → / ←
         else if (m.type === "dismiss") onstage.dismiss(); // Esc twice
@@ -653,9 +648,8 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         const replay = () => (clientRunId ? runs.find((r) => r.clientRunId === clientRunId) : undefined);
         const existing = replay();
         if (existing) return json({ ok: true, runId: existing.runId, existing: true });
-        const brain: BrainKind = b.brain === "llm" ? "llm" : "jev";
         if (await isLocked()) return json({ ok: false, error: LOCKED_MESSAGE, locked: true });
-        let err = guard(brain);
+        let err = guard();
         if (err) return json({ ok: false, error: err, busy });
         let plan: PlannedTask[] | undefined;
         if (asked) {
@@ -686,13 +680,13 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
           // the await above let other requests in: look again, with nothing awaited between here and `busy = true`
           const again = replay();
           if (again) return json({ ok: true, runId: again.runId, existing: true });
-          err = guard(brain);
+          err = guard();
           if (err) return json({ ok: false, error: err, busy });
         }
         busy = true;
         const source: RunSource = b.source === "panel" ? "panel" : "api";
         // merge off: Oni's tasks are each one concrete job, so two for the same app stay two agents, in the order given
-        const { rec, done } = execute(command, brain, source, {
+        const { rec, done } = execute(command, source, {
           clientRunId, chat: typeof b.chat === "string" ? b.chat.slice(0, 100) : "", keep: b.keep === true, front: b.front === true,
           ...(plan ? { plan, merge: false } : {}),
         });
@@ -834,25 +828,6 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
         const skip = Array.isArray(b.skipApps) ? b.skipApps.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
         const result = await onstage.askFromApi(b.question.trim().slice(0, 1000), { controlOnly: b.control === true, skipApps: skip });
         return json({ ...result, overlay: overlays.size > 0 });
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/compare") {
-        const b = await body(req);
-        const command = typeof b?.command === "string" ? b.command.trim() : "";
-        if (!command) return json({ ok: false, error: "type a command first" }, 400);
-        const err = guard("both");
-        if (err) return json({ ok: false, error: err });
-        busy = true;
-        void (async () => {
-          // plan ONCE so both brains get identical tasks; both start from a clean state
-          const apps = await driver.listApps();
-          const p = await planTasks(command, apps);
-          const plan = p.tasks.map((t) => ({ ...t, goal: `${t.goal} (Do the whole task from the beginning, even if its result is already visible.)` }));
-          const group = `cmp-${Date.now()}`;
-          const first = await execute(command, "jev", "panel", { plan, compareGroup: group }).done;
-          if (first.status !== "stopped") await execute(command, "llm", "panel", { plan, compareGroup: group }).done;
-        })().catch((e) => console.error(e)).finally(() => { busy = false; changed(); });
-        return json({ ok: true });
       }
 
       // ---- phone runs (Oni's `iphone` tool): a job in an iPhone app through the iPhone Mirroring window (phone.ts) ----

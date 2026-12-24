@@ -1,18 +1,16 @@
 // The dispatcher and the agent manager.
 //   command ("compute 45x12 in Calculator and write a packing list in TextEdit")
-//     -> plan: one task per app (code first; jev picks the app only when no app is named; HELPER=haiku switches to a
-//        single Claude Haiku call instead; a simple parser when neither key is set)
+//     -> plan: one task per app (in code; Oni picks the app only when none is named)
 //     -> one coloured agent per task, all running at the same time
 // Agents think in parallel. With the fast lane (src/fastlane.ts) their clicks and native text inserts are parallel too;
 // what still goes through Cua (web typing, keys, launching) shares its single input lane.
 import type { LiveTalk } from "./live.ts";
 import { CLAUSE_JOIN, openOnly, WORD_DOC } from "./compile.ts";
 import { folderIn } from "./fsops.ts";
-import type { AppInfo, Brain, BrainKind, Driver, Helper, Logger, RunTotals, Task } from "./contracts.ts";
+import type { AppInfo, Brain, Driver, Helper, Logger, RunTotals, Task } from "./contracts.ts";
 import { AGENT_NAMES } from "./contracts.ts";
 import { prepareWindow, matchApp, defaultBrowser, frontApp, resolveAppStrict, showApp, windowsOf } from "./apps.ts";
-import { HELPER_MODEL, callTool, hasClaude } from "./llm.ts";
-import { JevBrain } from "./decide.ts";
+import { OniBrain } from "./decide.ts";
 import { nowIso } from "./logger.ts";
 import { runTask } from "./loop.ts";
 import type { Routes } from "./routes.ts";
@@ -23,22 +21,6 @@ export { folderIn }; // kept here too: callers and tests import it from the plan
 export interface PlannedTask { app: string; goal: string; url?: string }
 
 const COMMON_APPS = ["Calculator", "TextEdit", "Safari", "Notes", "Reminders", "Calendar", "Finder", "System Settings", "Maps", "Music", "Weather", "Stocks"];
-
-/** without an Anthropic key: "Calculator: compute 6x7; TextEdit: write hi" or "... in Calculator" */
-export function planWithoutLlm(command: string, appNames: string[]): PlannedTask[] {
-  const parts = command.split(/;|\band then\b|\bthen\b|\band\b(?=[^,]*\bin [A-Z])/i).map((s) => s.trim()).filter(Boolean);
-  const out: PlannedTask[] = [];
-  for (const part of parts) {
-    const colon = part.match(/^([A-Za-z ]{3,30}):\s*(.+)$/);
-    if (colon && appNames.some((a) => a.toLowerCase() === colon[1]!.trim().toLowerCase())) {
-      out.push({ app: colon[1]!.trim(), goal: colon[2]!.trim() });
-      continue;
-    }
-    const hit = appNames.find((a) => new RegExp(`\\b(in|on|using|with|open)\\s+${a.replace(/ /g, "\\s+")}\\b`, "i").test(part));
-    if (hit) out.push({ app: hit, goal: part });
-  }
-  return out;
-}
 
 const APP_USES: Record<string, string> = {
   Safari: "the web browser: search the internet, look things up, websites, videos",
@@ -126,12 +108,12 @@ export function splitAtAppBoundaries(clause: string, names: string[]): string[] 
 /** a clause that STARTS with an action (the right-hand side of a split) */
 const TASKY_START = /^(?:then\s+)?(?:open|launch|start|compute|calculate|work out|clear|add|subtract|multiply|divide|write|type|draft|make|create|save|search|look up|google|find|play|watch|organi[sz]e|sort|tidy|move|rename|put|set|send|go to|visit|show|take|check|get|tell|convert|book|list|note|remind)\b/i;
 
-/** no LLM: split in code; the app is the one named, else a browser for web words, else jev picks it (one cheap choice) */
-export async function planWithJev(command: string, names: string[]): Promise<{ tasks: PlannedTask[]; costUsd: number; ms: number }> {
+/** split in code; the app is the one named, else a browser for web words, else Oni picks it (one quick question) */
+export async function planInCode(command: string, names: string[]): Promise<{ tasks: PlannedTask[]; costUsd: number; ms: number }> {
   const t0 = performance.now();
   let cost = 0;
   const browser = names.includes("Safari") ? "Safari" : names.find((n) => /chrome|brave|firefox|arc/i.test(n)) ?? "Safari";
-  const brain = process.env.TYPESAFE_API_KEY ? new JevBrain() : null;
+  const brain = new OniBrain();
   const tasks: PlannedTask[] = [];
   const clauses = splitClauses(command).flatMap((c) => splitAtAppBoundaries(c.text, names).map((text, k) => ({ text, newAgent: k === 0 && c.newAgent })));
   for (const { text: clause, newAgent } of clauses) {
@@ -158,9 +140,8 @@ export async function planWithJev(command: string, names: string[]): Promise<{ t
     if (BROWSER_HINT.test(clause)) { tasks.push({ app: browser, goal: clause }); continue; }
     // "Clear the calculator. Then compute ..." style: a clause that names no app continues the previous one
     if (tasks.length && !newAgent) { tasks.push({ app: tasks[tasks.length - 1]!.app, goal: clause }); continue; }
-    if (!brain?.choose) continue;
     const options: Record<string, string> = Object.fromEntries(names.map((n) => [n, `${n}: ${APP_USES[n] ?? "a macOS app"}`]));
-    // jev can time out: that must not crash the run (it did: "Request timed out after 4000ms")
+    // no answer must not crash the run
     const c = await brain.choose(`Which app should an agent use to do this task: ${clause}`, options, { task: clause }).catch(() => ({ choice: "", confidence: 0, costUsd: 0 }));
     cost += c.costUsd;
     let app = c.confidence >= 0.4 ? c.choice : WRITING.test(clause) && names.includes("Notes") ? "Notes" : browser;
@@ -170,48 +151,14 @@ export async function planWithJev(command: string, names: string[]): Promise<{ t
   return { tasks, costUsd: cost, ms: Math.round(performance.now() - t0) };
 }
 
-export type PlannerMode = "jev" | "llm";
-export const plannerMode = (): PlannerMode => (process.env.HELPER === "haiku" ? "llm" : "jev");
-
-export async function planTasks(command: string, apps: AppInfo[], mode: PlannerMode = plannerMode()): Promise<{ tasks: PlannedTask[]; costUsd: number; ms: number; via: "llm" | "parser" | "jev" }> {
+export async function planTasks(command: string, apps: AppInfo[]): Promise<{ tasks: PlannedTask[]; costUsd: number; ms: number }> {
   const names = [...new Set([...COMMON_APPS, ...apps.filter((a) => a.running).map((a) => a.name)])].filter((n) => apps.some((a) => a.name === n));
   // an app the user names explicitly also counts, even if it is not running
   // (by the names people use: "Brave" for Brave Browser, live: "in Brave" went to Safari because Brave wasn't running;
   // never by a name inside a web address)
   const said = command.replace(/\b[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/g, " ");
   for (const a of apps) if (a.name.length >= 4 && (new RegExp(`\\b${appAlias(a.name)}\\b`, "i").test(said) || (compact(a.name).length >= 5 && compact(said).includes(compact(a.name)))) && !names.includes(a.name)) names.push(a.name);
-  if (mode === "jev") return { ...(await planWithJev(command, names)), via: "jev" };
-  if (!hasClaude()) return { tasks: planWithoutLlm(command, names), costUsd: 0, ms: 0, via: "parser" };
-  const r = await callTool<{ tasks: PlannedTask[] }>({
-    model: HELPER_MODEL,
-    system:
-      "You split a user's instruction into tasks for agents that each operate ONE macOS app window. " +
-      "One task per app (merge everything for the same app into one goal). Each goal must be self-contained and concrete, " +
-      "including every value needed (numbers, text to write, what to search). Use only app names from the list. " +
-      "For a Finder task give url = the absolute path of the folder (the user's home folder is " + process.env.HOME + "; e.g. " + process.env.HOME + "/Downloads). " +
-      "For a web task use Safari and ALWAYS give url: prefer a URL that already encodes the search (https://www.google.com/search?q=..., https://en.wikipedia.org/w/index.php?search=..., https://www.google.com/travel/flights?q=...). At most 4 tasks.",
-    user: JSON.stringify({ instruction: command, available_apps: names }),
-    tool: {
-      name: "plan",
-      description: "The tasks, one per app.",
-      input_schema: {
-        type: "object",
-        properties: {
-          tasks: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: { app: { type: "string" }, goal: { type: "string" }, url: { type: "string" } },
-              required: ["app", "goal"],
-            },
-          },
-        },
-        required: ["tasks"],
-      },
-    },
-    maxTokens: 700,
-  });
-  return { tasks: (r.input.tasks ?? []).slice(0, 4), costUsd: r.costUsd, ms: r.ms, via: "llm" };
+  return planInCode(command, names);
 }
 
 export function totalsOf(tasks: Task[], seconds: number): RunTotals {
@@ -232,7 +179,6 @@ export function totalsOf(tasks: Task[], seconds: number): RunTotals {
 export interface RunOpts {
   runId: string;
   command: string;
-  brainKind: BrainKind;
   makeBrain: () => Brain;
   helper: Helper;
   driver: Driver;
@@ -249,7 +195,6 @@ export interface RunOpts {
   onUpdate?: (tasks: Task[]) => void;
   /** reuse a plan (so a comparison runs both brains on identical tasks, or Oni runs the tasks it planned itself) */
   plan?: PlannedTask[];
-  plannerMode?: PlannerMode;
   /**
    * false: run the plan as it is, one task each. Oni's tasks are already one concrete job apiece, so two for the same
    * app must stay two agents with their own check and answer (the second waits for the first, below), not become one
@@ -290,7 +235,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
   let plan = o.plan;
   let planCostUsd = 0;
   if (!plan) {
-    const p = await planTasks(o.command, apps, o.plannerMode);
+    const p = await planTasks(o.command, apps);
     plan = p.tasks;
     planCostUsd = p.costUsd;
   }
@@ -303,7 +248,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
     agent: AGENT_NAMES[(i + (o.agentOffset ?? 0)) % AGENT_NAMES.length]!,
     app: t.app,
     goal: t.goal,
-    brain: o.brainKind,
+    brain: "oni",
     status: "queued",
     steps: 0,
     seconds: 0,
@@ -313,7 +258,7 @@ export async function runCommand(o: RunOpts): Promise<{ tasks: Task[]; totals: R
   }));
   const { source, clientRunId } = o.meta ?? {};
   o.log.write({
-    type: "run_start", runId: o.runId, t: nowIso(), command: o.command, brain: o.brainKind, tasks,
+    type: "run_start", runId: o.runId, t: nowIso(), command: o.command, brain: "oni", tasks,
     ...(source ? { source } : {}), ...(clientRunId ? { clientRunId } : {}),
   });
   o.onUpdate?.(tasks);
@@ -395,10 +340,10 @@ export async function runLive(o: LiveOpts): Promise<{ task: Task; totals: RunTot
   const find = (name: string) => resolveAppStrict(apps, name) ?? undefined;
   const start = find(front) ?? apps.find((a) => a.name === "Finder")!;
   const task: Task = {
-    id: "t1", agent, app: start.name, bundleId: start.bundle_id, goal: o.talk.text || "(listening)", brain: "jev", status: "queued", steps: 0, seconds: 0,
+    id: "t1", agent, app: start.name, bundleId: start.bundle_id, goal: o.talk.text || "(listening)", brain: "oni", status: "queued", steps: 0, seconds: 0,
     cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
   };
-  o.log.write({ type: "run_start", runId: o.runId, t: nowIso(), command: "(live)", brain: "jev", tasks: [task], source: "live" });
+  o.log.write({ type: "run_start", runId: o.runId, t: nowIso(), command: "(live)", brain: "oni", tasks: [task], source: "live" });
   o.onUpdate?.([task]);
   try {
     const win = (await windowsOf(o.driver, start.name))[0] ?? (await showApp(o.driver, start));

@@ -36,9 +36,9 @@ async function job(changesAt: number, loadedAt: number) {
     },
   } as unknown as Helper;
   const dir = mkdtempSync(join(tmpdir(), "runs-"));
-  const task: Task = { id: "t1", agent: "Mint-3", app: "Safari", goal: "report how many results the page shows", brain: "jev", status: "queued", steps: 0, seconds: 0,
+  const task: Task = { id: "t1", agent: "Mint-3", app: "Safari", goal: "report how many results the page shows", brain: "oni", status: "queued", steps: 0, seconds: 0,
     cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [] };
-  const done = await runTask({ runId: "test", driver, brain: { kind: "jev", model: "x" } as Brain, helper, signal: new AbortController().signal, win, sleep: (ms: number) => Bun.sleep(ms / 10), log: new RunLogger("t", dir) }, task);
+  const done = await runTask({ runId: "test", driver, brain: { kind: "oni" } as Brain, helper, signal: new AbortController().signal, win, sleep: (ms: number) => Bun.sleep(ms / 10), log: new RunLogger("t", dir) }, task);
   const log = readFileSync(join(dir, readdirSync(dir)[0]!, "steps.jsonl"), "utf8").trim().split("\n").map((x) => JSON.parse(x));
   return { done, asked, loadedAt, ahead: log.find((x) => x.type === "helper" && x.what === "verify")?.ahead };
 }

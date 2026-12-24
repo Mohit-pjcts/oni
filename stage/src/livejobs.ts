@@ -3,9 +3,9 @@
 // Live mode works in front of the user, so this runs only while nobody is using the Mac (--here: run anyway).
 //   bun run src/livejobs.ts [--only name] [--here]
 import { frontApp, userIdle, windowsOf } from "./apps.ts";
-import { JevBrain } from "./decide.ts";
+import { OniBrain } from "./decide.ts";
 import { CliDriver } from "./driver.ts";
-import { makeHelper } from "./helpers.ts";
+import { CodeFirstHelper } from "./helper.ts";
 import { LiveTalk } from "./live.ts";
 import { RunLogger } from "./logger.ts";
 import { runLive } from "./manager.ts";
@@ -41,7 +41,7 @@ for (const c of CASES.filter((x) => !arg("--only") || x.name === arg("--only")))
     if (l.type === "step") console.log(`${at()} s   DID   ${l.acted.slice(0, 110)}`);
     else if (l.type === "helper") console.log(`${at()} s   plan  ${l.detail.slice(0, 130)} (${l.ms} ms)`);
   });
-  const run = runLive({ runId, talk, helper: makeHelper("jev"), makeBrain: () => new JevBrain(), driver, log, signal: ac.signal });
+  const run = runLive({ runId, talk, helper: new CodeFirstHelper(), makeBrain: () => new OniBrain(), driver, log, signal: ac.signal });
   let said = "";
   for (const part of c.say.split("|")) {
     for (const w of part.trim().split(" ")) {

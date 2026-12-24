@@ -14,7 +14,7 @@ const OK: ActionResult = { ok: true, channel: "ax", ms: 1, cli: "fake" };
 const fronted: string[] = [];
 const FRONT = { current: async () => "Terminal", bring: async (a: string) => { fronted.push(a); }, restore: async () => {} };
 const newTask = (goal: string, app = "Microsoft Outlook"): Task => ({
-  id: "t1", agent: "Mint-3", app, goal, brain: "jev", status: "queued", steps: 0, seconds: 0,
+  id: "t1", agent: "Mint-3", app, goal, brain: "oni", status: "queued", steps: 0, seconds: 0,
   cost: { decisionsUsd: 0, helperUsd: 0 }, counts: { decisions: 0, actions: 0, helperCalls: 0, gated: 0, foreground: 0, scripted: 0 }, decideMs: [], llmCalls: [],
 });
 const ctxOf = (driver: Driver & { win: WindowRef }, brain: Brain, helper: Helper, maxSteps?: number) => ({
@@ -22,9 +22,9 @@ const ctxOf = (driver: Driver & { win: WindowRef }, brain: Brain, helper: Helper
   log: new RunLogger("t-" + Math.random().toString(36).slice(2), mkdtempSync(join(tmpdir(), "runs-"))),
 });
 const decide = (kind: Decision["kind"], item?: number): Decision =>
-  ({ kind, item, kindConf: 1, itemConf: 1, gate: 1, backend: "jev", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 });
+  ({ kind, item, kindConf: 1, itemConf: 1, gate: 1, backend: "oni", model: "x", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 1 });
 class Scripted implements Brain {
-  readonly kind = "jev" as const; readonly model = "x";
+  readonly kind = "oni" as const; readonly model = "x";
   constructor(private pick: (items: Item[]) => Decision) {}
   async classify(_f: Facts, items: Item[]) { return this.pick(items); }
 }

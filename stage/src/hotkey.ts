@@ -5,6 +5,7 @@
 // When Oni isn't there at all, server.ts falls back to the old local router (router.ts), so the hotkey still works.
 import { BACK_WORDS, NEXT_WORDS } from "./explain.ts";
 import { DISMISS } from "./router.ts";
+import { oniUrl } from "./mind.ts";
 import { sayable } from "./results.ts";
 
 const STOP = /^(stop|cancel|abort|halt)( (it|that|everything|the agents|agents|now))?$/;
@@ -21,7 +22,6 @@ export function localControl(text: string, ctx: { lesson: boolean; working: bool
   return null;
 }
 
-export const oniUrl = () => (process.env.ONI_URL ?? "http://127.0.0.1:8765").replace(/\/+$/, "");
 /** STAGE_HOTKEY_VIA_ONI=0 puts the old local router back, whatever Oni is doing */
 export const viaOni = () => process.env.STAGE_HOTKEY_VIA_ONI !== "0";
 

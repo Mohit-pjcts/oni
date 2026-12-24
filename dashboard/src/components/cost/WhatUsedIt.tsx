@@ -9,7 +9,7 @@ import { Shown } from "@/components/ui/State";
 const KIND: Record<string, [name: string, one: string, many: string]> = {
   chat: ["Chat", "message", "messages"], talk: ["Talk", "message", "messages"], phone: ["Phone", "message", "messages"], terminal: ["Terminal chat", "message", "messages"],
   scheduled: ["Scheduled tasks", "run", "runs"], automation: ["Automations", "run", "runs"], brief: ["The daily brief", "run", "runs"],
-  sweep: ["Memory passes", "run", "runs"], working_log: ["Working Logs", "update", "updates"], filing: ["Choosing a Space", "message", "messages"], check: ["Outage checks", "check", "checks"],
+  stage: ["Stage's steps", "question", "questions"], sweep: ["Memory passes", "run", "runs"], working_log: ["Working Logs", "update", "updates"], filing: ["Choosing a Space", "message", "messages"], check: ["Outage checks", "check", "checks"],
 };
 const PERIODS = [["today", "Today"], ["week", "Last 7 days"]] as const;
 const ENGINE = { claude: "Claude", codex: "Codex" } as const;
