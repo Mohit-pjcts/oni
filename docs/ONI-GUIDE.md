@@ -517,7 +517,8 @@ The City is on the left and the Stream on the right.
   towers downtown are Oni's tools. While Oni works, its building turns magenta, a line joins it to its step in the conversation,
   and what stands in front turns to glass. Click a building to open the note in Obsidian, or a district's name to see that Space's
   messages. A note keeps its place when others are added. `M` opens the City on its own, `R` hides it (reading mode). Drag the
-  chat's left edge to change its width. On a phone, and where the graphics are too slow, the City is a flat plan.
+  chat's left edge to change its width. *Keep the city moving* sends cars, a train, ferries and clouds through it; they
+  stand still while Oni works. On a phone, and where the graphics are too slow, the City is a flat plan.
 - **Space tabs.** *All*, and a tab for each Space that is busy, waiting or used lately. The rest are in a menu; `+` makes a new
   Space. Writing in a Space's tab **pins** that Space.
 - **The transcript.** Your message with its Space, a numbered line for each step (press it for the full input and output), then the

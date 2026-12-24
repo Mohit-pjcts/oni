@@ -56,7 +56,7 @@ and on a phone the places move to the bottom. Space tabs are measured, and those
 - `src/App.tsx`: the frame. Chat is in the first download; the city and the other pages follow, through `lib/later.tsx`.
 - `src/components/stream`: the conversation. `model.ts` is its state as a pure reducer; `useStream.ts` is the one event connection.
 - `src/city`: the City. `plan.ts` lays it out (pure, and remembered in this browser so that notes keep their plots), `CityView.ts` draws it
-  with three.js, `FlatView.ts` draws the same plan flat for phones and slow graphics, `CityStage.tsx` ties either to the conversation.
+  with three.js, `routes.ts` and `life.ts` are its traffic, `FlatView.ts` draws the same plan flat for phones and slow graphics, `CityStage.tsx` ties either to the conversation.
   `preview/` shows it with a pretend Oni inside the page: `npx vite --config preview/vite.config.ts`.
 - `src/components/<page>`: one folder for each page. `lib/panel.ts` loads a page's data and refreshes it while the page is open.
 - `src/components/chat/gate`: what a question from Oni shows of the action it asks about, one body for each kind of tool.

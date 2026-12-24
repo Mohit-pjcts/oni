@@ -36,7 +36,7 @@ export class CityView implements View {
   private w = 1; private h = 1; private inset: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   // The camera as three springs: what it looks at, and how far it is from it (as a logarithm, so zooming feels even).
   private glide = new Glide(Math.log(800)); private at = this.glide.at; private to = this.glide.to; private far = 800; private whole = true;
-  private frame = 0; private last = 0; private clock = 0; private awake = 0; private moving = false; private keep = false; private hidden = false;
+  private frame = 0; private last = 0; private clock = 0; private awake = 0; private moving = false; private keep = false; private life = 0; private pace = 0; private hidden = false;
   private live: { place: number; tool: boolean } | null = null; private hover = -1;
   private off: (() => void)[] = []; private reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -272,8 +272,8 @@ export class CityView implements View {
   }
 
   // ---- time ----------------------------------------------------------------------------------------------------------------
-  /** Boats and water go on moving even when nothing happens. */
-  keepMoving(on: boolean) { this.keep = on; this.wake(on ? 1 : ASLEEP); }
+  /** Cars, the train, ships, clouds and windows: they run when Mohit wants them to, and stand still while Oni works. */
+  keepMoving(on: boolean) { this.keep = on; this.wake(2); }
   get asleep() { return !this.frame; }
   private wake(seconds: number) { this.awake = Math.max(this.awake, this.clock + seconds); if (!this.frame && !this.hidden) { this.last = 0; this.frame = requestAnimationFrame(this.tick); } }
   private tick = (t: number) => {
@@ -286,11 +286,13 @@ export class CityView implements View {
     // Ninety frames of flight at under 20 a second are no hiccup.
     this.slow = flying && gap > 50 ? this.slow + 1 : Math.max(0, this.slow - 2); if (this.slow > 90) { this.slow = 0; this.onSlow(); return; }
     if (this.stirring) this.stir(dt);
-    if (!this.reduced.matches) this.scenes?.move(this.clock);
+    const run = this.keep && !this.live && !this.reduced.matches ? 1 : 0, step = dt / 0.4, sky = shared.uCloud, want = this.keep && !this.reduced.matches ? 1 : 0;
+    this.pace += Math.max(-step, Math.min(step, run - this.pace)); sky.value += Math.max(-dt, Math.min(dt, want - sky.value));
+    if (this.pace > 0) { this.life += dt * this.pace; shared.uLife.value = this.life; this.scenes?.move(this.life); }
     const d = Math.exp(this.at.l), p = this.tilt(d); this.camera.position.set(this.at.x, d * Math.sin(p), this.at.z + d * Math.cos(p)); this.camera.lookAt(this.at.x, 0, this.at.z);
     this.gl.render(this.scene, this.camera); this.letter(); this.onView(); this.onFrame?.(gap, flying);
     const idle = !this.moving && !this.stirring && this.clock > this.awake && this.clock > this.trail.busyUntil + 0.5;
-    this.frame = this.hidden || (idle && !(this.keep && !this.reduced.matches)) ? 0 : requestAnimationFrame(this.tick);
+    this.frame = this.hidden || (idle && !run && !this.pace) ? 0 : requestAnimationFrame(this.tick);
   };
   destroy() { cancelAnimationFrame(this.frame); this.frame = 0; this.hidden = true; this.off.forEach((f) => f()); this.names.clear(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove(); }
 }

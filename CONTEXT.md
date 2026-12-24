@@ -154,5 +154,5 @@ The middle of the City: ten towers, one for each group of Oni's tools.
 _Avoid_: harbours, ports
 
 **Scenery**:
-Everything in the City that stands for nothing: water, hills, trees, boats, outskirts. It has no names, no lit windows and
-is never magenta.
+Everything in the City that stands for nothing: water, hills, trees, outskirts, and all traffic. It has no names, none of its
+buildings has lit windows, and it is never magenta.

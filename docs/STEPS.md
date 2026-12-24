@@ -1856,3 +1856,18 @@ Not checked: Safari, a real phone, a weak graphics chip, a screen of 120 Hz.
 Live since 24 December on Mohit's yes: `better-oni` moved forward to `city`. Checked through the running backend: 611 notes, each with a size and a plot, no
 errors and no failed requests, at desktop and at phone size. A real message moving through it was not run. The installed dashboard is built with
 `build:served` now; the one before had the Mac's own address in it, so on a phone it could not have reached Oni.
+
+## 124. The city moves (2026-12-24)
+
+"Keep the city moving" moved six small boats, and Mohit could not see any difference. Astra chose from six ideas; a slow camera drift and mist were dropped,
+because the view has to stay still beside something to read.
+
+- Up to 130 cars on 15 streets, on the left as in Hong Kong. They slow down and go on in waves, so none runs into the next. At night they light the road.
+- A train of five carriages comes over the bridge, goes above the avenues to downtown, twice around it with a stop at two stations, and back. Its way is the
+  shortest one along the avenues, found from the plan, so it fits any Vault. It starts at the bridge, so that the switch does something at once.
+- Two ferries with wakes that dock at both piers, and six boats on loops. By day cloud shadows; at night groups of windows go on and off.
+- Bolder than Astra's numbers: cars 3 m instead of 2 and 130 instead of 90. At the size Mohit sees them, the first ones were specks.
+- All of it stands still while Oni works and goes on afterwards. With the switch off the city rests as before, with the traffic parked.
+
+Real layout in headless Chrome, 1800x1130: 540 frames, 95% within 16.8 ms, none late; the page's main thread is 15% busy. What it costs in battery was not measured.
+The tests drive every car and the train through their rounds: none leaves the avenues, meets a house or jumps.

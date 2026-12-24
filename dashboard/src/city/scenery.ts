@@ -1,7 +1,9 @@
-// Everything around the city that means nothing: harbour, hills, bridge, boats, trees, outskirts. It has no names and no lit
-// windows and is never magenta, so it cannot be taken for a note.
+// Everything around the city that means nothing: harbour, hills, bridge, boats, trees, outskirts. It has no names, no lit
+// buildings and is never magenta, so it cannot be taken for a note.
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ExtrudeGeometry, Group, IcosahedronGeometry, InstancedMesh, LineBasicMaterial, LineSegments, Matrix4, Mesh, PlaneGeometry, Quaternion, Shape, ShapeGeometry, Vector3, type Material } from "three";
+import { life, type Life } from "./life";
 import { chance, middle, within, type CityPlan, type Pt } from "./plan";
+import { bridgeOf, piers, rails } from "./routes";
 import type { Look } from "./colours";
 import { material } from "./look";
 import { Solid } from "./shapes";
@@ -15,14 +17,14 @@ export function ground(shapes: (readonly Pt[])[], y: number, m: Material): Mesh 
   const mesh = new Mesh(g, m); mesh.receiveShadow = true; return mesh;
 }
 
-export interface Scenery { group: Group; move: (t: number) => void; colour: (l: Look) => void }
+export interface Scenery { group: Group; move: Life["move"]; colour: (l: Look) => void }
 
 export function scenery(plan: CityPlan): Scenery {
-  const group = new Group(), [a, b] = plan.half, m = { water: material("plain"), land: material("plain"), street: material("plain"), pave: material("plain"), hill: material("plain", { vertexColors: true }), far: material("plain"), tree: material("plain"), bridge: material("plain"), ripple: material("plain"), lawn: material("plain"), cable: new LineBasicMaterial({ transparent: true, opacity: 0.8 }) };
+  const group = new Group(), [a, b] = plan.half, m = { water: material("plain"), land: material("plain"), street: material("plain"), pave: material("plain"), hill: material("plain", { vertexColors: true }), far: material("plain"), tree: material("plain"), bridge: material("plain"), lawn: material("plain"), cable: new LineBasicMaterial({ transparent: true, opacity: 0.8 }) };
   const put = (mesh: Mesh, casts = false, receives = true) => { mesh.castShadow = casts; mesh.receiveShadow = receives; group.add(mesh); return mesh; };
 
   // Where the shore is: `near` tells whether a point lies on the city's ground, or within a share more of it.
-  const near = (x: number, z: number, k = 1) => within(plan.outline, x / k, z / k), front = (x: number) => { let z = 0; while (near(x, z + 1)) z++; return z; };
+  const near = (x: number, z: number, k = 1) => within(plan.outline, x / k, z / k), track = rails(plan);
   // Water, and the land in it: the city's own quay, the mainland behind it, and the shore across the water.
   const sea = new PlaneGeometry(2600, 2600); sea.rotateX(-Math.PI / 2); sea.translate(0, -3.2, 0); put(new Mesh(sea, m.water));
   const wavy = (from: Pt, to: Pt, n: number, by: number, salt: number): Pt[] => Array.from({ length: n + 1 }, (_, i) => { const t = i / n, off = (chance(`${i}`, salt) - 0.5) * by * Math.sin(Math.PI * Math.min(1, Math.max(0, t))); return [from[0] + (to[0] - from[0]) * t + off * 0.6, from[1] + (to[1] - from[1]) * t + off]; });
@@ -30,7 +32,7 @@ export function scenery(plan: CityPlan): Scenery {
   const across: Pt[] = [[-1200, b * 0.45], ...wavy([-a * 3.2, b * 0.5], [-a * 1.95, b * 0.86], 5, 22, 3), [-a * 1.6, b * 1.14], ...wavy([-a * 1.5, b * 1.34], [-a * 1.7, b * 2.2], 5, 18, 13), [-1200, b * 2.6]];
   // Two landing stages in front, so the quay is a harbour and not just an edge.
   const pier = (x: number, z: number, w: number, d: number): Pt[] => [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]];
-  const stages = [[-a * 0.4, 11, 46], [-a * 0.08, 11, 40]].map(([x, w, d]) => pier(x, front(x) + d / 2 - 4, w, d));
+  const stages = piers(plan).map(({ x, z, w, d }) => pier(x, z, w, d));
   for (const p of [mainland, across, plan.quay, ...stages]) {
     const g = new ExtrudeGeometry(flat(p), { depth: 3.2, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, -3.2, 0); put(new Mesh(g, m.land), true);
   }
@@ -59,7 +61,7 @@ export function scenery(plan: CityPlan): Scenery {
   // Outskirts: plain low blocks, the colour of the land.
   const spots: { x: number; z: number; w: number; d: number; h: number; turn: number }[] = [];
   const lay = (x0: number, x1: number, z0: number, z1: number, turn: number, on: (x: number, z: number) => boolean) => {
-    for (let x = x0; x < x1; x += 13) for (let z = z0; z < z1; z += 13) { const id = `${x}|${z}`, k = chance(id, 1); if (k > 0.62 || !on(x, z)) continue; spots.push({ x: x + 3 * chance(id, 2), z: z + 3 * chance(id, 3), w: 6 + 4 * chance(id, 4), d: 6 + 4 * chance(id, 5), h: 2.2 + 4.5 * chance(id, 6) ** 2, turn }); }
+    for (let x = x0; x < x1; x += 13) for (let z = z0; z < z1; z += 13) { const id = `${x}|${z}`, k = chance(id, 1); if (k > 0.62 || !on(x, z) || track?.way.at.some((p) => Math.hypot(p[0] - x, p[2] - z) < 9)) continue; spots.push({ x: x + 3 * chance(id, 2), z: z + 3 * chance(id, 3), w: 6 + 4 * chance(id, 4), d: 6 + 4 * chance(id, 5), h: 2.2 + 4.5 * chance(id, 6) ** 2, turn }); }
   };
   const off = (x: number, z: number) => !near(x, z, 1.09);
   lay(-a * 2.1, a * 2.4, -b * 1.3, -b * 0.95, 0.12, off); lay(a * 1.16, a * 2.6, -b * 0.95, b * 0.22, -0.2, off); lay(-a * 3, -a * 1.75, b * 1.02, b * 1.9, 0.3, () => true);
@@ -80,8 +82,7 @@ export function scenery(plan: CityPlan): Scenery {
   trees.forEach((t, i) => ball.setMatrixAt(i, at.compose(new Vector3(t.x, t.r * 0.95, t.z), turn.setFromAxisAngle(UP, t.x), new Vector3(t.r, t.r * 1.15, t.r)))); put(ball, true);
 
   // The bridge to the other shore: two pylons, a deck, and its cables as thin lines.
-  let k0 = 0.7; while (near(-a * k0, b * 0.72 * k0)) k0 += 0.01;
-  const from: Pt = [-a * (k0 - 0.03), b * 0.72 * (k0 - 0.03)], to: Pt = [-a * 1.72, b * 1.24], long = Math.hypot(to[0] - from[0], to[1] - from[1]), way = Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const { from, to } = bridgeOf(plan), long = Math.hypot(to[0] - from[0], to[1] - from[1]), way = Math.atan2(to[1] - from[1], to[0] - from[0]);
   const deck = new Solid().box(long / 2, 0, long + 12, 5, 2.4, 3.6), lines: number[] = [];
   for (const k of [0.27, 0.73]) {
     const x = long * k; deck.box(x, -3.4, 2, 1.5, -3, 38).box(x, 3.4, 2, 1.5, -3, 38).box(x, 0, 2, 8, 30, 32);
@@ -90,24 +91,13 @@ export function scenery(plan: CityPlan): Scenery {
   const bridge = new Group(), cables = new BufferGeometry(); cables.setAttribute("position", new BufferAttribute(new Float32Array(lines), 3));
   const body = new Mesh(deck.done(), m.bridge); body.castShadow = true; bridge.add(body, new LineSegments(cables, m.cable)); bridge.position.set(from[0], 0, from[1]); bridge.rotation.y = -way; group.add(bridge);
 
-  // Boats, and strokes on the water. These are all that moves by itself.
-  const hull = new Solid().prism([[-4.6, -1.5], [2.4, -1.5], [5.4, 0], [2.4, 1.5], [-4.6, 1.5]], 0, 1.5).box(-1.6, 0, 3.4, 1.9, 1.5, 3).done();
-  const boats = ([[-0.9, 1.28, 0.05, 1.3], [0.2, 1.42, 3.2, 1.7], [-1.35, 0.5, -0.5, 1], [0.85, 1.3, 3.05, 1.2], [-1.5, 0.05, 0.3, 0.9], [-0.35, 1.62, 0.1, 1], ...stages.map(([, , [x, z]]) => [(x + 4) / a, (z - 12) / b, 1.57, 0.95]), ...plan.inlets.map((o) => [o.x / a, o.z / b, o.heading, 0.95])] as [number, number, number, number][]).map(([x, z, heading, size], i) => ({ x: x * a, z: z * b, heading, size, speed: i > 5 ? 0 : 1.1 + 0.5 * chance(`b${i}`) }));
-  const fleet = new InstancedMesh(hull, m.far, boats.length); put(fleet);
-  const stroke = new PlaneGeometry(1, 1); stroke.rotateX(-Math.PI / 2);
-  const strokes = Array.from({ length: 210 }, (_, i) => ({ x: (chance(`r${i}`) - 0.62) * a * 4.4, z: b * (chance(`r${i}`, 1) * 2.4 - 0.5), l: 4 + 9 * chance(`r${i}`, 2), p: chance(`r${i}`, 3) * 6.28 })).filter((s) => !near(s.x, s.z, 1.07) && !(s.x > a && s.z < b * 0.7) && !(s.x < -a * 1.45 && s.z > b * 0.6) && !(s.z < -b * 0.4));
-  const ripples = new InstancedMesh(stroke, m.ripple, strokes.length); put(ripples, false, false);
-  fleet.frustumCulled = ripples.frustumCulled = far.frustumCulled = ball.frustumCulled = false;
+  // All that moves by itself is in life.ts.
+  const alive = life(plan, track); group.add(alive.group);
+  far.frustumCulled = ball.frustumCulled = false;
 
-  const place = new Vector3(), size = new Vector3();
-  const move = (t: number) => {
-    boats.forEach((o, i) => { const s = o.speed ? ((t * o.speed + 60) % 120) - 60 : 0, bob = Math.sin(t * 0.9 + i) * 0.12; fleet.setMatrixAt(i, at.compose(place.set(o.x + Math.cos(o.heading) * s, -3.3 + bob, o.z + Math.sin(o.heading) * s), turn.setFromAxisAngle(UP, -o.heading), size.setScalar(o.size))); });
-    strokes.forEach((s, i) => { const k = 0.55 + 0.45 * Math.sin(t * 0.7 + s.p); ripples.setMatrixAt(i, at.compose(place.set(s.x + 3 * Math.sin(t * 0.13 + s.p), -3.12, s.z), turn.identity(), size.set(s.l * k, 1, 0.42))); });
-    fleet.instanceMatrix.needsUpdate = ripples.instanceMatrix.needsUpdate = true;
-  };
-  move(0);
   const colour = (l: Look) => {
-    for (const [k, c] of [["water", l.water], ["land", l.land], ["street", l.street], ["pave", l.pave], ["hill", l.hill], ["far", l.far], ["tree", l.tree], ["bridge", l.bridge], ["ripple", l.ripple], ["lawn", l.lawn], ["cable", l.bridge]] as const) (m[k] as { color: Color }).color.set(c);
+    alive.colour(l);
+    for (const [k, c] of [["water", l.water], ["land", l.land], ["street", l.street], ["pave", l.pave], ["hill", l.hill], ["far", l.far], ["tree", l.tree], ["bridge", l.bridge], ["lawn", l.lawn], ["cable", l.bridge]] as const) (m[k] as { color: Color }).color.set(c);
   };
-  return { group, move, colour };
+  return { group, move: alive.move, colour };
 }
