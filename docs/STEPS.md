@@ -1871,3 +1871,29 @@ because the view has to stay still beside something to read.
 
 Real layout in headless Chrome, 1800x1130: 540 frames, 95% within 16.8 ms, none late; the page's main thread is 15% busy. What it costs in battery was not measured.
 The tests drive every car and the train through their rounds: none leaves the avenues, meets a house or jumps.
+
+## 125. Stage asks Oni (2026-12-24)
+
+"Make stage live in oni, no api calls it asks oni", and it must not get dumber, slower or more expensive. Stage has no model and no paid key for thinking any more:
+it sends each question to `POST /stage/ask`, and Mohit's plans answer. Why this way: [ADR 0017](adr/0017-stage-asks-oni.md). ElevenLabs stays for speech, as Mohit chose.
+
+The first version was worse than the API, for reasons that no setting showed. A recorder between the CLI and a made-up server found them:
+
+- Haiku thought for 200 to 800 tokens although thinking was off. The CLI needs `CLAUDE_CODE_EXTRA_BODY` for that.
+- Every wiped process asked a second model for a session title. Off now for all of Oni's processes.
+- A note about folders and shells followed every question. Off for Stage's questions.
+- Without thinking Haiku miscounts, so its answer may begin with a short count.
+
+| Same screens, same time | Paid API | Asking Oni |
+|---|---|---|
+| 12 screens, twice | 22/24, 1.10 to 1.14 s | 24/24, 1.05 s |
+| 9 counting screens, used for tuning (6 with the API) | 16/18, 1.10 s | 27/27, 1.20 s |
+| 10 fresh counting screens | 20/20, 1.12 s | 29/30, 1.24 s |
+| A tap on a phone picture | 9/9, 2.5 s | 9/9, 1.3 s |
+
+So counting screens take about 0.1 s longer, and one of 30 fresh ones was missed. The first question of a kind takes 1.4 to 1.6 s. With Codex standing in, a screen
+took 5.8 s the first time and a picture 3.7 s.
+
+Live since the same day. Checked through the running backend: a web job of two steps in Brave, right in 3.3 s; explaining a picture; sorting six file names.
+The same run found an older bug: a page that could not be read after it was opened was reported as done, "a panel is open". It is waited for longer now, and
+otherwise reported as failed. Not checked live: a job on the iPhone, and speaking to it.

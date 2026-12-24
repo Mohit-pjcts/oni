@@ -706,3 +706,11 @@ test("loop: a window that cannot be read after an action because the app opened 
   expect(task.status).toBe("done");
   expect(task.answer).toContain("panel");
 });
+
+test("loop: a page that cannot be read after it was opened is not a finished step", async () => {
+  const p = new Opaque(tmpHome());
+  const ctx = { ...ctxFor(p, helperWith([{ action: "open_url", text: "https://example.com" }])), ownWindow: async () => WIN, saveDeps: { front: fakeFront().front } };
+  const task = await runTask(ctx, { ...newTask("open https://example.com and tell me the price"), bundleId: "com.brave.Browser" });
+  expect(p.reads).toBeGreaterThan(2);
+  expect([task.status, task.exception?.code]).toEqual(["failed", "window_lost"]);
+});

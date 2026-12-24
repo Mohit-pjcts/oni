@@ -974,7 +974,8 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       }
       if (was && was !== task.app && !live) await front.bring(was);
     }
-    for (let retry = 0; obs.elements.length === 0 && retry < 2; retry++) {
+    const pageOpened = /^open \w+:/.test(prev[prev.length - 1] ?? ""); // a page may take longer until it can be read
+    for (let retry = 0; obs.elements.length === 0 && retry < (pageOpened ? 4 : 2); retry++) {
       // often transient (an app that was just brought forward and back, a window still opening): wait, re-pick, re-read
       await sleep(900);
       await restoreMinimized(task.app).catch(() => false); // the user minimised it during the task
@@ -989,8 +990,9 @@ export async function runTask(ctx: TaskCtx, task: Task): Promise<Task> {
       // the screen locked during the task: say that, not a puzzle about one app's window
       if (await screenLocked()) return finish("window_lost", LOCKED_MESSAGE);
       // after an action, the window cannot be read because the app opened a panel of its own (a sandboxed app's file
-      // chooser: Cua answers ax_window_unresolved for the whole app): that is what the action was for, not a lost window
-      if (step > 1 && obs.degraded === "ax_window_unresolved" && (await panelWindowOf(driver, ctx.win)).windowId !== ctx.win.windowId) { // ctx.win: the re-read above may have moved `win` onto the panel
+      // chooser: Cua answers ax_window_unresolved for the whole app): that is what the action was for, not a lost window.
+      // Opening a page opens no panel (live: a search page that could not be read was reported as done)
+      if (step > 1 && !pageOpened && obs.degraded === "ax_window_unresolved" && (await panelWindowOf(driver, ctx.win)).windowId !== ctx.win.windowId) { // ctx.win: the re-read above may have moved `win` onto the panel
         return finish(null, "", `a panel (Open/Save window) is now open in ${task.app}; its controls cannot be read: use the file chooser step on it`);
       }
       return finish("window_lost", `could not read the ${task.app} window (${obs.degraded ?? "empty"}). Is it closed or minimised?`);
