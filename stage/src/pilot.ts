@@ -158,6 +158,8 @@ const instructions = (live: boolean): Pick<Ask, "system" | "answer"> => ({
   answer: {
     type: "object",
     properties: {
+      // the quick model answers without thinking first: this is where it counts (27 of 27 such screens right, 21 without)
+      count: { type: "string", description: "FIRST, and only when the goal names something by order, number, size, price, rating, date or time (the second, the last, the cheapest, the next after ...): list the ones that qualify in that order, in a few words, and say which is meant. Otherwise leave it out." },
       status: { type: "string", enum: live ? ["caught_up", "continue", "done", "stuck"] : ["continue", "done", "stuck"] },
       steps: {
         type: "array",

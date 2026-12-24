@@ -1,5 +1,6 @@
 """What Stage asks Oni: quick because processes are kept, and clean because they are wiped in between."""
 
+import asyncio
 import json
 
 import pytest
@@ -72,6 +73,27 @@ async def test_a_process_that_could_not_be_wiped_is_ended(mind):
     assert FakeClient.started[0].closed
     await m.ask(question())
     assert len(FakeClient.started) == 2
+    await m.close()
+
+
+async def test_the_answer_is_handed_over_before_the_process_is_finished(mind):
+    finish = asyncio.Event()
+
+    async def script(options, fake):
+        if fake.prompt != CLEAR:
+            yield AssistantMessage(content=[TextBlock(text='{"status":"done"}')], model="m")
+            await finish.wait()
+        yield result()
+    m = mind(script)
+    assert (await asyncio.wait_for(m.ask(question("one")), 2))["answer"] == {"status": "done"}
+    second = asyncio.create_task(m.ask(question("two")))  # waits for the one that is about to be wiped, and starts no other
+    await asyncio.sleep(0.05)
+    finish.set()
+    await second
+    await m.settled()
+    [process] = FakeClient.started
+    assert process.prompts == ["one", CLEAR, "two", CLEAR]
+    assert json.loads(process.options.env["CLAUDE_CODE_EXTRA_BODY"]) == {"thinking": {"type": "disabled"}}
     await m.close()
 
 

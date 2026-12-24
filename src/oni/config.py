@@ -95,7 +95,8 @@ def get_settings() -> Settings:
 
 # For a Claude process that nobody sits in front of. With telemetry on, a new process fetches its remote feature switches
 # before its first request and waits about a second for them; without it, it uses the ones it was built with.
-QUICK_START = {"DISABLE_TELEMETRY": "1"}
+# The CLI also asks a model for a title of every new session, which nobody sees here.
+QUICK_START = {"DISABLE_TELEMETRY": "1", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
 
 
 def engine_env() -> dict[str, str]:
