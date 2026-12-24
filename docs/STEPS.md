@@ -1821,3 +1821,12 @@ Mohit asked for a dependable backend, a dashboard worth opening and a profession
 - Oni runs with `setting_sources=[]`, so none of the skills installed for Claude Code reached it, and "grill me" meant nothing special. Loading them all would
   put every description into every turn. Instead the prompt points to two Vault notes that list each skill by job with the path of its `SKILL.md`; Oni reads
   that one file when the job comes up. The rules in the prompt win over anything a skill says.
+
+## 122. Web jobs find Brave's hidden window again (2026-12-24)
+
+- Three of three web jobs with a hidden Brave ended in `window_lost`. macOS does not list windows on another desktop, so the helper tries element numbers one
+  after the other. It remembered number 29,844, but Brave had counted on to 806,265, with a stretch of 291,455 numbers without a window in between. The search
+  gave up after 150,000.
+- It now goes on for its whole 30 seconds and stops as soon as the window it wants is found. Browsers are searched when the helper starts, so the first job does
+  not pay for it. A job in the first seconds after a restart can still fail while that search runs.
+- Live-verified through the running Stage: two web jobs with hidden windows, 11.4 s and 10.4 s, both answers right, under $0.002 each.
