@@ -1852,3 +1852,7 @@ Plan and reasons: `docs/plans/the-city.md` and ADR 0016. Mohit tried the preview
 
 33 browser tests pass against the demo Oni, and every page was looked at by day and by night, 1440x900 and 390x844.
 Not checked: Safari, a real phone, a weak graphics chip, a screen of 120 Hz.
+
+Live since 24 December on Mohit's yes: `better-oni` moved forward to `city`. Checked through the running backend: 611 notes, each with a size and a plot, no
+errors and no failed requests, at desktop and at phone size. A real message moving through it was not run. The installed dashboard is built with
+`build:served` now; the one before had the Mac's own address in it, so on a phone it could not have reached Oni.
