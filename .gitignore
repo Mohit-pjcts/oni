@@ -40,3 +40,7 @@ dashboard/src-tauri/target/
 
 # agent eval output
 evals/agent/results/
+
+# the real layout for the city preview: note titles never leave this Mac
+dashboard/preview/public/*.local.json
+dashboard/preview/dist/

@@ -22,7 +22,7 @@ import { LiveBus } from "./live";
 import { useVoice, type VoiceControls } from "./useVoice";
 
 // Only the conversation is in the first download. The map follows it, and the other pages once the browser has nothing better to do.
-const MapStage = later(() => import("./components/map/MapStage"));
+const CityStage = later(() => import("./city/CityStage"));
 const PAGES: Record<Exclude<Tab, "chat">, Later<object>> = {
   calendar: later(() => import("./components/calendar/CalendarPanel"), "Calendar"),
   board: later(() => import("./components/board/KanbanBoard"), "The board"),
@@ -131,7 +131,7 @@ export default function App() {
         );
       })}
       {/* After the conversation, so that the keyboard reaches what you came for first. */}
-      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><MapStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
+      {mapWanted && <div className="ground" hidden={!chat || view === "read"}><RenderBoundary what="The map" quiet><CityStage api={oni} bus={bus} column={column} open={view === "map"} onOpen={(on) => setView(on ? "map" : "both")} /></RenderBoundary></div>}
       <PhoneBar tab={tab} onChange={go} health={health} />
 
       {dialog === "palette" && <Palette onClose={() => setDialog(null)} go={go} onReading={toggleReading} onMap={toggleMap} onHelp={() => setDialog("keys")} reading={view === "read"} />}

@@ -28,20 +28,20 @@
   --quick: 120ms; --calm: 240ms; --ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* ---- the frame ---- */
-  --bar: 4.75rem; --edge: 1.75rem; --gutter: 3.25rem;
-  --col: clamp(35rem, 48vw, 54rem);
+  --bar: 4.75rem; --edge: 1.75rem; --gutter: 2.5rem;
+  --col: min(var(--chat, clamp(30rem, 46vw, 47.5rem)), 70vw);  /* --chat: as wide as you dragged it */
 
   /* ---- colour, by day ----
-     A pale sea that words are printed on, land tinted by height, and chart magenta, which is on no map until a navigator draws it.
-     Magenta means Oni: where it is, what it touches, what it asks. Ochre means care. Nothing else is coloured. */
+     Stone: warm paper, and an architect's model on it. Magenta means Oni: where it is, what it touches, what it asks. Ochre means
+     care. Nothing else is coloured. The city's own colours are in city/look.ts, because they are light and not paint. */
   color-scheme: light;
-  --sea: #e6eff3; --raised: #f7fafb; --sunk: #d9e5ea;
-  --ink: #112c37; --ink-2: #405a64;
-  --rule: #c6d5dc; --rule-2: #6f8993;
-  --mark: #ab1462; --mark-wash: #f3e1ea; --on-mark: #ffffff;
-  --caution: #7d4a00; --caution-wash: #f3ead2;
-  --alarm: #a32a1a; --alarm-wash: #f6e2dd; --moss: #2a6a4b;
-  --veil: rgb(17 44 55 / 0.42);
+  --sea: #f4f1ea; --panel: #fffaf1; --raised: #ffffff; --sunk: #ece6da; --tag: #fffdf8;
+  --ink: #24231f; --ink-2: #514c44;
+  --rule: #dcd5c7; --rule-2: #81786b;
+  --mark: #970054; --mark-wash: #f6e4ec; --on-mark: #ffffff;
+  --caution: #754400; --caution-wash: #f7ebd3;
+  --alarm: #a2261e; --alarm-wash: #f8e4e0; --moss: #2a6a4b;
+  --veil: rgb(36 35 31 / 0.42);
   --course-l: 0.52;        /* how light a course's colour is; its hue is worked out from the list of courses */
   --land-1: #d3e4d9; --land-2: #d9e5c6; --land-3: #e4e4b8; --land-4: #ecdba9; --land-5: #ebc995;
   --contour: #7b8f6c; --contour-alpha: 0.55; --coast: #7fa5ad;
@@ -51,13 +51,13 @@
 /* The same map by night. */
 .dark {
   color-scheme: dark;
-  --sea: #132833; --raised: #1c3642; --sunk: #0f212b;
-  --ink: #e6eff1; --ink-2: #a9bec6;
-  --rule: #2d4854; --rule-2: #73909c;
-  --mark: #ff8fbc; --mark-wash: #38293a; --on-mark: #3a0820;
-  --caution: #efbf72; --caution-wash: #33331f;
-  --alarm: #ff9c86; --alarm-wash: #3b2a2c; --moss: #8fd0ae;
-  --veil: rgb(4 12 16 / 0.62); --course-l: 0.76;
+  --sea: #141516; --panel: #1b1c1e; --raised: #26282b; --sunk: #2e3033; --tag: #1b1c1e;
+  --ink: #f3f2ed; --ink-2: #bfc1c4;
+  --rule: #35383b; --rule-2: #85888d;
+  --mark: #ff80bc; --mark-wash: #37262f; --on-mark: #141516;
+  --caution: #ffc46a; --caution-wash: #342b1c;
+  --alarm: #ff978b; --alarm-wash: #3a2624; --moss: #8fd0ae;
+  --veil: rgb(8 8 9 / 0.62); --course-l: 0.76;
   --lift-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.2);
   --lift-2: 0 2px 6px rgb(0 0 0 / 0.35), 0 16px 48px rgb(0 0 0 / 0.5);
   --land-1: #1b3a3c; --land-2: #274638; --land-3: #3b5239; --land-4: #535c3a; --land-5: #6b6540;

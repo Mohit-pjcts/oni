@@ -8,6 +8,7 @@ import "./styles/ui.css";
 import "./styles/shell.css";
 import "./styles/chat.css";
 import "./styles/pages.css";
+import "./styles/city.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#e6eff3" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#132833" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)" />
     <script>
       // Before the first paint, so a dark window never flashes white. Same rule as src/lib/theme.tsx.
       try { var t = localStorage.getItem("pa-theme") || "dark"; if (t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch (e) {}
     </script>
-    <style>html { background: #e6eff3; } html.dark { background: #132833; }</style>
+    <style>html { background: #f4f1ea; } html.dark { background: #141516; }</style>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Oni" />
     <link rel="manifest" href="/manifest.webmanifest" />
