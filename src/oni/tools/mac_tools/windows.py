@@ -65,6 +65,49 @@ end run"""
 
 TAB_BROWSERS = ("Brave Browser", "Google Chrome")
 
+# Closing a window's only tab closes the window, so that one gets an empty tab first.
+_CLOSE_TAB = """on run argv
+    set appName to item 1 of argv
+    set wanted to item 2 of argv
+    if application appName is not running then return appName & " is not running."
+    using terms from application "Brave Browser"
+        tell application appName
+            if (count of windows) is 0 then return appName & " has no open window."
+            set matched to {}
+            set listed to ""
+            repeat with i from 1 to count of windows
+                repeat with j from 1 to count of tabs of window i
+                    set t to title of tab j of window i
+                    set u to URL of tab j of window i
+                    set listed to listed & linefeed & "- " & t & " | " & u
+                    if wanted is not "" and (t contains wanted or u contains wanted) then set end of matched to {i, j}
+                end repeat
+            end repeat
+            if wanted is "" then set matched to {{1, active tab index of window 1}}
+            if (count of matched) is not 1 then return "Nothing closed: " & (count of matched) & " tabs match. Open tabs:" & listed
+            set {i, j} to item 1 of matched
+            set closedName to title of tab j of window i
+            if (count of tabs of window i) is 1 then make new tab at end of tabs of window i
+            close tab j of window i
+            return "Closed tab: " & closedName
+        end tell
+    end using terms from
+end run"""
+
+
+def close_tab(query: str = "", app: str = "Brave Browser") -> str:
+    """Close one browser tab and keep its window ("close this tab", "close the YouTube tab"). Use this, not close_window
+    or backstage, whenever a tab is meant.
+
+    Args:
+        query: Part of the tab's title or address. Empty closes the front window's current tab.
+            If none or several match, nothing is closed and the open tabs are listed.
+        app: "Brave Browser" or "Google Chrome".
+    """
+    if app not in TAB_BROWSERS:
+        return f"Error: tabs can only be closed in {' or '.join(TAB_BROWSERS)}."
+    return run_osascript(_CLOSE_TAB, [app, query.strip()])
+
 
 def show_tab(query: str = "", app: str = "Brave Browser") -> str:
     """Find an already open browser tab and bring it to the front, even from another desktop ("find my One Piece tab").

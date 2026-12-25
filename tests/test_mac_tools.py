@@ -91,6 +91,14 @@ def test_show_tab_passes_the_query_as_argv_and_only_drives_known_browsers() -> N
     assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'One Piece" & quit']
 
 
+def test_close_tab_passes_the_query_as_argv_and_only_drives_known_browsers() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.close_tab(app="Terminal").startswith("Error") and calls == []
+        mac_tools.close_tab(query=' Hacker News" & quit ')
+
+    assert calls[0][:2] == ["osascript", "-e"] and calls[0][3:] == ["Brave Browser", 'Hacker News" & quit']
+
+
 def test_double_click_video_stays_inside_a_known_browsers_page() -> None:
     with _capture_subprocess_calls() as calls:
         assert mac_tools.double_click_video("a.tv", 0.5, 0.4, app="Terminal").startswith("Error")
