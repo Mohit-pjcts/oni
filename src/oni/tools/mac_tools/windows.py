@@ -103,8 +103,10 @@ _DOUBLE_CLICK_VIDEO = """function run(argv) {
     }
     send(5, 0);
     delay(0.3);
-    send(1, 1); send(2, 1); send(1, 2); send(2, 2);
-    return 'Double-clicked the video on ' + title + '. Take a screenshot to see whether it is full screen.';
+    send(1, 1); send(2, 1);
+    if (argv[4] === '1') return 'Clicked the video on ' + title + '. Take two screenshots to see whether it is paused.';
+    send(1, 2); send(2, 2);
+    return'Double-clicked the video on ' + title + '. Take a screenshot to see whether it is full screen.';
 }"""
 
 
@@ -118,13 +120,31 @@ def double_click_video(page: str, x: float, y: float, app: str = "Brave Browser"
         y: The same as a fraction of the window's height (0 to 1).
         app: "Brave Browser" or "Google Chrome".
     """
+    return _click_front_video(page, x, y, app, 2)
+
+
+def click_video(page: str, x: float, y: float, app: str = "Brave Browser") -> str:
+    """Click a video once in the front browser tab to pause or play it ("pause this video"). It uses the window that is
+    already open, so use this, not backstage, which may open a new window. It toggles: screenshot first to see whether
+    the video is playing, and check again after.
+
+    Args:
+        page: Part of the front tab's address, e.g. "youtube.com/watch". Nothing is clicked if it is another page.
+        x: Where the middle of the video is, as a fraction of the window's width in a screenshot (0 to 1).
+        y: The same as a fraction of the window's height (0 to 1).
+        app: "Brave Browser" or "Google Chrome".
+    """
+    return _click_front_video(page, x, y, app, 1)
+
+
+def _click_front_video(page: str, x: float, y: float, app: str, clicks: int) -> str:
     if app not in TAB_BROWSERS:
         return f"Error: videos can only be clicked in {' or '.join(TAB_BROWSERS)}."
     # Below the toolbar and inside the window only, so the click cannot land on the browser's own buttons.
     if not page.strip() or not (0 < x < 1 and 0.12 < y < 1):
         return "Error: give part of the page's address, and a point inside the page (0 < x < 1, 0.12 < y < 1)."
     try:
-        result = run(["osascript", "-l", "JavaScript", "-e", _DOUBLE_CLICK_VIDEO, app, page.strip(), str(x), str(y)])
+        result = run(["osascript", "-l", "JavaScript", "-e", _DOUBLE_CLICK_VIDEO, app, page.strip(), str(x), str(y), str(clicks)])
     except subprocess.TimeoutExpired:
         return TIMED_OUT
     if result.returncode != 0:

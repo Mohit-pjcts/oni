@@ -99,7 +99,15 @@ def test_double_click_video_stays_inside_a_known_browsers_page() -> None:
         mac_tools.double_click_video('a.tv" & quit', 0.5, 0.4)
 
     assert calls[0][:4] == ["osascript", "-l", "JavaScript", "-e"]
-    assert calls[0][5:] == ["Brave Browser", 'a.tv" & quit', "0.5", "0.4"]
+    assert calls[0][5:] == ["Brave Browser", 'a.tv" & quit', "0.5", "0.4", "2"]
+
+
+def test_click_video_clicks_once_with_the_same_guards() -> None:
+    with _capture_subprocess_calls() as calls:
+        assert mac_tools.click_video("a.tv", 0.5, 0.05).startswith("Error") and calls == []
+        mac_tools.click_video("a.tv", 0.5, 0.4)
+
+    assert calls[0][5:] == ["Brave Browser", "a.tv", "0.5", "0.4", "1"]
 
 
 def test_music_play_song_passes_song_and_artist_as_argv() -> None:
