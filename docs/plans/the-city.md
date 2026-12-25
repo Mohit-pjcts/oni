@@ -22,7 +22,7 @@ step in the chat to its building. The route stays drawn for that message. This e
 | In the way | Buildings in front of the live one go very transparent (10 to 15%), never fully away. |
 | Speed | Live. The light is never late; Oni never waits for an animation. |
 | At rest | The city falls asleep. A "Keep the city moving" switch overrides it. |
-| Day and night | Both, following the theme setting. Day is Stone, night is Graphite. |
+| Light and dark | Both, following the theme setting. Light is Stone, dark is Graphite. |
 | Magenta | Only ever Oni. |
 | Scenery | Harbour, bridge, boats, hills, trees, avenues, outskirts. |
 | Building style | A clean architect's model. |
@@ -75,7 +75,7 @@ without a glow. "Oni is asking" stays in the top bar. How approvals behave does 
 
 ## Colours
 
-| | Day (Stone) | Night (Graphite) |
+| | Light (Stone) | Dark (Graphite) |
 |---|---|---|
 | Background | `#F4F1EA` | `#141516` |
 | Panel, 90% | `#FFFAF1` | `#1B1C1E` |
@@ -89,7 +89,7 @@ without a glow. "Oni is asking" stays in the top bar. How approvals behave does 
 | Error | `#A2261E` | `#FF978B` |
 
 Checked: the lowest text contrast is 5.47, with the brightest or darkest city behind the panel. Magenta and error red are close,
-so errors always carry a sign and words. Windows are a dim warm white at night and dark by day.
+so errors always carry a sign and words. Windows are a dim warm white in dark mode and dark in light mode.
 
 **Other pages** get these colours and nothing else. Calendar on the phone needs its own review later, and is not part of this.
 
@@ -111,22 +111,22 @@ so errors always carry a sign and words. Windows are a dim warm white at night a
 
 ## Order of work
 
-1. **Preview.** Real layout, day and night, on its own address beside the normal Oni. Three made-up messages: a slow one, a burst of ten steps, and
+1. **Preview.** Real layout, light and dark, on its own address beside the normal Oni. Three made-up messages: a slow one, a burst of ten steps, and
    one ending in an approval. Frame rate visible. Labels, trail and chat panel are designed properly here; the mock-up's versions were rejected.
    Astra reviews it standing still, then moving. Its pictures use made-up names, never real note titles.
 2. **Stop.** Mohit tries it. If the answer is no, it is changed or dropped, and nothing of theirs has changed.
 3. **Connect** real steps, approvals, reading mode, the flat plan, the adjustable width, the `size` number.
-4. **Colours** on the other pages, each checked by day and by night.
+4. **Colours** on the other pages, each checked in light and dark.
 5. **Measure** on the real vault and fix what misses the targets.
 6. **Done** when lint, tests, build and browser tests pass; screenshots with made-up data exist for overview, flight, approval and reading mode,
-   day and night, 1440x900 and 390x844; `docs/STEPS.md` has the numbers; ADR 0016 says why the City replaces the Atlas;
+   light and dark, 1440x900 and 390x844; `docs/STEPS.md` has the numbers; ADR 0016 says why the City replaces the Atlas;
    `CONTEXT.md` defines City, District, Downtown and Scenery. Mohit decides when it goes live.
 
 ## Risks
 
 - **It looks impressive but reads worse than the Atlas.** That is why the preview comes first, and why the overview must be readable without a flight.
 - **Buildings hide each other** at the lower tilt. If see-through buildings are not enough, the overview gets steeper and shows less of the hills.
-- **Day** is harder than night, since nothing glows. The preview shows both.
+- **Light** is harder than dark, since nothing glows. The preview shows both.
 
 ## The live preview (2026-12-24)
 

@@ -31,7 +31,7 @@ function Bench() {
     <div className="bench">
       <strong>Preview</strong>
       <button type="button" disabled={busy} onClick={go("slow")}>Slow message</button><button type="button" disabled={busy} onClick={go("burst")}>Ten quick steps</button><button type="button" disabled={busy} onClick={go("asking")}>Ends in a question</button>
-      <button type="button" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? "Day" : "Night"}</button>
+      <button type="button" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? "Light" : "Dark"}</button>
       {(real || madeUp) && <a href={madeUp ? "/preview/" : "/preview/?names=made-up"}>{madeUp ? "Real names" : "Made-up names"}</a>}
       <span>{text}</span>
     </div>
