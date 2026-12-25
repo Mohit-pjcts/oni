@@ -92,6 +92,8 @@ _DOUBLE_CLICK_VIDEO = """function run(argv) {
     if (!host || /^(localhost|[\\d.]+|.*\\.local|.*\\.localhost|.*\\.ts\\.net)$/i.test(host) || /\\boni\\b/i.test(title))
         return 'Error: not clicking on this page: ' + url;
     if (url.indexOf(argv[1]) < 0) return 'Error: the front tab is not that page, it is ' + url;
+    // The bridge does not declare this one by itself: unbound, calling it throws.
+    ObjC.bindFunction('CGPreflightPostEventAccess', ['bool', []]);
     if (!$.CGPreflightPostEventAccess()) return 'Error: macOS does not let Oni click (Accessibility permission).';
     var r = win.bounds();
     var point = {x: r.x + r.width * Number(argv[2]), y: r.y + r.height * Number(argv[3])};

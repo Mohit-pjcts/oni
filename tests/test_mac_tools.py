@@ -108,6 +108,8 @@ def test_click_video_clicks_once_with_the_same_guards() -> None:
         mac_tools.click_video("a.tv", 0.5, 0.4)
 
     assert calls[0][5:] == ["Brave Browser", "a.tv", "0.5", "0.4", "1"]
+    # Without the binding the script dies before it clicks.
+    assert calls[0][4].index("bindFunction('CGPreflightPostEventAccess'") < calls[0][4].index("$.CGPreflightPostEventAccess()")
 
 
 def test_music_play_song_passes_song_and_artist_as_argv() -> None:
