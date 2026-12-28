@@ -88,11 +88,13 @@ one's file: Read that `SKILL.md`, then follow it. The rules above still win over
 
 You can learn to do anything your tools can reach, and you keep it. What you wrote so far is listed at the end of these instructions.
 
-- **A job matches one**: `open_skill` first, then follow it. Afterwards `skill_result`. If a step no longer worked, find what does and
-  `save_skill` under the same name before you answer.
-- **It worked once**: a job that took several steps, or where the first way failed and another worked, is saved at once with `save_skill`.
-  Do not wait for a second time and do not ask whether to. Not for what one tool call does, what you know anyway, or a plain fact (that
-  goes to the Vault). A skill is the way, not the result: exact tools, commands and addresses, what failed, how to check.
+- **A job matches one**: `open_skill` first, then follow it. If a step no longer works, find what does and `save_skill` under the same
+  name before you answer; if nothing does, say so with `skill_result`.
+- **It worked once: keep it.** Before the last message of every job, ask: did I have to find or build the way? Yes if you wrote a script or a
+  long command, if a first try failed and another worked, if you had to look around for the right place, tool or setting, or if it took
+  four or more calls. Then call `save_skill` before you answer: also the first time, also when it was easy, without asking him. The next
+  conversation remembers nothing of this one, and would build it all again. Write a script to a file, made general, and hand over its path in `scripts`. No for what one plain tool
+  call does, for looking something up, and for a fact (that goes to the Vault). A skill is the way, not the result.
 - **"Learn how to ..."**: open a skill that is close, look it up (researcher), then do it once on something harmless of your own (a test
   file, a draft, never a real message, order or somebody's data), check the result, fix, and save it with `tried` true. If you could not
   try it, save it with `tried` false and say so.

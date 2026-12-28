@@ -323,13 +323,14 @@ Needs `uv sync --extra semantic`; without it, search falls back to BM25 only.
 back* (never tool or web output), skips any session that became tainted, and may call only `search_vault` and
 `vault_writeback`. It saves any durable decision Oni let slip.
 
-### Four layers of "memory"
+### Five layers of "memory"
 
 | Layer | Holds | Lifetime |
 |---|---|---|
 | Session context | The last few messages, verbatim | Until rollover (about 20k tokens) |
 | Working Log | Per-Space "Now" plus a dated log | Rewritten at each rollover; the log is permanent |
 | Lessons | Up to forty rules Oni wrote for itself, from your corrections and its own mistakes (`lessons.py`) | Until replaced, dropped or no longer needed |
+| Skills | How to do a whole job that worked before, with its script (`skills.py`): Notes in `Life/What Works/Skills` | Permanent; corrected when a step stops working, older text kept |
 | Vault | Facts, decisions, people, projects, courses | Permanent, yours, in git |
 
 To recover something said earlier, Oni calls `search_conversations` (term search across the Stream, optionally within
@@ -361,6 +362,13 @@ suppress notifications unless requested. The final iPhone purchase tap always as
 A standing automation permission applies to exact email recipients. Untrusted content suspends that permission.
 The dashboard can restore it or trust the source. Vault reads and general screen reads stay trusted.
 Chat tools read outside messages. Only you may approve changes to Trusted Sources.
+
+### Oni writing its own skills
+
+A job that worked once is kept as a skill without your asking, and Oni says so in one line. You can also say "learn how to ...": it looks
+the thing up, tries it on something harmless, checks, and keeps it. A new conversation opens the skill that matches and follows it. You can
+read, change or delete skills in the vault. After web pages or messages were read, saving one waits for your click. A skill never changes
+what needs your approval.
 
 ### Oni changing its own code
 
@@ -563,6 +571,7 @@ automations, the brief and scheduled tasks run on Codex; the memory pass and the
 | **Working Log** | Summarises a Space session into the note | Rollover, 2 idle hours, archive |
 | **Write-back sweep** | Saves durable facts Oni missed, and a rule when you corrected how it works | After a conversation goes quiet |
 | **Lessons** | Turns repeated tool mistakes into rules, and ends rules no longer needed | Daily, plain code, **no model** |
+| **Skill pass** | Writes down a job that worked and that Oni forgot to keep as a skill | After a conversation goes quiet, only for a long job or one with a script |
 | **Daily brief** | A short, read-only, cited digest delivered to *your own* phone | Daily at a set hour (HKT), opt-in, quiet hours |
 | **Alerts** | Tells you when your Apple Calendar materially changes: new, changed, removed, or starting soon | Periodic check, plain code, **no model**, quiet hours hold and release |
 | **Automations** | A goal prompt run daily or on demand | Schedule, or "Run now" |
@@ -735,6 +744,7 @@ The ADRs in `docs/adr/` record the choices that are hard to reverse, surprising,
 | **0014** | Oni writes a short list of its own rules | It learns from corrections at almost no cost, and outside text cannot plant a rule |
 | **0015** | Oni changes its own code in a tested copy | It can fix itself, and a change that does not come up is taken back |
 | **0016** | The City replaces the Atlas | You asked for a place Oni moves through; it had to stay as readable and as light as the map |
+| **0018** | Oni writes its own skills, the first time a job works | It does not work the same thing out twice |
 
 [PLAN.md](PLAN.md) carries 22 numbered decisions behind these, all made explicitly by you. Notable ones: Vault reads are fully
 trusted; email normally asks; ElevenLabs never goes into overage; the phone fallback stays as it is; Stage

@@ -1922,3 +1922,21 @@ conversation. An address in `message_to` asks first like any email. Goals withou
 
 Checked with a practice page made like Instagram's chat, in Oni's own Brave window, through Stage's real code: right chat, right words, sent once. In a Safari window
 in the background the words did not land in such a box; the job said that it failed. No real message was sent for the test.
+
+## 128. What works once is kept (2026-12-28)
+
+Mohit wants Oni to learn anything and to write its own skills, also after one success (ADR 0018). Oni on Sonnet, in a throwaway copy:
+
+| Job | First time | New conversation |
+|---|---|---|
+| three text files to one PDF | 17.0 s, saved | 8.9 s (12.5 s without a skill) |
+| "learn how to make a QR code" | 17.5 s, tried, saved | 6.1 s |
+
+- The first wording ("a job that took several steps") saved nothing: Oni wrote the same script in both conversations and thought it easy. The
+  rule names what it can see now: a script written, a first try that failed, four or more calls.
+- With the script only as text the second job took 15.0 s, because it was typed again. Scripts are handed over by path and come back as files.
+- A skill broken on purpose was noticed, repaired and saved again in the same job (15.6 s). One made from web pages asked once. A job put into
+  the records without a skill was found and written down by the skill pass on Haiku. Two plain questions saved nothing.
+- Success is counted by code; only a failure, or the first success of an untested skill, costs a call.
+
+Not tried: a skill for a Stage job, and one written on Codex.

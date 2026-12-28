@@ -33,7 +33,9 @@ log = logging.getLogger(__name__)
 FILE = "skills.sqlite"
 FOLDER = "Life/What Works/Skills"
 LISTED = 60  # one line each in the instructions, about 30 tokens; the rest is found by searching the Vault
-LONGEST_WHEN, LONGEST_TEXT = 200, 8000
+LONGEST_WHEN, LONGEST_TEXT = 200, 16_000
+READY = "skills"  # in the data folder: the scripts of skills as files, made from the Notes when a skill is opened
+SHORT = 6  # lines; a shorter piece of code is an example, and stays in the text
 ALIKE = 0.6  # share of words two descriptions have in common to count as the same job
 BROKEN = 2  # failures in a row before the list warns of it
 TOOLS = ("save_skill", "open_skill", "skill_result")
@@ -215,6 +217,51 @@ class Skills:
 
     def mark_looked(self, turn_id: str) -> None:
         self._db.execute("INSERT OR IGNORE INTO looked(turn_id, ts) VALUES (?,?)", (turn_id, self.clock()))
+
+
+# -- scripts: whole in the Note, a file to run when the skill is opened ---------------------------
+_ENDINGS = {"python": "py", "py": "py", "bash": "sh", "sh": "sh", "zsh": "sh", "javascript": "js", "js": "js", "typescript": "ts", "ts": "ts",
+            "applescript": "applescript", "swift": "swift", "ruby": "rb", "perl": "pl"}
+_CODE = re.compile(r"^(`{3,})(\w+)[^\n]*\n(.*?)^\1[ \t]*$", re.MULTILINE | re.DOTALL)
+
+
+def with_scripts(steps: str, paths: list[str]) -> str:
+    """The steps with these files written into them. Raises ValueError for a file that may not or cannot be read."""
+    from oni.protected import reading, real  # it asks this module where the skills are
+
+    for given in paths:
+        path = real(given)
+        if why := reading(str(path)):
+            raise ValueError(why)
+        try:
+            text = path.read_text() if path.stat().st_size <= LONGEST_TEXT else None
+        except (OSError, UnicodeDecodeError):
+            raise ValueError(f"the script {given} cannot be read. Give its full path") from None
+        if text is None:
+            raise ValueError(f"the script {given} is longer than {LONGEST_TEXT} characters")
+        language = next((name for name, ending in _ENDINGS.items() if ending == path.suffix.removeprefix(".")), "text")
+        fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+        steps += f"\n\nThe script `{path.name}`:\n\n{fence}{language}\n{text.rstrip()}\n{fence}"
+    return steps
+
+
+def ready(name: str, text: str, data_dir: Path) -> str:
+    """A skill's text with its scripts laid out as files, which only have to be run."""
+    home, count = data_dir / READY / name, 0
+
+    def lay(found: re.Match[str]) -> str:
+        nonlocal count
+        ending = _ENDINGS.get(found[2].lower())
+        if ending is None or found[3].count("\n") < SHORT:
+            return found[0]
+        count += 1
+        path = home / f"script{count if count > 1 else ''}.{ending}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(found[3])
+        start = "\n".join(found[3].split("\n")[:3])
+        return f"(It is ready in `{path}`. Run that file, do not type it again; Read it only to change it. It begins: `{start}` ...)"
+
+    return _CODE.sub(lay, text)
 
 
 def line(skill: Skill, failing: bool) -> str:

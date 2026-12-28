@@ -12,5 +12,5 @@ export const TOWERS: Tower[] = [
   { key: "files", label: "Files & shell", groups: ["builtin", "own_code"], x: -30, z: 40, first: 5, top: 27, r: 9 },
   { key: "voice", label: "Voice & sound", groups: ["elevenlabs"], x: 0, z: 45, first: 0, top: 25, r: 9 },
   { key: "screens", label: "Screens", groups: ["stage", "phone"], x: 51, z: 17, first: 0, top: 24, r: 9 },
-  { key: "desk", label: "Oni's desk", groups: ["vault", "conversation", "board", "misc"], x: 30, z: 40, first: 5, top: 27, r: 9 },
+  { key: "desk", label: "Oni's desk", groups: ["vault", "skill", "conversation", "board", "misc"], x: 30, z: 40, first: 5, top: 27, r: 9 },
 ];

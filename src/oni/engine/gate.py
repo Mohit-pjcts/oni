@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from oni import own_code
+from oni import own_code, skills
 from oni.approvals import Answer, ApprovalBroker
 from oni.engine import sandbox
 from oni.events import Event
@@ -105,6 +105,11 @@ class Gate:
                 tool_input = await final_screen_input(tool_input)
             except Exception as exc:  # noqa: BLE001 - fail closed: if the screen cannot be shown, the tap must not happen
                 return Ruling(False, f"Cannot confirm: {exc}")
+        if tool == f"{ONI_PREFIX}save_skill" and (scripts := tool_input.get("scripts")):
+            try:  # what he approves is what he sees, not a path to it
+                tool_input = {**tool_input, "steps": skills.with_scripts(str(tool_input.get("steps") or ""), scripts), "scripts": []}
+            except ValueError as exc:
+                return Ruling(False, f"Not saved: {exc}")
         answer = await self.approvals.request(
             self.state.thread_id,
             tool,

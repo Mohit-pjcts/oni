@@ -130,6 +130,10 @@ A rule about how to work that Oni wrote itself, from a correction by Mohit or a 
 forty are part of its instructions. Facts about Mohit are not lessons; they go to the Vault.
 _Avoid_: memory, preference
 
+**Skill**:
+How to do one kind of job, written by Oni after it worked: steps, check, known problems, scripts. A method, never a permission.
+_Avoid_: lesson (one rule for every conversation), Route (Stage's steps for one goal)
+
 **Route**:
 The steps that worked for one kind of goal in one app or on one site, which Stage does again without asking a model
 as long as every control is still where it was.

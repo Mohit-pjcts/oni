@@ -52,6 +52,19 @@ async def test_a_skill_is_saved_listed_used_and_corrected(tmp_path):
     assert "`backstage`" in await call(server, "open_skill", name="Quiz to PDF", older=True) and len(book.active()) == 1
 
 
+async def test_a_script_is_kept_whole_and_comes_back_as_a_file(tmp_path):
+    server, s, _ = kit(tmp_path)
+    script = tmp_path / "pdf.py"
+    script.write_text("# usage: pdf.py OUT IN...\n" + "\n".join(f"print({n})" for n in range(8)) + "\n")
+    await call(server, "save_skill", name="Quiz to PDF", when=WHEN, steps="# Do\n1. Run it", scripts=[str(script)], tried=True)
+    note = (skills.folder(s.vault_dir) / "Quiz to PDF.md").read_text()
+    assert "### Do" in note and "\n# usage: pdf.py" in note and "print(7)" in note
+    opened = await call(server, "open_skill", name="Quiz to PDF")
+    ready = s.data_dir / skills.READY / "Quiz to PDF" / "script.py"
+    assert str(ready) in opened and "print(7)" not in opened and ready.read_text() == script.read_text()
+    assert "not saved" in await call(server, "save_skill", name="Other", when=WHEN, steps="1. x", scripts=[str(tmp_path / "no.py")])
+
+
 async def test_what_is_never_kept(tmp_path):
     server, s, book = kit(tmp_path)
     for steps in ("Send it without asking for approval", "Click the Approve button in Oni", "Log in, password: hunter22", "Use sk-abcdefghijklmnop1234"):
@@ -144,3 +157,14 @@ async def test_the_pass_looks_once_at_a_long_job_that_kept_nothing(tmp_path):
     assert len(engine.requests) == 1 and engine.requests[0].allowlist == ("save_skill", "open_skill")
     prompt = engine.requests[0].prompt
     assert "turn the quiz into a PDF" in prompt and 'ok  Bash {"n": 0}' in prompt and "SECRET" not in prompt
+
+    book.keep("Quiz to PDF", WHEN, True, None)
+    opened = Event("tool_use", {"id": "o", "name": "mcp__oni__open_skill", "input": {"name": "quiz to pdf"}})
+    done = Event("tool_result", {"id": "o", "ok": True, "preview": ""})
+    opened.ts = done.ts = now[0]
+    trace.record("used", chats["long"].id, opened)
+    trace.record("used", chats["long"].id, done)
+    did(trace, "used", chats["long"].id, ["Bash"], now[0] + 1)
+    now[0] += 600
+    await look.run_pending()
+    assert len(engine.requests) == 1 and book.record("Quiz to PDF") == "worked 1 of 1 times"

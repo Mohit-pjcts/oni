@@ -31,6 +31,8 @@ One person built it for one Mac, and it is still changing. [Status](#status) say
   [ADR 0007](docs/adr/0007-engine-seam-oni-tools-and-oni-owned-transcript.md)
 - **It runs on subscriptions.** Claude and ChatGPT plans, no price per token. API keys are removed from the engine's
   environment, because one would switch the billing. [ADR 0006](docs/adr/0006-agent-sdk-on-subscription-replaces-langgraph.md)
+- **It learns a job by doing it once.** What worked is kept as a skill, with its script, and corrected when it stops working. "Learn how to ..."
+  works too.
 - **Memory is a folder of notes.** No hidden database of facts. You can read, edit and undo everything Oni learned.
 
 ## How it fits together

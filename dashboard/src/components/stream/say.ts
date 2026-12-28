@@ -10,6 +10,7 @@ interface Said { text: string; gist: string | null }
 const DOES: Record<string, string> = {
   search_vault: "search your notes for $query", read_vault_note: "read $note!", write_vault_note: "write the note $title!", update_vault_note: "update $note!",
   delete_vault_note: "delete the note $note!", vault_writeback: "record this in $note!", search_conversations: "look through past conversations for $query",
+  save_skill: "save the skill $name", open_skill: "open the skill $name", skill_result: "note how the skill $name went",
   notify_me: "send a notification to your phone", list_media: "look through your media",
   codex_image: "make an image: $prompt!", codex_run: "hand a job to Codex: $task!", codex_review: "ask Codex for a review",
   elevenlabs_credits: "check the voice credits", elevenlabs_speech: "record speech", elevenlabs_sound_effect: "make a sound: $prompt!", elevenlabs_music: "make music: $prompt!", elevenlabs_transcribe: "transcribe $path!",
@@ -130,7 +131,7 @@ export const about = ({ what, tool }: { what: "thinking" | "tool"; tool: string 
 export function question(name: string, input: unknown): { title: string; yes: string; no: string } {
   if (name === "Trusted Sources") return { title: "Did you add this to Trusted Sources?", yes: "Yes, I added it", no: "No, don't trust it" };
   const [verb, rest] = plain(name, input), short = shortTool(name);
-  const yes: Record<string, string> = { send_imessage: "Send message", send_email: "Send email", schedule_delete: "Remove event", Bash: "Run command", Write: "Write file", Edit: "Edit file", delete_vault_note: "Delete note" };
+  const yes: Record<string, string> = { send_imessage: "Send message", send_email: "Send email", schedule_delete: "Remove event", Bash: "Run command", Write: "Write file", Edit: "Edit file", delete_vault_note: "Delete note", save_skill: "Keep the skill" };
   const title = short === "send_imessage" ? "Send this message?" : short === "send_email" ? "Send this email?" : `${cap(verb)}${rest}?`;
   return { title, yes: yes[short] ?? (rest.length < 24 ? `${cap(verb)}${rest}` : `Yes, ${verb}`), no: verb === "send" ? "Don't send" : "Don't do it" };
 }
