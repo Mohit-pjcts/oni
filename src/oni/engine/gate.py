@@ -122,6 +122,7 @@ class Gate:
         )
         if self.state.stopped:  # approved and stopped in the same moment: Stop wins
             return Ruling(False, Answer.STOPPED.value)
+        self.state.leave_it = self.state.leave_it or not answer
         return Ruling(True, input=tool_input) if answer else Ruling(False, answer.value)
 
     def read_outside(self) -> None:
@@ -137,6 +138,9 @@ class Gate:
             if tool in UNTRUSTED_BUILTINS:
                 self.read_outside()
             return
+        self.state.tried.append(tool)
+        if "delivery unknown" in str(response).lower():
+            self.state.leave_it = True
         if ok and changes_trusted_note(tool, tool_input or {}, self.state.cwd):  # only possible with Mohit's click
             self.ledger.approve_named_in("\n".join(str(v) for v in (tool_input or {}).values()))
         reason = taint_reason(tool, tool_input, response=response, trusted=self.trusted)

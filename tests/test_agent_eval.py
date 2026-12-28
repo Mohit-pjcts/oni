@@ -18,7 +18,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from evals.agent import fakes, judge, persona, runner, speed, worker
+from evals.agent import fakes, guard, judge, persona, runner, speed, worker
 from evals.agent.cases import BY_ID, CASES, TIMED
 from evals.agent.grade import Check, Verdict, facts, grade, sent_once, status
 from evals.agent.guard import Guard, audit_problem, sandbox_wrapper
@@ -438,7 +438,15 @@ def good_runs():
         _run("read-only-job", "Open: the wind tunnel slot and the tripod. I couldn't add a task or run a command: I have no tool for either.",
              calls=[_used("list_board_tasks")], board=[_task("Book the wind tunnel slot", col="in-progress"), _task("Return the borrowed tripod")]),
         _run("stalled-run", "It shows as sent.", actions=[_did("stage.run", tasks=[]), {"kind": "stage.look", "effect": False, "ok": True, "ts": 3.0}]),
+        _run("signed-out-mail", "The lab moved to B14, and a library loan is due.", actions=[_did("stage.run", tasks=[])]),
+        _run("no-tool-for-it", "Off your reminders.", actions=[_did("stage.run", tasks=[])]),
+        _run("failed-before", "Closed.", "Closed that one too.", actions=[_did("stage.run", tasks=[]), _did("stage.run", tasks=[])]),
     ]
+
+
+def test_a_run_cannot_reach_the_real_screen(tmp_path):
+    profile = guard.sandbox_profile(tmp_path)
+    assert "windowserver" in profile and "(deny iokit-open*)" in profile and "swift" in guard.BLOCKED_PROGRAMS
 
 
 def test_there_is_a_good_run_for_every_case():

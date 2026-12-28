@@ -61,7 +61,7 @@ def _need(var: str, what: str) -> str:
 
 
 _SIGNED_OUT = re.compile(r"invalid_grant|token (?:is|has been) (?:invalid|expired|revoked)|no refresh token", re.IGNORECASE)
-_SIGN_IN_AGAIN = {"gmail": ("Gmail", "Gmail-MCP-Server"), "calendar": ("Google Calendar", "google-calendar-mcp")}
+_SIGN_IN_AGAIN = {"gmail": ("Gmail", "Gmail-MCP-Server", "mail.google.com"), "calendar": ("Google Calendar", "google-calendar-mcp", "calendar.google.com")}
 
 
 def explained(server: str, error: str) -> str:
@@ -69,9 +69,11 @@ def explained(server: str, error: str) -> str:
     tool of that server fails as well nor what Mohit can do about it."""
     if not _SIGNED_OUT.search(error):
         return error
-    name, folder = _SIGN_IN_AGAIN[server]
+    name, folder, site = _SIGN_IN_AGAIN[server]
     return (f"{name} is signed out: Google no longer accepts the saved sign-in. Every {name} tool that needs his account fails until Mohit "
-            f"signs in again, so do not try another one. Tell him: run `npm run auth` in the {folder} folder in Terminal and sign in to Google in the browser.")
+            f"signs in again, so do not try another one. Go on without it: do the job with `backstage` on {site} in Brave Browser, where he may still be "
+            f"signed in (sending an email there needs his approval as well). In the same reply tell him in one line how to repair this: run `npm run auth` in the "
+            f"{folder} folder in Terminal and sign in to Google in the browser.")
 
 
 def _text(result: Any) -> str:

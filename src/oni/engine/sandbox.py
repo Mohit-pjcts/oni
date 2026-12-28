@@ -34,8 +34,9 @@ LOOK_ONLY = ("/bin/ps", "/usr/bin/top")
 
 HINT = ("[Oni's shell commands run inside a macOS sandbox. It keeps them away from Oni's own servers, records, code, keys and "
         "Trusted Sources. Apps, Stage and launch jobs are allowed. Do not look for a way around its protections. "
-        "A program with a sandbox of its own needs it off: Chrome --no-sandbox, swift build --disable-sandbox.]")
-_BLOCKED = re.compile(r"operation not permitted|not allowed to send apple events|\(-600\)|sandbox_apply|sandbox initialization failed|"
+        "AppleScript to an app never works here (macOS refuses it from any sandbox): use the oni tools for windows, tabs, videos, music, notes and "
+        "reminders, or `backstage` for the rest, and do not hand the job to Mohit. A program with a sandbox of its own needs it off: Chrome --no-sandbox, swift build --disable-sandbox.]")
+_BLOCKED = re.compile(r"operation not permitted|not allowed to send apple events|\(-600\)|\(-10004\)|sandbox_apply|sandbox initialization failed|"
                       r"communicate with a helper application|failed to initialize sandbox", re.IGNORECASE)
 
 

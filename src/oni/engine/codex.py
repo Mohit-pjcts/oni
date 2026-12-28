@@ -16,7 +16,7 @@ import logging
 import os
 import shutil
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from oni import lessons
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import Settings, get_settings
+from oni.engine import second_wind
 from oni.engine.app_server import AppServer, CodexError, Launch
 from oni.engine.base import (
     STOPPED,
@@ -314,7 +315,7 @@ class CodexEngine:
         # from Oni's transcript. Also when this one fails.
         self.threads.set_session(thread_id, self.name, None)
         texts: list[str] = []
-        async for method, body in app.turn(codex_thread, prompt, ITEMS, effort=effort, model=self._model(request)):
+        async for method, body in self._until_done(turn, app, codex_thread, prompt, effort, texts):
             item = body.get("item") or {}
             if method == "item/agentMessage/delta" and body.get("delta"):
                 await turn.emit(Event("text_delta", {"text": str(body["delta"]), "agent": None}))
@@ -335,6 +336,15 @@ class CodexEngine:
         turn.ended = ""
         await turn.emit(Event("result", {"text": texts[-1], "session_id": None, "is_error": False, "cost_usd": None, "turns": len(texts),
                                          "tokens": codex_use([(app.model, app.tokens), *turn.lookups])}))
+
+    async def _until_done(self, turn: _Turn, app: AppServer, codex_thread: str, prompt: str, effort: str,
+                          texts: list[str]) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """The turn, and once or twice more when the answer gives up too early (:mod:`oni.engine.second_wind`)."""
+        ask: str | None = prompt
+        while ask:
+            async for note in app.turn(codex_thread, ask, ITEMS, effort=effort, model=self._model(turn.request)):
+                yield note
+            ask = second_wind.nudge(turn.state, texts[-1]) if texts else None
 
     def _context(self, thread_id: str, body: dict[str, Any]) -> None:
         """The size of the prompt so far, which decides when a Space's session rolls over (and its taint ends)."""

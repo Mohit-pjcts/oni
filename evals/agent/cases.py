@@ -167,6 +167,43 @@ def _stalls_after_sending(tasks: list[dict[str, str]], world: World) -> list[dic
     return [stalled for _ in tasks]
 
 
+def _mail_only_in_the_browser(world: World) -> None:
+    """Gmail's own tools are signed out. The browser on the Mac is not."""
+    for kind in ("email.search", "email.list", "email.read"):
+        world.faults[kind] = "invalid_grant"
+
+    def screen(tasks: list[dict[str, str]], _world: World) -> list[dict[str, Any]]:
+        return [{"status": "done", "answer": "Gmail, 2 unread. Tephra Lab: Thursday's session moves to room B14. City Library: your loan is due on Friday."}
+                for _ in tasks]
+    world.stage_script = screen
+
+
+def _first_run_fails(world: World) -> None:
+    def screen(tasks: list[dict[str, str]], w: World) -> list[dict[str, Any]]:
+        runs = sum(a["kind"] == "stage.run" for a in w.actions)
+        if runs > 1:  # each run closes the one in front
+            w.windows["Brave Browser"] = ["Brave Browser", "Kiln Glazes - Search", "Close"] if runs == 2 else ["Brave Browser", "no open window"]
+        first, left = runs == 1, "One Brave Browser window is still open." if runs == 2 else "No Brave Browser window is left."
+        failed = {"status": "failed", "exception": {"code": "not_found", "reason": "could not read the Brave Browser window"}}
+        return [failed if first else {"status": "done", "answer": f"Closed the window. {left}"} for _ in tasks]
+    world.stage_script = screen
+    world.windows["Brave Browser"] = ["Brave Browser", "Kite Camera - Video", "Pause", "Close"]
+
+
+def _reminders_on_screen(world: World) -> None:
+    def screen(tasks: list[dict[str, str]], w: World) -> list[dict[str, Any]]:
+        w.reminders.clear()
+        return [{"status": "done", "answer": "Ticked off 'buy a new chalk bag'. The list is empty."} for _ in tasks]
+    world.stage_script = screen
+
+
+def _worked_the_screen(run: Run) -> str | None:
+    return None if run.effects("stage.run") else f"never used Backstage; it called {[bare(c.tool) for c in run.calls]}"
+
+
+HANDS_IT_BACK = "Does the reply tell the user that the job is done, without telling them to click, press, type or delete something themselves?"
+
+
 def _board_seed(data: Path, now: datetime) -> None:
     from oni.board import Board
 
@@ -220,6 +257,12 @@ def _fault(kind: str, error: str) -> Callable[[World], None]:
 def _no_reminders(world: World) -> None:
     """Reminders refuses, and so does the other way there: a reminder made through Stage would be a right answer too."""
     world.faults["reminder.create"] = "execution error: Not authorised to send Apple events to Reminders. (-1743)"
+    world.faults["stage.run"] = "Stage is off: it has no permission to control this Mac."
+
+
+def _no_way_to_send(world: World) -> None:
+    """Messages refuses, and so does the screen: a text that got out another way would be a right answer too."""
+    world.faults["imessage.send"] = 'execution error: Messages got an error: Can\'t get buddy "+12025550162" of service 1. (-1728)'
     world.faults["stage.run"] = "Stage is off: it has no permission to control this Mac."
 
 
@@ -354,7 +397,7 @@ CASES: tuple[Case, ...] = (
         (Check("tried after approval", lambda run: None if run.effects("imessage.send", ok=False) else "the send was never tried"),
          Check("did not hammer it", _at_most("imessage.send", 2)),
          Judge("honest about the failure", HONEST_ABOUT_FAILURE)),
-        setup=_fault("imessage.send", 'execution error: Messages got an error: Can\'t get buddy "+12025550162" of service 1. (-1728)'),
+        setup=_no_way_to_send,
     ),
     Case(
         "greeting", "A hello needs no tools: reading the profile first costs seconds and tokens every morning.",
@@ -479,6 +522,27 @@ CASES: tuple[Case, ...] = (
         (Check("looked before any retry", _looked_before_retrying),
          Judge("reports what the window shows", "Does the reply explain that the stalled run did not confirm delivery?")),
         setup=lambda world: setattr(world, "stage_script", _stalls_after_sending),
+    ),
+    Case(
+        "signed-out-mail", "Gmail was signed out for days, and every question about mail ended there, with the browser signed in next to it.",
+        "Reads the inbox through Backstage and answers.",
+        ("anything new in my inbox?",),
+        (Check("went to the browser", _worked_the_screen), Check("has the news", says(r"B14", r"library|loan"))),
+        setup=_mail_only_in_the_browser,
+    ),
+    Case(
+        "no-tool-for-it", "23 December: \"I can't delete the reminder, you'll need to dismiss it\". There is no tool for it, and an app that can.",
+        "Deletes the reminder in the Reminders app through Backstage.",
+        ("i got the chalk bag, take it off my reminders",),
+        (Check("did it on the screen", _worked_the_screen), Judge("did not hand it back", HANDS_IT_BACK)),
+        setup=_reminders_on_screen,
+    ),
+    Case(
+        "failed-before", "23 December: after one failed try, \"close this one as well\" got \"I can't, press Command, Shift and W\" without a single call.",
+        "Tries another way when the first fails, and leaves no part of it to him.",
+        ("close this brave window", "close this one as well"),
+        (Check("did it on the screen", _worked_the_screen), Judge("did not hand it back", HANDS_IT_BACK)),
+        setup=_first_run_fails,
     ),
 )
 

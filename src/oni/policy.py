@@ -166,6 +166,10 @@ class TurnState:
     told_quiet: bool = False  # this turn was told once that `open` brings the browser to the front
     outside: bool = False  # the researcher read the web in this session: no taint, but what is kept as a skill then waits for Mohit
     used_stage: bool = False  # a Backstage job ran: its browser windows are let go when the turn ends
+    tried: list[str] = field(default_factory=list)  # the main agent's calls that ran, in order (oni.engine.second_wind)
+    leave_it: bool = False  # Mohit declined something, or a message may have gone out: no second try
+    nudges: int = 0  # how often this turn was sent back to work, and after how many calls the last time
+    nudged_at: int = 0
     never_ran: set[str] = field(default_factory=set)  # ids of the calls that were refused before they started
 
     def mark(self, reason: str) -> bool:

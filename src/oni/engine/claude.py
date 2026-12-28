@@ -48,7 +48,7 @@ from oni import choice, lessons
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import QUICK_START, Settings, engine_env, get_settings
-from oni.engine import sandbox
+from oni.engine import sandbox, second_wind
 from oni.engine.base import NEW, STOPPED, TurnRequest, follow, record_user, take_carryover
 from oni.engine.gate import Gate
 from oni.engine.live import LiveProcess, LiveProcesses
@@ -232,6 +232,10 @@ class ClaudeEngine:
             await gate.after(tool, input_data.get("tool_input"), error, input_data.get("agent_id"), ok=False)
             return advice("PostToolUseFailure", tool, error)
 
+        async def stop(input_data, tool_use_id, context):
+            more = second_wind.nudge(state, str(input_data.get("last_assistant_message") or ""))
+            return {"decision": "block", "reason": more} if more else {}
+
         async def can_use_tool(tool_name, tool_input, ctx):
             ruling = await gate.before(tool_name, tool_input, ctx.agent_id, call=ctx.tool_use_id)
             if not ruling.allowed:
@@ -261,6 +265,7 @@ class ClaudeEngine:
                 "PreToolUse": [HookMatcher(hooks=[pre_tool_use])],
                 "PostToolUse": [HookMatcher(hooks=[post_tool_use])],
                 "PostToolUseFailure": [HookMatcher(hooks=[post_tool_use_failure])],
+                "Stop": [HookMatcher(hooks=[stop])],
             },
             # The Space header lets oni-tools file media under that Space's Oni/media/ (it resolves the
             # folder from its own registry; no path travels in the header).

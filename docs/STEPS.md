@@ -1940,3 +1940,22 @@ Mohit wants Oni to learn anything and to write its own skills, also after one su
 - Success is counted by code; only a failure, or the first success of an untested skill, costs a call.
 
 Not tried: a skill for a Stage job, and one written on Codex.
+
+## 129. Oni tries before it says that it can't (2026-12-28)
+
+Mohit: "ik it can do some task but it says it couldnt. like using backstage for something. it just doesnt try." His records agreed: of 202 answers, 49 said
+that something could not be done, or left it to him, and few of those had tried a second way. "Close this one as well" got "I can't" without one call.
+Part of it was taught. A signed-out Gmail said "do not try another one", a failed chat read said "unreadable" and nothing else, and AppleScript from the
+shell always fails (macOS refuses it inside any sandbox), without a word on what works instead.
+
+- `oni.engine.second_wind`: when an answer gives up, code lists what the turn has not tried and sends Oni back, on Claude (Stop hook) and Codex. At most
+  twice; not after his no, Stop, or a message that may have gone out. An answer that does not give up costs nothing.
+- Failures name the next way: the browser for a signed-out account, Backstage for a chat, the right tools instead of AppleScript.
+- The instructions put the ways in order, say what is only his (password, PIN, approval, a choice), and ask for a look at the result before answering.
+
+Old and new Oni on Sonnet, with a pretend Mac, on three cases from his records, two tries each: 2 of 6 passed before, 6 of 6 after. A job where the first way fails takes
+longer (24 s before, giving up; 33 s now, done). Answers that do not give up are as fast as before.
+
+The first version went too far: for the name of a hotel it read friends' messages and started the iPhone. For a fact the likely places are enough now.
+And a practice run left its pretend world: it wrote a Swift program, found Mohit's real Brave window and sent it the keys to close. The window stayed open.
+Practice runs can no longer reach the window server or a compiler (`evals/agent/guard.py`).
