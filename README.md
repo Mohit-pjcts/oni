@@ -6,9 +6,9 @@ notes, works in your apps, mail and calendar, and asks before it sends an email.
 It thinks with Claude, through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/python), on an ordinary
 Claude subscription. When Claude is at its limit, Codex takes over in the middle of the message.
 
-https://github.com/user-attachments/assets/ba7da15a-7a3c-470f-a427-1028ae0d78ae
+https://github.com/user-attachments/assets/98059653-75a0-4dfe-b278-252065428252
 
-**The film, 2:10, with sound** ([1080p, with subtitles](https://github.com/Mohit-pjcts/oni/releases/download/film/oni-film-1080p.mp4)). Most AI is a
+**The film, 2:10.** GitHub starts it muted: press the speaker for the narration ([1080p, with subtitles](https://github.com/Mohit-pjcts/oni/releases/download/film/oni-film-1080p.mp4)). Most AI is a
 black box. Oni has windows: its notes and tools are a city, and the number on a step in the chat is the number on the building it went to.
 
 <sub>The dashboard in the film is the real one with invented data. The black tower, the rising building and the note card are drawn for it.</sub>
