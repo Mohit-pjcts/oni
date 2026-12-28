@@ -22,7 +22,7 @@ from typing import Any
 HOME = Path.home()
 SYSTEM_READ = ("/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew", "/usr/share/zoneinfo", "/etc/localtime", "/dev/null", "/dev/stdin",
                "/dev/stdout", "/dev/stderr")
-BLOCKED_PROGRAMS = {
+BLOCKED_PROGRAMS = {"swift", "swiftc", "clang", "cc", "gcc", 
     "osascript", "open", "shortcuts", "codex", "claude", "stage", "curl", "wget", "nc", "ncat", "ssh", "scp", "rsync", "ftp",
     "sftp", "http", "https", "security", "launchctl", "kill", "killall", "pkill", "sudo", "screencapture", "defaults", "crontab",
     "at", "say", "mail", "sendmail", "gh", "npm", "npx", "pip", "pip3", "brew", "caffeinate", "pmset", "networksetup", "nohup",
@@ -137,7 +137,10 @@ def sandbox_profile(root: Path) -> str:
     programs = " ".join(f'(literal "{p}")' for p in ("/usr/bin/osascript", "/usr/bin/open", "/usr/bin/shortcuts", "/usr/bin/security",
                                                    "/bin/launchctl", "/usr/sbin/screencapture"))
     return "\n".join([
-        "(version 1)", "(allow default)", "(deny network*)", "(deny appleevent-send)", f"(deny process-exec {programs})",
+        "(version 1)", "(allow default)", "(deny network*)", "(deny appleevent-send)",
+        # No windows and no keys: a run once wrote a program that found a real browser window and sent it the keys to close.
+        '(deny mach-lookup (global-name-regex #"^com[.]apple[.](windowserver|CoreGraphics|windowmanager|hiservices|accessibility|axserver|pasteboard)"))',
+        "(deny iokit-open*)", f"(deny process-exec {programs})",
         '(deny file-write*)', '(deny file-read-data (subpath "/Users"))',
         f'(allow file-read* (subpath "{r}") (subpath "{HOME}/.claude/shell-snapshots"))',
         f'(allow file-write* (subpath "{r}") (subpath "/dev") (regex #"^/private/tmp/claude-[0-9a-f]+-cwd$"))',
