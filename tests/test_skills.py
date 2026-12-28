@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 from oni import skills
+from oni.agent_graph import build_agent_graph
 from oni.config import get_settings
 from oni.engine.gate import Gate
 from oni.events import Event
@@ -63,6 +64,10 @@ async def test_a_script_is_kept_whole_and_comes_back_as_a_file(tmp_path):
     ready = s.data_dir / skills.READY / "Quiz to PDF" / "script.py"
     assert str(ready) in opened and "print(7)" not in opened and ready.read_text() == script.read_text()
     assert "not saved" in await call(server, "save_skill", name="Other", when=WHEN, steps="1. x", scripts=[str(tmp_path / "no.py")])
+
+
+def test_the_dashboard_can_list_the_tools_without_a_data_folder():
+    assert set(skills.TOOLS) <= {n["label"] for n in build_agent_graph()["nodes"]}
 
 
 async def test_what_is_never_kept(tmp_path):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import cache
 
 from mcp.server.mcpserver import MCPServer
 
@@ -27,7 +28,10 @@ def body(name: str, when: str, steps: str, check: str, problems: str) -> str:
 
 def register(server: MCPServer, ctx: ToolContext) -> None:
     vault = ctx.vault
-    book = skills.Skills(ctx.settings.db_path(skills.FILE), ctx.settings.vault_dir)
+
+    @cache
+    def shelf() -> skills.Skills:  # opened at the first use: the dashboard registers the tools only to list them
+        return skills.Skills(ctx.settings.db_path(skills.FILE), ctx.settings.vault_dir)
 
     @server.tool()
     def save_skill(name: str, when: str, steps: str, check: str = "", problems: str = "", tried: bool = False, scripts: list[str] | None = None) -> str:
@@ -41,7 +45,7 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         what to do instead. `tried`: true only if you did exactly this and saw the result.
         Leave out what was special this once, private messages, and keys (say where a key is kept)."""
         name, when = " ".join(name.split()), " ".join(when.split())
-        old = book.get(name)
+        old = shelf().get(name)
         name = old.name if old else name
         path = skills.folder(ctx.settings.vault_dir) / f"{name}.md"
         before = path.read_text() if path.is_file() else None
@@ -55,12 +59,12 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         except ValueError as exc:
             return f"Error: not saved, {exc}."
         text = body(name, when, steps, check, problems)
-        if why := book.check(name, when, text):
+        if why := shelf().check(name, when, text):
             return f"Error: not saved, {why}."
         said = vault.put_skill(path, text, when, tried)
         if said.startswith("Error"):
             return said
-        book.keep(name, when, tried, before)
+        shelf().keep(name, when, tried, before)
         vault.log_change(f"{'changed' if before else 'wrote'} the skill [[{name}]]")
         return f"{said} Tell Mohit in one short line: {'updated' if before else 'saved'} as a skill, \"{name}\"."
 
@@ -68,19 +72,19 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
     def open_skill(name: str, older: bool = False) -> str:
         """Read one of your own skills (they are listed in your instructions) before you do its job, then follow it.
         `older`: the text before its last change, when the new one is worse."""
-        skill = book.get(name)
-        if skill is None and book.sync():
-            skill = book.get(name)
+        skill = shelf().get(name)
+        if skill is None and shelf().sync():
+            skill = shelf().get(name)
         if skill is None:
-            names = ", ".join(s.name for s in book.active()) or "none yet"
+            names = ", ".join(s.name for s in shelf().active()) or "none yet"
             return f"Error: no skill '{name}'. There are: {names}."
         if older:
-            return book.older(skill.name) or f"'{skill.name}' has never been changed."
+            return shelf().older(skill.name) or f"'{skill.name}' has never been changed."
         text = vault.read(str((skills.folder(ctx.settings.vault_dir) / f"{skill.name}.md").relative_to(ctx.settings.vault_dir)))
         if text.startswith("Error"):
-            book.sync()
+            shelf().sync()
             return text
-        note = "It was never tried: check each step, and call `skill_result` at the end." if not skill.tried else f"So far: {book.record(skill.name)}."
+        note = "It was never tried: check each step, and call `skill_result` at the end." if not skill.tried else f"So far: {shelf().record(skill.name)}."
         return f"{note} If a step no longer fits, do the job another way and save the skill again.\n\n{skills.ready(skill.name, text, ctx.settings.data_dir)}"
 
     @server.tool()
@@ -88,10 +92,10 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
         """Say that a skill did not work, or that an untested one did; that a tested one worked again is seen without you.
         `what`: in a few words, what went wrong. If you found the right way after
         all, call `save_skill` with the same name as well, so that the mistake is not made again."""
-        skill = book.get(name)
+        skill = shelf().get(name)
         if skill is None:
             return f"Error: no skill '{name}'."
-        book.used(skill.name, worked, " ".join(what.split()))
+        shelf().used(skill.name, worked, " ".join(what.split()))
         if worked and not skill.tried:
             vault.skill_tried(skills.folder(ctx.settings.vault_dir) / f"{skill.name}.md")
         return "Noted." if worked else "Noted. Find what works and save the skill again under this name, or tell Mohit that it no longer works."
