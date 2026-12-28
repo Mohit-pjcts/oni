@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:browser": "npm run build:served && vitest run --config vitest.e2e.config.ts",
+    "test:browser": "VITE_ONI_SAME_ORIGIN=1 vite build --outDir dist-test && vitest run --config vitest.e2e.config.ts",
     "lint": "eslint .",
     "build:served": "VITE_ONI_SAME_ORIGIN=1 vite build",
     "tauri:build": "VITE_ONI_SAME_ORIGIN=1 vite build && cd src-tauri && cargo build --release"

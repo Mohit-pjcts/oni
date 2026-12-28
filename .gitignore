@@ -31,6 +31,7 @@ evals/private/
 # node / tauri (dashboard port)
 node_modules/
 dashboard/dist/
+dashboard/dist-test/
 dashboard/src-tauri/target/
 
 # OS / editor

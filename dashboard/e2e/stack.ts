@@ -1,6 +1,6 @@
 // Starts the demo stack (invented data, a scripted engine, the real backend) and a Chrome to look at it with.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -19,11 +19,19 @@ async function freePort(): Promise<number> {
   for (let at = 21_000 + (Number(process.env.VITEST_POOL_ID ?? 0) % 100) * 200 + Math.floor(Math.random() * 60) * 2; ; at += 2) if (await free(at) && await free(at + 1)) return at;
 }
 
+/** The tests have a build of their own. The everyday one calls the real Oni on its fixed port, and a test types messages and presses Send. */
+function ownBuild(): void {
+  const assets = path.join(ROOT, "dashboard/dist-test/assets");
+  if (!existsSync(assets)) throw new Error("There is no test build. Start the browser tests with: npm run test:browser");
+  if (readdirSync(assets).some((f) => f.endsWith(".js") && /127\.0\.0\.1:8765/.test(readFileSync(path.join(assets, f), "utf8")))) throw new Error("dist-test would talk to the real Oni. Start the browser tests with: npm run test:browser");
+}
+
 export interface Stack { url: string; port: number; stop: () => Promise<void> }
 
 export async function startStack(scenario = "normal", port?: number): Promise<Stack> {
+  ownBuild();
   const at = port ?? (await freePort());
-  const child: ChildProcess = spawn(python, ["scripts/demo_stack.py", "--port", String(at), "--scenario", scenario, "--dashboard", "dashboard/dist"], { cwd: ROOT, env: { ...process.env, PYTHONPATH: path.join(ROOT, "src") }, stdio: ["ignore", "pipe", "pipe"] });
+  const child: ChildProcess = spawn(python, ["scripts/demo_stack.py", "--port", String(at), "--scenario", scenario, "--dashboard", "dashboard/dist-test"], { cwd: ROOT, env: { ...process.env, PYTHONPATH: path.join(ROOT, "src") }, stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   for (const s of [child.stdout, child.stderr]) s?.on("data", (d: Buffer) => { said = (said + d.toString()).slice(-4000); });
   const url = `http://127.0.0.1:${at}/`;
@@ -39,7 +47,8 @@ export async function startStack(scenario = "normal", port?: number): Promise<St
 /** A Chrome for the tests of one file. */
 export function useChrome() {
   let browser: Browser;
-  beforeAll(async () => { browser = await chromium.launch({ channel: "chrome" }); });
+  // GitHub's machine has no graphics hardware, and drawing the city would take all of its time. It gets Oni's flat map.
+  beforeAll(async () => { browser = await chromium.launch({ channel: "chrome", args: process.env.CI ? ["--disable-3d-apis"] : [] }); });
   afterAll(async () => { await browser?.close(); });
   return { chrome: () => browser };
 }
@@ -57,7 +66,7 @@ export function useStack(scenario?: string) {
 export async function visit(browser: Browser, url: string, size = { width: 1440, height: 900 }): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext({ viewport: size });
   const page = await context.newPage(), errors: string[] = [];
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("console", (m) => { if (m.type() === "error" && !(process.env.CI && /WebGL/.test(m.text()))) errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url);
   return { page, errors };

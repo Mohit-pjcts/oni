@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 // Errors fail CI; warnings only show up. The dashboard is about to be redesigned, so rules that would force a
 // refactor of code that is on its way out are off or only warn. Turn them back on with the new dashboard.
 export default tseslint.config(
-  { ignores: ["dist", "preview/dist", "src-tauri"] },
+  { ignores: ["dist", "dist-test", "preview/dist", "src-tauri"] },
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   js.configs.recommended,
   ...tseslint.configs.recommended,

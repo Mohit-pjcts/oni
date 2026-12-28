@@ -1959,3 +1959,14 @@ longer (24 s before, giving up; 33 s now, done). Answers that do not give up are
 The first version went too far: for the name of a hotel it read friends' messages and started the iPhone. For a fact the likely places are enough now.
 And a practice run left its pretend world: it wrote a Swift program, found Mohit's real Brave window and sent it the keys to close. The window stayed open.
 Practice runs can no longer reach the window server or a compiler (`evals/agent/guard.py`).
+
+## 130. Browser tests that cannot reach the real Oni (2026-12-28)
+
+Before merging, the failing checks on GitHub were tried on the Mac, straight with vitest. That used `dashboard/dist`, the everyday build, which calls the real
+Oni on port 8765, and one of these tests types "email the crew that I'm on my way" and presses Send. Nothing arrived: Oni refuses pages from another
+address, and its messages, approvals and files were unchanged. That was the second lock; now there is a first one too.
+
+- The browser tests build into `dashboard/dist-test`, and refuse to start without it or when it names port 8765. The build that Oni serves is no longer
+  replaced by a test run.
+- On GitHub the tests get the flat map. Its machine has no graphics hardware, so drawing the city took all of its time and seven tests ran out of it.
+  The city itself is tested on the Mac: 33 of 33. A slow unit test for the traffic has more time there as well.
