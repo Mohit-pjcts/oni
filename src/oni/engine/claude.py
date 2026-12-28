@@ -249,7 +249,7 @@ class ClaudeEngine:
         return ClaudeAgentOptions(
             model=model,
             effort=effort,
-            system_prompt=_prompt("main.md") + ("" if state.allowlist is not None else lessons.block(self.settings.data_dir, began)),
+            system_prompt=_prompt("main.md") + ("" if state.allowlist is not None else lessons.learned(self.settings.data_dir, self.settings.vault_dir, began)),
             permission_mode="default",
             # An allowlisted (read-only) job gets NO built-in tools at all: the CLI auto-approves some read-only
             # shell commands without ever calling can_use_tool, so a callback-only denial would leak.
@@ -320,7 +320,7 @@ class ClaudeEngine:
             prompt = carry + prompt
         record_user(self.threads, thread.id, request)
 
-        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist)
+        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist, outside=bool(thread.outside))
         for reason in thread.taint_reasons:  # the session's taint carries into every turn until rollover/Untaint
             state.mark(reason)
         turn = _Turn(request, state)

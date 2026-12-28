@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from oni import skills
 from oni.db import Db, connect
 from oni.policy import ONI_PREFIX
 from oni.trace_store import TraceStore
@@ -225,3 +226,8 @@ def block(data_dir: Path, as_of: float | None = None) -> str:
         log.warning("the lessons cannot be read: going on without them", exc_info=True)
         return ""
     return HEADING + "\n\n" + "\n".join(f"- {r.text}" for r in rules) + "\n" if rules else ""
+
+
+def learned(data_dir: Path, vault: Path, as_of: float | None = None) -> str:
+    """Everything Oni taught itself, for the end of the instructions: the rules, then the list of skills."""
+    return block(data_dir, as_of) + skills.block(data_dir, vault, as_of)

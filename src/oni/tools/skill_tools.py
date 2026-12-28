@@ -1,0 +1,85 @@
+"""The tools with which Oni keeps and uses its own skills (:mod:`oni.skills`)."""
+
+from __future__ import annotations
+
+import re
+
+from mcp.server.mcpserver import MCPServer
+
+from oni import skills
+from oni.tools.context import ToolContext
+
+_SECTION = re.compile(r"^## (Steps|Check|Known problems)\n+(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+
+
+def body(name: str, when: str, steps: str, check: str, problems: str) -> str:
+    """A skill as a Note. Headings inside the steps go one level down, so that the three sections stay the only ones."""
+    parts = [("Steps", steps), ("Check", check), ("Known problems", problems)]
+    text = "\n\n".join(f"## {title}\n" + re.sub(r"^#{1,2} ", "### ", part.strip(), flags=re.MULTILINE) for title, part in parts if part.strip())
+    return f"# {name}\n\n**Use it when:** {when}\n\n{text}\n"
+
+
+def register(server: MCPServer, ctx: ToolContext) -> None:
+    vault = ctx.vault
+    book = skills.Skills(ctx.settings.db_path(skills.FILE), ctx.settings.vault_dir)
+
+    @server.tool()
+    def save_skill(name: str, when: str, steps: str, check: str = "", problems: str = "", tried: bool = False) -> str:
+        """Keep how to do a job, so that next time you do it straight away. Save the first time a job that took several steps
+        works, when Mohit shows or explains how something is done, and after "learn how to ...". The same `name` again
+        replaces a skill: do that when you found a better way or a step no longer works.
+        `name`: a few plain words ("Export a Moodle quiz to PDF"). `when`: one sentence with the job in the words Mohit would use.
+        `steps`: numbered, for yourself: exact tools, commands, addresses, paths and order, with what changes each time in
+        <brackets>. Put a script that worked in whole. `check`: how to see that it worked. `problems`: what failed and
+        what to do instead. `tried`: true only if you did exactly this and saw the result.
+        Leave out what was special this once, private messages, and keys (say where a key is kept)."""
+        name, when = " ".join(name.split()), " ".join(when.split())
+        old = book.get(name)
+        name = old.name if old else name
+        path = skills.folder(ctx.settings.vault_dir) / f"{name}.md"
+        before = path.read_text() if path.is_file() else None
+        if before is not None:  # what is not given stays
+            had = {title: text.strip() for title, text in _SECTION.findall(before)}
+            check, problems = check or had.get("Check", ""), problems or had.get("Known problems", "")
+        if not steps.strip():
+            return "Error: a skill needs its `steps`."
+        text = body(name, when, steps, check, problems)
+        if why := book.check(name, when, text):
+            return f"Error: not saved, {why}."
+        said = vault.put_skill(path, text, when, tried)
+        if said.startswith("Error"):
+            return said
+        book.keep(name, when, tried, before)
+        vault.log_change(f"{'changed' if before else 'wrote'} the skill [[{name}]]")
+        return f"{said} Tell Mohit in one short line: {'updated' if before else 'saved'} as a skill, \"{name}\"."
+
+    @server.tool()
+    def open_skill(name: str, older: bool = False) -> str:
+        """Read one of your own skills (they are listed in your instructions) before you do its job, then follow it. Afterwards
+        call `skill_result`. `older`: the text before its last change, when the new one is worse."""
+        skill = book.get(name)
+        if skill is None and book.sync():
+            skill = book.get(name)
+        if skill is None:
+            names = ", ".join(s.name for s in book.active()) or "none yet"
+            return f"Error: no skill '{name}'. There are: {names}."
+        if older:
+            return book.older(skill.name) or f"'{skill.name}' has never been changed."
+        text = vault.read(str((skills.folder(ctx.settings.vault_dir) / f"{skill.name}.md").relative_to(ctx.settings.vault_dir)))
+        if text.startswith("Error"):
+            book.sync()
+            return text
+        note = "It was never tried: check each step." if not skill.tried else f"So far: {book.record(skill.name)}."
+        return f"{note} If a step no longer fits, do the job another way and save the skill again.\n\n{text}"
+
+    @server.tool()
+    def skill_result(name: str, worked: bool, what: str = "") -> str:
+        """After a job done with a skill: did it work? `what`: in a few words, what went wrong. If you found the right way after
+        all, call `save_skill` with the same name as well, so that the mistake is not made again."""
+        skill = book.get(name)
+        if skill is None:
+            return f"Error: no skill '{name}'."
+        book.used(skill.name, worked, " ".join(what.split()))
+        if worked and not skill.tried:
+            vault.skill_tried(skills.folder(ctx.settings.vault_dir) / f"{skill.name}.md")
+        return "Noted." if worked else "Noted. Find what works and save the skill again under this name, or tell Mohit that it no longer works."

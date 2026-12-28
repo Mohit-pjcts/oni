@@ -27,7 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from oni import lessons, quick, stage_history, stage_live
+from oni import lessons, quick, skills, stage_history, stage_live
 from oni.agent_graph import build_agent_graph
 from oni.alerts import AlertService
 from oni.approvals import ApprovalBroker
@@ -56,6 +56,8 @@ from oni.retention import Retention
 from oni.router import SpaceRouter
 from oni.scheduled_tasks import TaskRunner, TaskStore
 from oni.scheduler import ticker
+from oni.skill_pass import SkillPass
+from oni.skills import Skills
 from oni.spaces import SpaceRegistry
 from oni.stage_mind import StageMind, build_mind_router
 from oni.status_routes import build_status_router
@@ -146,6 +148,8 @@ def create_app(
     media = MediaLibrary(settings.media_dir, extra_roots=lambda: [(s.id, s.media_dir) for s in spaces.list()])
     board = Board()
     learned = Lessons(settings.db_path(lessons.FILE))
+    skill_book = Skills(settings.db_path(skills.FILE), settings.vault_dir)
+    skill_pass = SkillPass(threads, turns, usage, trace, skill_book)
     sweep = WritebackSweep(threads, turns, usage, trace, lessons=learned)
     automations = AutomationStore()
     automation_runner = AutomationRunner(automations, threads, turns, usage, notifier)
@@ -161,6 +165,9 @@ def create_app(
 
     async def learn_from_mistakes() -> None:
         await asyncio.to_thread(learned.from_mistakes, trace)
+
+    async def look_at_skills() -> None:
+        await asyncio.to_thread(skill_book.sync)
 
     agent_graph = build_agent_graph()
     space_router = SpaceRouter(spaces, threads, settings.db_path("router.sqlite"), embedder=router_embedder,
@@ -204,6 +211,8 @@ def create_app(
                     ("working log", stream.log_idle_sessions, 600.0),
                     ("memory pass", sweep.run_pending, 60.0),
                     ("lessons", learn_from_mistakes, 86_400.0),
+                    ("skill notes", look_at_skills, 600.0),
+                    ("skill pass", skill_pass.run_pending, 120.0),
                     ("automations", automation_runner.run_due, 60.0),
                     ("scheduled tasks", task_runner.run_due, 30.0),
                     ("brief", brief.run_if_due, 60.0),

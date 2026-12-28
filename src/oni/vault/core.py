@@ -420,6 +420,29 @@ class Vault:
         return f"Updated '{self.rel(path)}' ({len(current)} -> {len(full)} bytes)."
 
     @_mutates
+    def put_skill(self, path: Path, content: str, summary: str, tried: bool) -> str:
+        """Write one of Oni's skills (:mod:`oni.skills`), new or again. Never over a Note Mohit wrote, nor beside another of that name."""
+        same = self.resolve(path.stem, loosely=False)
+        if same is not None and same != path:
+            return f"Error: a note titled '{path.stem}' already exists in '{self.rel(same)}'. Choose another name."
+        today = date.today().isoformat()
+        created = today
+        if path.exists():
+            current = path.read_text()
+            if not is_oni_authored(current):
+                return f"Error: Mohit wrote '{self.rel(path)}' himself, so it stays as it is. Choose another name."
+            created = _frontmatter_field(current, "created") or today
+        meta = _frontmatter_block(created=created, updated=today, kind="skill", summary=summary)
+        _atomic_write(path, meta.replace("\n---\n", f"\nstatus: {'works' if tried else 'untested'}\n---\n", 1) + content.rstrip("\n") + "\n")
+        return f"Saved '{self.rel(path)}'."
+
+    @_mutates
+    def skill_tried(self, path: Path) -> None:
+        text = path.read_text() if path.is_file() else ""
+        if is_oni_authored(text):
+            _atomic_write(path, text.replace("\nstatus: untested\n", "\nstatus: works\n", 1))
+
+    @_mutates
     def replace_front_matter(self, path: Path, content: str) -> None:
         """Write a note back with other front matter. Refuses if its text would change or Oni may not edit it."""
         current = path.read_text()

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from oni import own_code, protected
+from oni import own_code, protected, skills
 from oni.config import get_settings
 from oni.shell_words import programs
 
@@ -164,6 +164,7 @@ class TurnState:
     cwd: str | None = None  # what a relative path in a call means
     stopped: bool = False  # Mohit pressed Stop: nothing may act for this turn any more
     told_quiet: bool = False  # this turn was told once that `open` brings the browser to the front
+    outside: bool = False  # the researcher read the web in this session: no taint, but what is kept as a skill then waits for Mohit
     used_stage: bool = False  # a Backstage job ran: its browser windows are let go when the turn ends
     never_ran: set[str] = field(default_factory=set)  # ids of the calls that were refused before they started
 
@@ -335,6 +336,9 @@ def decide(tool_name: str, tool_input: dict[str, Any] | None, state: TurnState, 
 
     if is_oni and bare == "own_code_finish" and (why := own_code.needs_mohit(str(tool_input.get("change") or ""), state.tainted)):
         return Decision("ask", why)
+
+    if is_oni and (state.tainted or state.outside) and skills.writes_one(bare, tool_input, get_settings().data_dir, get_settings().vault_dir):
+        return Decision("ask", "Oni wants to keep a skill, and text from outside was read in this conversation. Is this the way to do it from now on?")
 
     command = str(tool_input.get("command", "")) if tool_name == "Bash" else ""
     goals = _stage_goals(bare, tool_input) if is_oni else []

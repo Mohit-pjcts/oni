@@ -44,7 +44,7 @@ def load_state(session_id: str) -> TurnState:
     state = TurnState(session_id)
     try:
         saved = json.loads(_state_path(session_id).read_text())
-        state.tainted = bool(saved.get("tainted"))
+        state.tainted, state.outside = bool(saved.get("tainted")), bool(saved.get("outside"))
         state.taint_reasons = list(saved.get("reasons", []))
     except (OSError, json.JSONDecodeError):
         pass
@@ -52,7 +52,7 @@ def load_state(session_id: str) -> TurnState:
 
 
 def save_state(state: TurnState) -> None:
-    _state_path(state.thread_id).write_text(json.dumps({"tainted": state.tainted, "reasons": state.taint_reasons}))
+    _state_path(state.thread_id).write_text(json.dumps({"tainted": state.tainted, "outside": state.outside, "reasons": state.taint_reasons}))
 
 
 def _pre_output(decision: str, reason: str = "") -> dict[str, Any]:
@@ -85,6 +85,10 @@ def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
 def handle_post(payload: dict[str, Any]) -> dict[str, Any]:
     """PostToolUse: taint the session if the main agent just read untrusted content."""
     if payload.get("agent_id"):
+        if payload.get("tool_name") in UNTRUSTED_BUILTINS:
+            state = load_state(payload.get("session_id", "default"))
+            state.outside = True
+            save_state(state)
         return {}
     reason = taint_reason(payload.get("tool_name", ""), payload.get("tool_input"))
     if reason:
@@ -138,7 +142,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
         "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
         "--settings", json.dumps(settings),
         "--agents", json.dumps(agents),
-        "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8") + lessons.block(s.data_dir),
+        "--append-system-prompt", (PROMPTS / "main.md").read_text(encoding="utf-8") + lessons.learned(s.data_dir, s.vault_dir),
         "--name", "oni",
     ]
     chosen = choice.load(s.data_dir)

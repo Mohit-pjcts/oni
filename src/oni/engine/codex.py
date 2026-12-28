@@ -167,6 +167,8 @@ class _Turn:
         return await self.server.call(name.removeprefix(ONI_PREFIX), data)
 
     async def _research(self, call_id: str, question: str) -> Output:
+        self.gate.read_outside()
+
         async def seen(item: dict[str, Any]) -> None:
             action = item.get("action") if isinstance(item.get("action"), dict) else {}
             url = action.get("url")  # type: ignore[union-attr]
@@ -233,7 +235,7 @@ class CodexEngine:
         cwd = Path(request.cwd) if request.cwd else self.settings.data_dir / "scratch"
         cwd.mkdir(parents=True, exist_ok=True)
         cwd = cwd.resolve()
-        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist, cwd=str(cwd))
+        state = TurnState(thread.id, pre_approved=request.pre_approved, allowlist=request.allowlist, cwd=str(cwd), outside=bool(thread.outside))
         for reason in thread.taint_reasons:  # the session's taint carries into every turn, whichever engine read the text
             state.mark(reason)
         turn = _Turn(self, request, state, cwd)
@@ -289,11 +291,11 @@ class CodexEngine:
         turn.box = Toolbox(turn.server.tools, turn.request.allowlist)
         return ""
 
-    def _lessons(self, request: TurnRequest) -> str:
+    def _learned(self, request: TurnRequest) -> str:
         if request.allowlist is not None:
             return ""
         thread = self.threads.get(request.thread_id)
-        return lessons.block(self.settings.data_dir, thread.created_at if thread else None)
+        return lessons.learned(self.settings.data_dir, self.settings.vault_dir, thread.created_at if thread else None)
 
     async def _converse(self, turn: _Turn, prompt: str, stack: contextlib.AsyncExitStack[Any]) -> None:
         request, thread_id = turn.request, turn.request.thread_id
@@ -303,7 +305,7 @@ class CodexEngine:
         await app.check_plan(look=not self.usage.codex.plenty)
         codex_thread = await app.thread({
             "isolatedDynamicTools": True,
-            "baseInstructions": (PROMPTS / "main.md").read_text(encoding="utf-8") + self._lessons(request),
+            "baseInstructions": (PROMPTS / "main.md").read_text(encoding="utf-8") + self._learned(request),
             "developerInstructions": (PROMPTS / "codex.md").read_text(encoding="utf-8") + missing,
             "dynamicTools": turn.box.specs(),
         })

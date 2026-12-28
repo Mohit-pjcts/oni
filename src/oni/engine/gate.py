@@ -119,10 +119,18 @@ class Gate:
             return Ruling(False, Answer.STOPPED.value)
         return Ruling(True, input=tool_input) if answer else Ruling(False, answer.value)
 
+    def read_outside(self) -> None:
+        """The researcher read the web. Its summary taints nothing, but a skill made of it is Mohit's to accept."""
+        if not self.state.outside:
+            self.state.outside = True
+            self.threads.mark_outside(self.state.thread_id)
+
     async def after(self, tool: str, tool_input: dict[str, Any] | None, response: Any, agent: str | None = None, ok: bool = True) -> None:
         """Taint the session if this result is raw untrusted content. Call before the model sees the result, also when the
         call failed: a command that ends in an error has printed the page all the same."""
         if agent:  # a quarantine reader: its raw reads stay isolated
+            if tool in UNTRUSTED_BUILTINS:
+                self.read_outside()
             return
         if ok and changes_trusted_note(tool, tool_input or {}, self.state.cwd):  # only possible with Mohit's click
             self.ledger.approve_named_in("\n".join(str(v) for v in (tool_input or {}).values()))

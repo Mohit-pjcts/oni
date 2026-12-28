@@ -7,7 +7,8 @@ can.
 
 - **sealed**: nobody writes here but Oni's own code. Its data folder, without the scratch folder and what Spaces keep there.
 - **secret**: nobody reads or writes here either. The keys and logins that Oni's own tools use behind their gates.
-- **asks**: a change needs Mohit's click, and a shell command cannot make it: Trusted Sources and the code Oni runs from.
+- **asks**: a change needs Mohit's click, and a shell command cannot make it: Trusted Sources, the code Oni runs from, and
+  Oni's skills, which have a tool of their own (:mod:`oni.tools.skill_tools`).
 
 Between these, ``own-code`` in the data folder holds the copies in which Oni changes its own code (:mod:`oni.own_code`): the
 file tools may write there, a shell may not, and what becomes of such a copy is decided when it is to go live.
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from oni.config import dotenv_file, get_settings
+from oni.skills import folder as skills_folder
 from oni.spaces import TRUSTED_NOTE
 
 # Extra folders that count like scratch: every Space's ``<files>/Oni/`` output folder. Set by the server
@@ -69,7 +71,7 @@ def places() -> Places:
     logins = [os.environ.get(name, "").strip() for name in (
         "GOOGLE_CALENDAR_MCP_CREDENTIALS", "GOOGLE_CALENDAR_MCP_TOKEN_PATH", "GMAIL_OAUTH_PATH", "GMAIL_CREDENTIALS_PATH")]
     secret: list[str | Path] = [dotenv_file(), home / ".gmail-mcp", home / ".config/google-calendar-mcp", data / SHELL_DIR, *filter(None, logins)]
-    asks = [settings.vault_dir / TRUSTED_NOTE, Path(__file__).parent]
+    asks = [settings.vault_dir / TRUSTED_NOTE, Path(__file__).parent, skills_folder(settings.vault_dir)]
     if sys.prefix != sys.base_prefix:
         asks.append(Path(sys.prefix))
     return Places((data,), tuple(free), tuple(map(real, secret)), tuple(map(real, asks)))
@@ -102,6 +104,8 @@ def writing(path: str, cwd: str | None = None) -> tuple[str, str] | None:
         return ("deny", f"{target} belongs to git") if ".git" in _key(target) else None
     if (below(target, known.sealed) and not below(target, known.free)) or _twin(target, known.sealed):
         return "deny", f"{target} is Oni's own record, which only Oni's own code writes. Use the oni tools, or save files in {known.sealed[0] / 'scratch'}"
+    if below(target, [real(skills_folder(get_settings().vault_dir))]):
+        return "deny", "skills are written with `save_skill`, which keeps the older text and the list in step"
     if below(target, known.asks):
         return "ask", f"{target} is part of what Oni itself runs"
     return None

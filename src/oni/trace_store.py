@@ -251,6 +251,10 @@ class TraceStore:
         row = self._db.execute("SELECT turn_id FROM trace_events WHERE thread_id=? ORDER BY id DESC LIMIT 1", (thread_id,)).fetchone()
         return self.acts(row["turn_id"]) if row else Acts()
 
+    def thread_of(self, turn_id: str) -> str | None:
+        row = self._db.execute("SELECT thread_id FROM trace_events WHERE turn_id=? LIMIT 1", (turn_id,)).fetchone()
+        return str(row["thread_id"]) if row else None
+
     def calls(self, since: float) -> Iterator[Call]:
         """Every tool call that has an answer, oldest first: what repeated mistakes are found in (:mod:`oni.lessons`)."""
         rows = self._db.execute("SELECT turn_id, ts, type, data FROM trace_events WHERE ts>=? AND type IN ('tool_use', 'tool_result')"

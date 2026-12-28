@@ -50,6 +50,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, id);
 # Columns added after the first release; ALTERed in on open so existing databases keep working.
 THREAD_COLUMNS = {
     "kind": "TEXT NOT NULL DEFAULT 'chat'",
+    "outside": "INTEGER",  # 1 once the researcher read the web for this session: no taint, but a skill then waits for a click
     "taint": "TEXT",  # JSON list of reasons while the session is tainted, NULL when clean
     "context_tokens": "INTEGER NOT NULL DEFAULT 0",  # prompt size of the session's last model call
     "base_tokens": "INTEGER NOT NULL DEFAULT 0",  # prompt size of its first call (system prompt + tools + preamble)
@@ -81,6 +82,7 @@ class Thread:
     created_at: float
     updated_at: float
     taint: str | None = None
+    outside: int | None = None
     context_tokens: int = 0
     base_tokens: int = 0
     carryover: str | None = None
@@ -270,7 +272,10 @@ class ThreadStore:
         return reasons
 
     def clear_taint(self, thread_id: str) -> None:
-        self._conn.execute("UPDATE threads SET taint=NULL WHERE id=?", (thread_id,))
+        self._conn.execute("UPDATE threads SET taint=NULL, outside=NULL WHERE id=?", (thread_id,))
+
+    def mark_outside(self, thread_id: str) -> None:
+        self._conn.execute("UPDATE threads SET outside=1 WHERE id=?", (thread_id,))
 
     def set_carryover(self, thread_id: str, text: str | None) -> None:
         self._conn.execute("UPDATE threads SET carryover=? WHERE id=?", (text, thread_id))
