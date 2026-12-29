@@ -3,184 +3,127 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stage · Backstage</title>
+<title>Stage</title>
 <style>
 /*ONI_FONTS*/
-  /* Stage's panel wears Oni's theme (dashboard/src/index.css): same violet accent, same void/paper/graphite/moss/rust
-     tokens, same three type roles (Instrument Serif display · Instrument Sans body · IBM Plex Mono labels), same
-     hairline-edged 6px "instrument" cards and left-rail grammar. Dark is the default, as in Oni; light via the toggle. */
-  :root{--bg:#161619;--side:#1b1b1f;--card:#232328;--ink:#dcdde1;--mute:#97979e;--line:#2a2a30;--edge:#4a4a50;--accent:#9b87f5;--accent-ink:#1c1533;
-    --ok:#7ec9a6;--bad:#e0788a;--warn:#e0a93a;color-scheme:dark;
-    --serif:"Instrument Serif",Georgia,serif;--sans:"Instrument Sans",ui-sans-serif,system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
-  :root[data-theme=light]{--bg:#f2f1f6;--side:#ece8f2;--card:#fff;--ink:#1c1a24;--mute:#67626f;--line:#e3dff2;--edge:#8f7bc4;--accent:#6d4fd1;--accent-ink:#fff;
-    --ok:#2c6b4d;--bad:#b03d4f;--warn:#7a5207;color-scheme:light}
+  /* Oni's colours, type and sizes (dashboard/src/styles/tokens.css), light or dark */
+  :root{color-scheme:light;--sea:#f4f1ea;--panel:#fffaf1;--sunk:#ece6da;--ink:#24231f;--ink-2:#514c44;--rule:#dcd5c7;--rule-2:#81786b;
+    --mark:#970054;--on-mark:#fff;--alarm:#a2261e;--moss:#2a6a4b}
+  :root[data-theme=dark]{color-scheme:dark;--sea:#141516;--panel:#1b1c1e;--sunk:#2e3033;--ink:#f3f2ed;--ink-2:#bfc1c4;--rule:#35383b;--rule-2:#85888d;
+    --mark:#ff80bc;--on-mark:#141516;--alarm:#ff978b;--moss:#8fd0ae}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
-  header{padding:16px 24px;background:var(--side);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
-  header .grow{flex:1;min-width:260px}
-  h1{margin:0;font:400 28px/1.15 var(--serif);letter-spacing:.005em}.sub{color:var(--mute);font-size:13px}
-  .pill{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:99px;border:1px solid var(--edge);font:500 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);background:transparent}
-  .pill.off{color:var(--bad);border-color:var(--bad)}
-  #theme{padding:4px 10px;font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);background:transparent}
-  main{padding:20px 24px;display:grid;gap:16px;max-width:1280px;margin:0 auto}
-  section{background:var(--card);border:1px solid var(--edge);border-radius:6px;padding:16px 18px}
-  h2{margin:0 0 12px;font:500 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
-  textarea{width:100%;min-height:68px;resize:vertical;border-radius:6px;border:1px solid var(--line);padding:10px 12px;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);outline:none}
-  textarea:focus{border-color:var(--accent)}
-  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
-  button{padding:7px 14px;border-radius:6px;border:1px solid var(--edge);background:transparent;color:var(--ink);font:500 13.5px var(--sans);cursor:pointer;transition:border-color .15s,background .15s,color .15s}
-  button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
-  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
-  button.primary:hover:not(:disabled){color:var(--accent-ink);opacity:.9}
-  button.danger{color:var(--bad);border-color:var(--bad)}
-  button.danger:hover:not(:disabled){background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad);border-color:var(--bad)}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .chip{display:inline-block;padding:4px 11px;border-radius:99px;background:transparent;border:1px solid var(--edge);color:var(--mute);font-size:12.5px;cursor:pointer;margin:8px 6px 0 0;transition:color .15s,border-color .15s}
-  .chip:hover{color:var(--accent);border-color:var(--accent)}
-  .err{color:var(--bad);font-size:13.5px;margin-top:6px}
-  .agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-  /* the left rail is Oni's one recurring structural device; here it carries the agent's own colour */
-  .agent{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:6px;padding:12px 14px;background:var(--bg)}
-  .agent .t{display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .badge{display:inline-flex;align-items:center;gap:7px;font-weight:600}.badge i{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block}
-  .st{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:99px;border:1px solid currentColor}
-  .st.running{color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)}.st.done{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.st.failed{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}.st.queued{color:var(--mute)}
-  .goal{margin:8px 0 6px;font-size:13.5px}.now{font-size:12.5px;color:var(--mute)}
-  .ans{margin-top:6px;font-size:13.5px}.ans.ok{color:var(--ok)}.ans.bad{color:var(--bad)}
-  .plan{margin-top:6px;font-size:12px;color:var(--mute)}
-  .last{margin-top:8px;font-size:12.5px}
-  .bars{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;font:400 11.5px var(--mono);color:var(--mute)}
-  .bar{display:flex;align-items:center;gap:5px}.bar i{width:58px;height:5px;background:var(--line);border-radius:3px;overflow:hidden;display:block}.bar i b{display:block;height:100%;background:var(--accent)}
-  .bar.low i b{background:var(--bad)}
-  .meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font:400 11.5px var(--mono);color:var(--mute)}
-  table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-  th{color:var(--mute);font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase}td.num{font:400 12.5px var(--mono);text-align:right}th.num{text-align:right}
-  .tag{font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:99px;border:1px solid var(--edge)}
-  #feed{max-height:52vh;overflow:auto;font-size:13px}
-  .ln{padding:6px 0 6px 12px;border-left:3px solid var(--c);margin-bottom:6px}
-  .ln .h{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font:400 11.5px var(--mono)}
-  .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px}@media (max-width:1000px){.grid2{grid-template-columns:1fr}}
-  td.cmd{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px}::-webkit-scrollbar-thumb:hover{background:var(--edge)}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--sea);color:var(--ink);font:400 1.125rem/1.45 "Commissioner",system-ui,sans-serif}
+  header,main{max-width:56rem;margin:0 auto;padding:0 1.75rem}
+  header{display:flex;align-items:center;gap:1rem;height:4.75rem}
+  h1{margin:0;font-size:1.625rem;font-weight:700}h2{margin:0 0 .75rem;font-size:1.375rem;font-weight:650}
+  #state{color:var(--ink-2);flex:1}
+  button{min-height:3rem;padding:0 1.5rem;border-radius:99rem;border:1.5px solid var(--rule-2);background:var(--panel);color:var(--ink);font:600 1.125rem "Commissioner",system-ui,sans-serif;cursor:pointer}
+  button:hover:not(:disabled){background:var(--sunk)}
+  button.primary{background:var(--mark);border-color:var(--mark);color:var(--on-mark)}button.primary:hover:not(:disabled){background:var(--mark);filter:brightness(1.1)}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+  main{padding-bottom:4rem;display:grid;gap:2.5rem}
+  textarea{display:block;width:100%;min-height:6.5rem;resize:vertical;padding:1rem 1.25rem;border-radius:1rem;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font:inherit;font-size:1.25rem}
+  textarea::placeholder{color:var(--ink-2)}
+  .row{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}
+  .quiet,.when{color:var(--ink-2);font-size:1rem}
+  .bad{color:var(--alarm)}.good{color:var(--moss)}.live{color:var(--mark)}
+  .job{background:var(--panel);border:1px solid var(--rule-2);border-radius:1rem}
+  .task{padding:1.25rem 1.5rem}.task+.task{border-top:1px solid var(--rule)}
+  .top{display:flex;align-items:baseline;gap:.6rem}.top b{font-size:1.375rem;font-weight:650}.top .how{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
+  .task p{margin:.35rem 0 0;overflow-wrap:anywhere}.answer{font-size:1.25rem;font-weight:500}
+  ol.steps{margin:.75rem 0 0;padding-left:1.5rem;color:var(--ink-2);font-size:1rem}.steps li:last-child{color:var(--ink);font-size:1.125rem;font-weight:600}
+  .past{list-style:none;margin:0;padding:0}.past li{padding:.9rem 0;border-top:1px solid var(--rule);display:grid;grid-template-columns:1fr auto;gap:.15rem 1.5rem}
+  .past .said{grid-column:1/-1;color:var(--ink-2);font-size:1rem;overflow-wrap:anywhere}
+  .past .what{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 </style>
 <script>
-// Theme is applied before first paint (no light flash). ?theme= wins, then the saved choice, then Oni's own default: dark.
+// before the first paint: ?theme= wins, then the choice kept here, then the Mac's own
 (function(){var t=new URLSearchParams(location.search).get("theme");try{t=t||localStorage.getItem("stage-theme")}catch(e){}
-document.documentElement.dataset.theme=t==="light"?"light":"dark"})();
+document.documentElement.dataset.theme=t==="light"||t==="dark"?t:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"})();
 </script>
 </head>
 <body>
-<header>
-  <div class="grow"><h1>Stage · Backstage</h1><div class="sub">Tell it what to do. Coloured agents work in your apps' windows in the background. What code cannot decide, Stage asks Oni.</div></div><span class="pill" id="speed" style="display:none"></span><button id="theme" title="Switch between Oni's dark and light themes">Light</button>
-</header>
+<header><h1>Stage</h1><span id="state" role="status">Connecting</span><button id="theme"></button></header>
 <main>
   <section>
-    <h2>Command</h2>
-    <textarea id="cmd" placeholder="e.g. Compute 45 times 12 in Calculator, and in TextEdit write a note that the meeting moved to 5pm"></textarea>
-    <div>
-      <span class="chip" data-c="Clear the calculator and compute 128 times 37 in Calculator">Calculator</span>
-      <span class="chip" data-c="In TextEdit, write a three item packing list for a weekend hiking trip">TextEdit</span>
-      <span class="chip" data-c="In Safari, look up the University of Hong Kong on Wikipedia and tell me the year it was founded">Safari</span>
-      <span class="chip" data-c="Clear the calculator and compute 45 times 12 in Calculator, and in TextEdit write a short note saying the team meeting moved to 5pm">Two agents at once</span>
-    </div>
-    <div class="row">
-      <button class="primary" id="run">Run</button>
-      <button class="danger" id="stop">Stop</button>
-    </div>
-    <div class="err" id="err"></div>
+    <textarea id="cmd" aria-label="What should be done" placeholder="Compute 45 times 12 in Calculator, and write in TextEdit that the meeting moved to 5pm"></textarea>
+    <div class="row"><button class="primary" id="run">Start</button><button id="stop" disabled>Stop</button><span class="quiet">It works in the background, in the apps you name. ⌘ Return starts it.</span></div>
+    <p class="bad" id="err" role="alert" hidden></p>
   </section>
-
-  <section>
-    <h2>Agents <span class="sub" id="runLbl"></span></h2>
-    <div class="agents" id="agents"><div class="sub">No agents working yet.</div></div>
-  </section>
-
-  <div class="grid2">
-    <section>
-      <h2>Live steps</h2>
-      <div id="feed"><div class="sub">Steps appear here as the agents work.</div></div>
-    </section>
-    <section>
-      <h2>Runs</h2>
-      <table><thead><tr><th>Run</th><th class="num">Done</th><th class="num">Time</th><th class="num">Decisions</th><th class="num">Median decision</th></tr></thead><tbody id="runs"></tbody></table>
-    </section>
-  </div>
+  <section id="now" hidden><h2 id="nowTitle"></h2><div class="job" id="job"></div></section>
+  <section id="before" hidden><h2>Earlier</h2><ul class="past" id="past"></ul></section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-let S = null; const lastStep = {};
+const cap = (s) => (s = String(s ?? "")) && s[0].toUpperCase() + s.slice(1);
+let S = null, asked = false; const did = {}; // each task's steps, in words
 // this launch's token (main.ts prints the panel's URL with it): every request carries it
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
 const post = (p, b) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json", "X-Stage-Token": TOKEN }, body: JSON.stringify(b || {}) }).then((r) => r.json());
-document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("cmd").value = c.dataset.c; });
-$("run").onclick = async () => { $("err").textContent = ""; const r = await post("/api/run", { command: $("cmd").value, source: "panel" }); if (!r.ok) $("err").textContent = r.error; else $("feed").innerHTML = ""; };
-$("stop").onclick = () => post("/api/stop");
-const root = document.documentElement;
-const syncTheme = () => { $("theme").textContent = root.dataset.theme === "light" ? "Dark" : "Light"; };
-$("theme").onclick = () => { root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light"; try { localStorage.setItem("stage-theme", root.dataset.theme); } catch {} syncTheme(); };
-syncTheme();
-$("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("run").click(); });
+const wrong = (text) => { $("err").textContent = text || ""; $("err").hidden = !text; };
 
-const col = (h) => (S && S.colours[h]) || "#888";
-function bar(name, p, conf) {
-  if (conf == null) return "";
-  const top = p ? Object.entries(p).sort((a, b) => b[1] - a[1])[0] : null;
-  return `<span class="bar ${conf < 0.4 ? "low" : ""}">${name}${top ? " " + esc(top[0]) : ""} <i><b style="width:${Math.round(conf * 100)}%"></b></i> ${conf.toFixed(2)}</span>`;
+$("run").onclick = async () => {
+  const command = $("cmd").value.trim();
+  if (!command) { wrong("Say what should be done first."); return $("cmd").focus(); }
+  wrong(""); asked = true; buttons();
+  try { const r = await post("/api/run", { command, source: "panel" }); if (r.ok) $("cmd").value = ""; else wrong(cap(r.error)); }
+  catch { wrong("Stage did not answer. It runs as long as Oni runs."); }
+  asked = false; buttons();
+};
+$("stop").onclick = () => { $("stop").textContent = "Stopping"; post("/api/stop").catch(() => {}); };
+$("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("run").click(); });
+const root = document.documentElement;
+const theme = () => { $("theme").textContent = root.dataset.theme === "light" ? "Dark" : "Light"; };
+$("theme").onclick = () => { root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light"; try { localStorage.setItem("stage-theme", root.dataset.theme); } catch {} theme(); };
+theme();
+
+function buttons() {
+  const busy = !!(S && S.busy);
+  $("run").disabled = busy || asked; $("stop").disabled = !busy;
+  if (!busy) $("stop").textContent = "Stop";
 }
-function renderAgents() {
-  const run = S.runs[0];
-  $("runLbl").textContent = run ? `· ${run.status}${run.totals ? " · " + run.totals.seconds.toFixed(1) + " s" : ""}` : "";
-  if (!run || !run.tasks.length) { $("agents").innerHTML = '<div class="sub">No agents working yet.</div>'; return; }
-  $("agents").innerHTML = run.tasks.map((t) => {
-    const ls = lastStep[run.runId + "/" + t.id];
-    const d = ls && ls.decision;
-    const item = d && d.item != null ? (ls.items.find((x) => x.i === d.item) || {}).text : "";
-    const res = t.status === "done" ? `<div class="ans ok">✓ ${esc(t.answer || "done")}</div>` : t.status === "failed" ? `<div class="ans bad">✗ ${esc((t.exception || {}).code || "")}: ${esc((t.exception || {}).reason || "")}</div>` : "";
-    const plan = t.plan && t.plan.length ? `<div class="plan">plan: ${t.plan.map((s) => esc(s.action.replace("_", " ") + (s.target ? " " + s.target : "") + (s.text ? ' "' + s.text.slice(0, 24) + (s.text.length > 24 ? "…" : "") + '"' : ""))).join(" → ")}</div>` : "";
-    return `<div class="agent" style="--c:${col(t.agent)}">
-      <div class="t"><span class="badge"><i></i>${esc(t.agent)} · ${esc(t.app)}</span><span class="st ${t.status}">${t.status}</span></div>
-      <div class="goal">${esc(t.goal)}</div>${plan}
-      ${t.now ? `<div class="now">now: ${esc(t.now)}</div>` : ""}
-      ${d ? `<div class="last">step ${ls.step}: <b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} <span class="sub">(${esc(ls.acted)})</span><div class="bars">${bar("kind", d.kindP, d.kindConf)}<span>${d.ms} ms</span></div></div>` : ""}
-      ${res}
-      <div class="meta"><span title="${esc((t.llmCalls || []).join("\n"))}" style="color:${(t.llmCalls || []).length ? "var(--warn)" : "var(--ok)"}">${(t.llmCalls || []).length ? "asked Oni ×" + t.llmCalls.length + ": " + esc(t.llmCalls[0].slice(0, 40)) : "by code alone"}</span>${t.counts.foreground ? `<span style="color:var(--warn)">⚠ ${t.counts.foreground} foreground step${t.counts.foreground > 1 ? "s" : ""}</span>` : ""}<span>${t.steps} steps</span><span>${t.seconds.toFixed(1)} s</span><span>decisions ${money(t.cost.decisionsUsd)}</span><span>helper ${money(t.cost.helperUsd)}</span></div></div>`;
-  }).join("");
+const seconds = (n) => `${Math.max(1, Math.round(n || 0))} s`;
+function how(t) {
+  if (t.status === "running") return ["live", seconds(t.seconds)];
+  if (t.status === "done") return ["good", `Done in ${seconds(t.seconds)}`];
+  if (t.status === "failed") return ["bad", (t.exception || {}).code === "stopped" ? "Stopped" : "Not finished"];
+  return ["", "Waiting"];
 }
-function renderRuns() {
-  $("runs").innerHTML = S.runs.map((r) => {
-    const t = r.totals;
-    return `<tr><td class="cmd" title="${esc(r.command)}">${esc(r.command)}</td>
-      <td class="num">${t ? t.done + "/" + t.tasks : r.status}</td><td class="num">${t ? t.seconds.toFixed(1) + " s" : ""}</td>
-      <td class="num">${t ? t.decisions : ""}</td><td class="num">${t ? t.medianDecideMs + " ms" : ""}</td></tr>`;
-  }).join("") || '<tr><td colspan="9" class="sub">No runs yet.</td></tr>';
+function task(run, t) {
+  const [tone, text] = how(t), steps = (did[run.runId + "/" + t.id] || []).slice(-5);
+  const end = t.status === "done" ? (t.answer && t.answer !== "done" ? `<p class="answer">${esc(t.answer)}</p>` : "")
+    : t.status === "failed" && text !== "Stopped" ? `<p class="answer">${esc(cap((t.exception || {}).reason))}</p>` : "";
+  return `<div class="task"><div class="top"><b>${esc(t.app)}</b><span class="how ${tone}">${text}</span></div>
+    <p>${esc(cap(t.goal))}</p>${end}${t.status === "running" && steps.length ? `<ol class="steps">${steps.map((s) => `<li>${esc(cap(s))}</li>`).join("")}</ol>` : ""}</div>`;
 }
 function render() {
-  if (S.medianClickMs) { $("speed").style.display = ""; $("speed").textContent = "median click " + Math.round(S.medianClickMs) + " ms"; }
-  ["run", "cmp"].forEach((b) => ($(b).disabled = S.busy)); $("stop").disabled = !S.busy;
-  renderAgents(); renderRuns();
-}
-function feed(l) {
-  const f = $("feed"); if (f.querySelector(".sub")) f.innerHTML = "";
-  let h = "";
-  if (l.type === "step") {
-    lastStep[l.runId + "/" + l.taskId] = l;
-    const d = l.decision, item = d.item != null ? (l.items.find((x) => x.i === d.item) || {}).text : "";
-    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · step ${l.step} · ${esc(d.backend)}</span><span>decide ${d.ms} ms · act ${l.ms.act} ms</span></div><b>${esc(d.kind)}</b>${item ? " → " + esc(item) : ""} · ${esc(l.acted)}</div>`;
-  } else if (l.type === "helper") {
-    h = `<div class="ln" style="--c:${col(l.agent)}"><div class="h"><span>${esc(l.agent)} · ${esc(l.what)}</span><span>${l.ms} ms</span></div>${esc(l.detail.slice(0, 260))}</div>`;
-  } else if (l.type === "task_end") {
-    const t = l.task;
-    h = `<div class="ln" style="--c:${col(t.agent)}"><div class="h"><span>${esc(t.agent)} finished</span><span>${t.seconds.toFixed(1)} s</span></div>${t.status === "done" ? "✓ " + esc(t.answer || "done") : "✗ " + esc(t.exception.reason)}</div>`;
-  } else if (l.type === "run_start") {
-    h = `<div class="ln" style="--c:#888"><div class="h"><span>new run</span></div>${l.tasks.map((t) => esc(t.agent + " → " + t.app + ": " + t.goal)).join("<br>")}</div>`;
-  } else return;
-  f.insertAdjacentHTML("afterbegin", h);
-  if (S) renderAgents();
+  if (!S) return;
+  buttons();
+  $("state").textContent = S.hearing ? `Hears: ${S.hearing}` : S.busy ? "Working" : S.overlay ? "Ready" : "Ready, but the part that listens and draws on the screen is not running";
+  const [run, ...past] = S.runs;
+  $("now").hidden = !run;
+  if (run) {
+    $("nowTitle").textContent = run.status === "running" ? "Now" : "Last job";
+    $("job").innerHTML = run.tasks.length ? run.tasks.map((t) => task(run, t)).join("")
+      : `<div class="task"><p>${esc(run.command)}</p><p class="${run.error ? "bad" : "quiet"}">${esc(cap(run.error || "Working out which apps it needs"))}</p></div>`;
+  }
+  $("before").hidden = !past.length;
+  $("past").innerHTML = past.map((r) => {
+    const done = r.tasks.filter((t) => t.status === "done").length, all = done === r.tasks.length && done > 0;
+    const said = r.tasks.map((t) => (t.status === "done" ? (t.answer === "done" ? "" : t.answer) : (t.exception || {}).reason)).filter(Boolean).join("; ");
+    return `<li><span class="what">${esc(cap(r.command))}</span><span class="${all ? "good" : "bad"}">${r.status === "stopped" ? "Stopped" : all ? `Done in ${seconds((r.totals || {}).seconds)}` : done ? `${done} of ${r.tasks.length} done` : "Not finished"}</span>${said ? `<span class="said">${esc(cap(said).slice(0, 300))}</span>` : ""}</li>`;
+  }).join("");
 }
 const es = new EventSource("/events?token=" + encodeURIComponent(TOKEN));
 es.addEventListener("state", (e) => { S = JSON.parse(e.data); render(); });
-es.addEventListener("line", (e) => feed(JSON.parse(e.data)));
+es.addEventListener("line", (e) => {
+  const l = JSON.parse(e.data);
+  if (l.type === "step" && l.acted) { (did[l.runId + "/" + l.taskId] ??= []).push(l.acted); render(); }
+});
+es.onerror = () => { $("state").textContent = "Not connected. Stage runs as long as Oni runs."; };
 </script>
 </body>
 </html>

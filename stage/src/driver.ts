@@ -152,7 +152,7 @@ export function matchSeen(els: AxElement[], was: Pick<Seen, "role" | "label" | "
 type FastInput = "type" | "keys" | "key" | "choose" | "set" | "fill";
 
 /** an action done on screen, for the overlay (a flash in the agent's colour where it pressed or typed) */
-export interface ActionNote { agent: AgentName; frame: Rect; kind: "press" | "type"; via: "fast" | "cua" }
+export interface ActionNote { agent: AgentName; frame: Rect; kind: "press" | "type"; via: "fast" | "cua"; windowId?: number }
 
 /** an app's window that takes longer than this to read is read by Cua, which can stop at a depth */
 const APP_BUDGET_MS = 2000;
@@ -444,7 +444,7 @@ export class CliDriver implements Driver {
       return result;
     }
     this.counts.fast++;
-    if (el.frame) this.onAction?.({ agent, frame: el.frame, kind: kind === "type" || kind === "keys" ? "type" : "press", via: "fast" });
+    if (el.frame) this.onAction?.({ agent, frame: el.frame, kind: kind === "type" || kind === "keys" ? "type" : "press", via: "fast", windowId: w.windowId });
     return result;
   }
 

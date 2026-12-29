@@ -3,12 +3,12 @@
 //
 //  * Control + Option: HOLD to talk (on-device speech recognition), TAP to type in a box at the cursor. The server
 //    decides what it was: a job for the agents ("compute 128 times 37 in Calculator") or a question about the screen.
-//  * While agents work, each one has a small widget in the bottom-right corner: its colour, app, what it is doing
-//    now, its result, and a live preview of the window it works in (ScreenCaptureKit; needs Screen Recording).
-//    Every press or text insert flashes a ring in the agent's colour where it happened.
+//  * While agents work, a card in the bottom-right corner (Cards.swift) says what is being done and what came of it, with
+//    Stop, Close and Copy, and a live picture of the window (ScreenCaptureKit; needs Screen Recording).
+//    A press or text insert flashes a ring where it happened, if that window can be seen there.
 //    The moment the keys go down, the server is told to capture the screen (so this app's own windows are not in it).
-//  * A small buddy follows the cursor (35 px to the right). It shows listening / thinking / the answer, and flies to
-//    the thing it is explaining.
+//  * A bubble beside the cursor (Bubble.swift) shows listening / thinking / the answer, and flies to the thing it is explaining.
+//  * All of it wears Oni's colours and type, light or dark with the Mac (Look.swift).
 //  * Click-through, transparent windows over every screen draw what the server sends: rings, boxes, circles,
 //    underlines, arrows and labels, which draw themselves in and fade away (a lesson step stays until "next").
 //  * Answers are spoken in the language they are written in.
@@ -29,12 +29,7 @@ import Speech
 
 // MARK: - look
 
-// Oni's palette (dashboard/src/index.css, dark values): accent violet #9b87f5, rust #e0788a, moss #7ec9a6, void #161619.
-let VIOLET = NSColor(srgbRed: 0.608, green: 0.529, blue: 0.961, alpha: 1)
-let RUST = NSColor(srgbRed: 0.878, green: 0.471, blue: 0.541, alpha: 1)
-let MOSS = NSColor(srgbRed: 0.494, green: 0.788, blue: 0.651, alpha: 1)
-let INK = NSColor(srgbRed: 0.086, green: 0.086, blue: 0.098, alpha: 0.94)
-let OFFSET = CGPoint(x: 35, y: 8) // the buddy sits this far right of / below the cursor
+let OFFSET = CGPoint(x: 30, y: 10) // the bubble stands this far right of / below the pointer
 /** recording mode (--record): screen recordings show the cursors, widgets and drawings (normally this app's windows
  *  are never captured). Explain mode's own screenshot still sees a clean screen: the overlay hides for that instant */
 let RECORDING = CommandLine.arguments.contains("--record") || CommandLine.arguments.contains("--visible-in-captures")
@@ -96,50 +91,39 @@ final class DrawView: NSView {
     for (i, it) in items.enumerated() {
       // shapes draw themselves in one after another
       let t = max(0, now - it.born - Double(i) * 0.12)
-      draw(it.shape, CGFloat(min(1, t / 0.45)))
+      draw(it.shape, Look.still ? 1 : CGFloat(min(1, t / 0.45)))
     }
     ctx.restoreGState()
   }
 
-  private func glow(_ c: NSColor = VIOLET) {
-    let s = NSShadow()
-    s.shadowColor = c.withAlphaComponent(0.85)
-    s.shadowBlurRadius = 10
-    s.shadowOffset = .zero
-    s.set()
-  }
-
-  private func stroke(_ path: NSBezierPath, length: CGFloat, _ p: CGFloat, width: CGFloat = 3.5) {
-    NSGraphicsContext.saveGraphicsState()
-    glow()
-    VIOLET.setStroke()
-    path.lineWidth = width
+  /** the mark's colour with an edge in the panel's, so it can be seen on any page */
+  private func stroke(_ path: NSBezierPath, length: CGFloat, _ p: CGFloat, width: CGFloat = 5) {
     path.lineCapStyle = .round
     path.lineJoinStyle = .round
     if p < 1 { path.setLineDash([max(0.1, length * p), length * 2], count: 2, phase: 0) }
-    path.stroke()
-    NSGraphicsContext.restoreGraphicsState()
+    for (colour, w) in [(Look.now.panel, width + 4), (Look.now.mark, width)] { colour.setStroke(); path.lineWidth = w; path.stroke() }
   }
 
-  private func label(_ text: String, at p: CGPoint, below: Bool = false, right: Bool = false, alpha: CGFloat) {
+  private func label(_ text: String, at p: CGPoint, below: Bool = false, right: Bool = false, left: Bool = false, alpha: CGFloat) {
     guard !text.isEmpty, alpha > 0 else { return }
-    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(alpha)]
+    let attrs: [NSAttributedString.Key: Any] = [.font: Look.font(18, 600), .foregroundColor: Look.now.ink.withAlphaComponent(alpha)]
     let s = NSAttributedString(string: text, attributes: attrs)
-    let size = s.boundingRect(with: CGSize(width: 260, height: 200), options: [.usesLineFragmentOrigin]).size
+    let size = s.boundingRect(with: CGSize(width: 320, height: 240), options: [.usesLineFragmentOrigin]).size
     // below: centred under p · right: to the right of p, vertically centred (beside a line of text) · else: above-right
     var r = right
-      ? CGRect(x: p.x + 10, y: p.y - (size.height + 10) / 2, width: size.width + 18, height: size.height + 10)
-      : CGRect(x: p.x - (below ? size.width / 2 + 9 : -10), y: below ? p.y + 8 : p.y - size.height - 20, width: size.width + 18, height: size.height + 10)
+      ? CGRect(x: p.x + 10, y: p.y - (size.height + 16) / 2, width: size.width + 28, height: size.height + 16)
+      : CGRect(x: p.x - (below ? size.width / 2 + 14 : -10), y: below ? p.y + 8 : p.y - size.height - 26, width: size.width + 28, height: size.height + 16)
+    if left { r.origin = CGPoint(x: p.x - r.width - 10, y: p.y - r.height / 2) }
     let screen = CGRect(origin: origin, size: bounds.size)
     r.origin.x = min(max(r.minX, screen.minX + 4), screen.maxX - r.width - 4)
     r.origin.y = min(max(r.minY, screen.minY + 4), screen.maxY - r.height - 4)
-    let bubble = NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8)
-    INK.withAlphaComponent(0.94 * alpha).setFill()
+    let bubble = NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10)
+    Look.now.panel.withAlphaComponent(alpha).setFill()
     bubble.fill()
-    VIOLET.withAlphaComponent(alpha).setStroke()
-    bubble.lineWidth = 1.5
+    Look.now.mark.withAlphaComponent(alpha).setStroke()
+    bubble.lineWidth = 2
     bubble.stroke()
-    s.draw(with: r.insetBy(dx: 9, dy: 5), options: [.usesLineFragmentOrigin])
+    s.draw(with: r.insetBy(dx: 14, dy: 8), options: [.usesLineFragmentOrigin])
   }
 
   private func draw(_ s: Shape, _ p: CGFloat) {
@@ -159,7 +143,7 @@ final class DrawView: NSView {
       let path = NSBezierPath()
       path.move(to: CGPoint(x: s.rect.minX, y: y))
       path.curve(to: CGPoint(x: s.rect.maxX, y: y), controlPoint1: CGPoint(x: s.rect.minX + s.rect.width * 0.33, y: y + 3), controlPoint2: CGPoint(x: s.rect.minX + s.rect.width * 0.66, y: y - 2))
-      stroke(path, length: s.rect.width, p, width: 4)
+      stroke(path, length: s.rect.width, p)
       label(s.text, at: CGPoint(x: s.rect.maxX, y: s.rect.midY), right: true, alpha: textAlpha) // beside the line, never over the next one
     case "arrow":
       let a = s.from, b = s.to
@@ -175,18 +159,20 @@ final class DrawView: NSView {
         let head = NSBezierPath()
         for d in [CGFloat.pi * 0.84, -CGFloat.pi * 0.84] {
           head.move(to: b)
-          head.line(to: CGPoint(x: b.x + 16 * cos(ang + d), y: b.y + 16 * sin(ang + d)))
+          head.line(to: CGPoint(x: b.x + 20 * cos(ang + d), y: b.y + 20 * sin(ang + d)))
         }
         stroke(head, length: 40, 1)
       }
-      label(s.text, at: a, alpha: textAlpha)
+      // behind the tail, on the side the arrow comes from
+      if abs(b.y - a.y) > abs(b.x - a.x) { label(s.text, at: CGPoint(x: a.x, y: b.y < a.y ? a.y : a.y - 58), below: true, alpha: textAlpha) }
+      else if b.x < a.x { label(s.text, at: a, right: true, alpha: textAlpha) }
+      else { label(s.text, at: a, left: true, alpha: textAlpha) }
     case "label":
       if p > 0 {
-        NSGraphicsContext.saveGraphicsState()
-        glow()
-        VIOLET.setFill()
-        NSBezierPath(ovalIn: CGRect(x: s.rect.minX - 5, y: s.rect.minY - 5, width: 10, height: 10)).fill()
-        NSGraphicsContext.restoreGraphicsState()
+        for (colour, r) in [(Look.now.panel, 9.0), (Look.now.mark, 7.0)] {
+          colour.setFill()
+          NSBezierPath(ovalIn: CGRect(x: s.rect.minX - r, y: s.rect.minY - r, width: 2 * r, height: 2 * r)).fill()
+        }
       }
       label(s.text, at: CGPoint(x: s.rect.minX, y: s.rect.minY), alpha: min(1, p * 1.5))
     default: break
@@ -297,12 +283,7 @@ final class PulseView: NSView {
       let grow = CGFloat(2 + 10 * k)
       let r = p.rect.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -grow, dy: -grow)
       let path = NSBezierPath(roundedRect: r, xRadius: min(12, r.height / 2), yRadius: min(12, r.height / 2))
-      path.lineWidth = 3
-      NSGraphicsContext.saveGraphicsState()
-      let sh = NSShadow(); sh.shadowColor = p.colour; sh.shadowBlurRadius = 8; sh.shadowOffset = .zero; sh.set()
-      p.colour.withAlphaComponent(0.95 * (1 - k)).setStroke()
-      path.stroke()
-      NSGraphicsContext.restoreGraphicsState()
+      for (colour, w) in [(Look.now.panel, 7.0), (p.colour, 4.0)] { colour.withAlphaComponent(1 - k).setStroke(); path.lineWidth = w; path.stroke() }
     }
     for c in cursors.values {
       let idle = now - c.last
@@ -325,8 +306,7 @@ final class PulseView: NSView {
     colour.withAlphaComponent(alpha).setFill(); arrow.fill()
     NSGraphicsContext.restoreGraphicsState()
     NSColor.white.withAlphaComponent(alpha).setStroke(); arrow.lineWidth = 1.6; arrow.stroke()
-    let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-    let text = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(alpha)])
+    let text = NSAttributedString(string: name, attributes: [.font: Look.font(15, 600), .foregroundColor: NSColor.white.withAlphaComponent(alpha)])
     let size = text.size()
     let pill = CGRect(x: p.x + 16, y: p.y + 22, width: size.width + 14, height: size.height + 6)
     let path = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
@@ -367,8 +347,19 @@ final class Pulses {
   /** the cursor layer's windows (one per screen): the previews composite them over each agent's window */
   var windowIDs: [UInt32] { layers.map { UInt32($0.window.windowNumber) } }
 
+  /** is this window the one you see at this point? Work in a window that is covered, or on another desktop, leaves no mark on yours */
+  static func seen(_ id: UInt32, at p: CGPoint) -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] // front to back
+    let top = list.first { w in
+      guard w[kCGWindowLayer as String] as? Int == 0, w[kCGWindowAlpha as String] as? Double ?? 1 > 0.05, let b = w[kCGWindowBounds as String] else { return false }
+      return CGRect(dictionaryRepresentation: b as! CFDictionary)?.contains(p) ?? false
+    }
+    return (top?[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id
+  }
+
   /** an agent acted at `rect`: its cursor glides there, and a ring ripples when it arrives */
-  func flash(_ rect: CGRect, _ colour: NSColor, agent: String = "") {
+  func flash(_ rect: CGRect, _ colour: NSColor, agent: String = "", window: UInt32 = 0) {
+    guard window == 0 || Pulses.seen(window, at: CGPoint(x: rect.midX, y: rect.midY)) else { return }
     let now = CACurrentMediaTime()
     let target = CGPoint(x: rect.midX, y: rect.midY)
     var arrive = now
@@ -396,398 +387,6 @@ final class Pulses {
   }
 }
 
-// MARK: - the agents' widgets (bottom right), each with a live preview of the window the agent works in
-
-struct AgentCard {
-  var id = "", name = "", app = "", goal = "", status = "queued", now = "", answer = "", reason = ""
-  var colour = VIOLET
-  var seconds = 0.0
-  var windowId: UInt32 = 0
-  var startedAt: CFTimeInterval? // when this overlay first saw it running (the clock ticks between server updates)
-}
-
-func colour(hex: String) -> NSColor {
-  var v: UInt64 = 0
-  Scanner(string: hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))).scanHexInt64(&v)
-  return NSColor(srgbRed: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
-}
-
-/** live pictures of the agents' windows (ScreenCaptureKit: works for covered windows; needs Screen Recording) */
-final class Previews {
-  private var content: SCShareableContent?
-  private var contentAt: CFTimeInterval = 0
-  private var busy = Set<UInt32>()
-  private var asked = false
-  var allowed: Bool { CGPreflightScreenCaptureAccess() }
-
-  /** macOS asks once: System Settings › Privacy & Security › Screen Recording › Stage Overlay */
-  func askOnce() {
-    guard !asked, !allowed else { return }
-    asked = true
-    CGRequestScreenCaptureAccess()
-  }
-
-  /** the windows composited over each agent's window in its preview (the cursor layer, in recording mode) */
-  var overlayIDs: () -> [UInt32] = { [] }
-
-  func capture(_ id: UInt32, width: CGFloat, done: @escaping (NSImage?) -> Void) {
-    guard id != 0, allowed, !busy.contains(id) else { return }
-    guard #available(macOS 14.0, *) else { return }
-    busy.insert(id)
-    let cached = CACurrentMediaTime() - contentAt < 3 ? content : nil
-    let extras = RECORDING ? Set(overlayIDs()) : [] // our windows can only be captured in recording mode
-    Task.detached {
-      var list = cached
-      if list == nil { list = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) }
-      var image: NSImage?
-      if let w = list?.windows.first(where: { $0.windowID == id }), w.frame.width > 0 {
-        let cfg = SCStreamConfiguration()
-        let scale: CGFloat = 2
-        cfg.width = Int(width * scale)
-        cfg.height = Int(width * scale * w.frame.height / w.frame.width)
-        cfg.showsCursor = false
-        // the agent's window with the agents' cursors on top (other apps' windows left out, so a covered window
-        // still shows), cropped to the window; without the cursor layer, just the window
-        var filter = SCContentFilter(desktopIndependentWindow: w)
-        let layer = (list?.windows ?? []).filter { extras.contains($0.windowID) }
-        if !layer.isEmpty, let d = list?.displays.first(where: { $0.frame.intersects(w.frame) }) {
-          filter = SCContentFilter(display: d, including: [w] + layer)
-          cfg.sourceRect = CGRect(x: w.frame.minX - d.frame.minX, y: w.frame.minY - d.frame.minY, width: w.frame.width, height: w.frame.height)
-        }
-        if let cg = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) {
-          image = NSImage(cgImage: cg, size: NSSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale))
-        }
-      }
-      DispatchQueue.main.async {
-        if cached == nil, let list { self.content = list; self.contentAt = CACurrentMediaTime() }
-        self.busy.remove(id)
-        done(image)
-      }
-    }
-  }
-}
-
-final class DockView: NSView {
-  var cards: [AgentCard] = []
-  var thumbs: [UInt32: NSImage] = [:]
-  var showPreviews = true
-  var previewsAllowed = true
-  var columns = 1
-  var thumbH: CGFloat = 0
-  override var isFlipped: Bool { true }
-  static let W: CGFloat = 300, TEXT_H: CGFloat = 70, GAP: CGFloat = 8
-  var cardH: CGFloat { DockView.TEXT_H + (thumbH > 0 ? thumbH + 8 : 0) }
-
-  /** where card i goes: rows fill left to right, the grid hugs the bottom-right corner */
-  func rect(_ i: Int) -> CGRect {
-    CGRect(x: CGFloat(i % columns) * (DockView.W + DockView.GAP), y: CGFloat(i / columns) * (cardH + DockView.GAP), width: DockView.W, height: cardH)
-  }
-
-  override func draw(_ dirty: NSRect) {
-    NSColor.clear.setFill()
-    dirty.fill(using: .copy)
-    let t = CACurrentMediaTime()
-    for (i, c) in cards.enumerated() {
-      let r = rect(i)
-      let accent = c.status == "failed" ? RUST : c.colour
-      let card = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
-      INK.setFill(); card.fill()
-      accent.withAlphaComponent(0.85).setStroke(); card.lineWidth = 1.2; card.stroke()
-
-      // the agent's colour dot: breathing while it works
-      let running = c.status == "running"
-      let d: CGFloat = running ? 10 + 2.5 * CGFloat(sin(t * 5)) : 10
-      let dot = CGRect(x: r.minX + 18 - d / 2, y: r.minY + 18 - d / 2, width: d, height: d)
-      NSGraphicsContext.saveGraphicsState()
-      let sh = NSShadow(); sh.shadowColor = c.colour; sh.shadowBlurRadius = running ? 8 : 3; sh.shadowOffset = .zero; sh.set()
-      c.colour.setFill(); NSBezierPath(ovalIn: dot).fill()
-      NSGraphicsContext.restoreGraphicsState()
-
-      let white = NSColor.white, dim = NSColor.white.withAlphaComponent(0.55)
-      let bold = NSFont.systemFont(ofSize: 13, weight: .semibold), small = NSFont.systemFont(ofSize: 11.5), mono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-      let title = NSMutableAttributedString(string: c.name, attributes: [.font: bold, .foregroundColor: white])
-      title.append(NSAttributedString(string: "  ·  \(c.app)", attributes: [.font: small, .foregroundColor: dim]))
-      title.draw(at: CGPoint(x: r.minX + 30, y: r.minY + 9))
-
-      let secs = running ? (c.startedAt.map { t - $0 } ?? c.seconds) : c.seconds
-      let badge: String
-      switch c.status {
-      case "running": badge = String(format: "%.0f s", secs)
-      case "done": badge = String(format: "✓  %.1f s", secs)
-      case "failed": badge = "✕  stopped"
-      default: badge = "waiting"
-      }
-      let b = NSAttributedString(string: badge, attributes: [.font: mono, .foregroundColor: c.status == "done" ? MOSS : c.status == "failed" ? RUST : dim])
-      b.draw(at: CGPoint(x: r.maxX - 14 - b.size().width, y: r.minY + 10))
-
-      let line = { (text: String, y: CGFloat, colour: NSColor) in
-        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
-        NSAttributedString(string: text, attributes: [.font: small, .foregroundColor: colour, .paragraphStyle: p])
-          .draw(in: CGRect(x: r.minX + 14, y: r.minY + y, width: r.width - 28, height: 16))
-      }
-      line(c.goal, 30, dim)
-      let now = c.status == "done" ? (c.answer.isEmpty ? "Done" : "→ \(c.answer)") : c.status == "failed" ? (c.reason.isEmpty ? "Couldn't finish" : c.reason) : (c.now.isEmpty ? (running ? "working" + String(repeating: ".", count: Int(t * 3) % 4) : "waiting for its turn") : c.now)
-      line(now, 47, c.status == "done" ? white : c.status == "failed" ? RUST : white.withAlphaComponent(0.85))
-
-      // the live preview of the agent's window
-      guard thumbH > 0 else { continue }
-      let box = CGRect(x: r.minX + 10, y: r.minY + DockView.TEXT_H, width: r.width - 20, height: thumbH)
-      NSGraphicsContext.saveGraphicsState()
-      NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).addClip()
-      NSColor.black.withAlphaComponent(0.45).setFill(); box.fill()
-      if let img = thumbs[c.windowId] {
-        // fit the whole window in the box, centred
-        let k = min(box.width / img.size.width, box.height / img.size.height)
-        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
-        let at = CGRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2, width: size.width, height: size.height)
-        img.draw(in: at, from: .zero, operation: .sourceOver, fraction: c.status == "running" ? 1 : 0.85, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
-      } else {
-        let msg = previewsAllowed ? (c.windowId == 0 ? "opening the window…" : "") : "allow Screen Recording for Stage Overlay to see this window"
-        let p = NSMutableParagraphStyle(); p.alignment = .center
-        NSAttributedString(string: msg, attributes: [.font: small, .foregroundColor: dim, .paragraphStyle: p])
-          .draw(with: box.insetBy(dx: 16, dy: box.height / 2 - 16), options: [.usesLineFragmentOrigin])
-      }
-      NSGraphicsContext.restoreGraphicsState()
-      accent.withAlphaComponent(0.35).setStroke()
-      let frameLine = NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8); frameLine.lineWidth = 1; frameLine.stroke()
-    }
-  }
-}
-
-final class Dock {
-  private let window: NSWindow
-  private let view = DockView()
-  private let previews = Previews()
-  private var runId = ""
-  private var timer: Timer?
-  private var hideAt: CFTimeInterval?
-  private var shotAt: [UInt32: CFTimeInterval] = [:]
-  private var finalShot = Set<UInt32>()
-  func askForPreviews() { previews.askOnce() }
-  func composite(_ ids: @escaping () -> [UInt32]) { previews.overlayIDs = ids }
-  var showPreviews: Bool {
-    get { view.showPreviews }
-    set { view.showPreviews = newValue; if !view.cards.isEmpty { layout() } }
-  }
-
-  init() {
-    window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = false
-    window.ignoresMouseEvents = true // never in the way of a click
-    window.level = .statusBar
-    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    window.sharingType = SHARING
-    window.contentView = view
-  }
-
-  /** the server's view of the latest run: {runId, running, tasks: [...]} */
-  func update(_ m: [String: Any]) {
-    let id = m["runId"] as? String ?? ""
-    let running = m["running"] as? Bool ?? false
-    let tasks = m["tasks"] as? [[String: Any]] ?? []
-    if id != runId {
-      runId = id
-      view.cards = []
-      view.thumbs = [:]
-      shotAt = [:]
-      finalShot = []
-      if !running { hide(); return } // a run that was already over when we connected isn't shown again
-    }
-    let old = Dictionary(uniqueKeysWithValues: view.cards.map { ($0.id, $0) })
-    view.cards = tasks.map { d in
-      var c = AgentCard()
-      c.id = d["id"] as? String ?? ""
-      c.name = d["name"] as? String ?? "Agent"
-      c.app = d["app"] as? String ?? ""
-      c.goal = d["goal"] as? String ?? ""
-      c.status = d["status"] as? String ?? "queued"
-      c.now = d["now"] as? String ?? ""
-      c.answer = (d["answer"] as? String ?? "").replacingOccurrences(of: "\n", with: " ")
-      c.reason = d["reason"] as? String ?? ""
-      c.colour = colour(hex: d["colour"] as? String ?? "#2bb39a")
-      c.seconds = (d["seconds"] as? NSNumber)?.doubleValue ?? 0
-      c.windowId = (d["windowId"] as? NSNumber)?.uint32Value ?? 0
-      c.startedAt = old[c.id]?.startedAt ?? (c.status == "running" ? CACurrentMediaTime() - c.seconds : nil)
-      return c
-    }
-    if view.cards.isEmpty { hide(); return }
-    layout()
-    hideAt = running ? nil : CACurrentMediaTime() + 20 // results stay readable, then the widgets go
-    window.alphaValue = 1
-    window.orderFrontRegardless()
-    start()
-  }
-
-  /** a grid in the bottom-right corner: 1 column for up to 3 agents, then 2, then 3; previews shrink to fit */
-  private func layout() {
-    guard let screen = NSScreen.screens.first else { return }
-    let vf = screen.visibleFrame // above the Dock, below the menu bar
-    let n = view.cards.count
-    view.columns = n <= 3 ? 1 : n <= 6 ? 2 : 3
-    let rows = Int(ceil(Double(n) / Double(view.columns)))
-    let room = (vf.height - 32 - CGFloat(rows - 1) * DockView.GAP) / CGFloat(rows) - DockView.TEXT_H - 8
-    view.thumbH = view.showPreviews ? min(165, room) : 0
-    if view.thumbH < 60 { view.thumbH = 0 }
-    let w = CGFloat(view.columns) * DockView.W + CGFloat(view.columns - 1) * DockView.GAP
-    let h = CGFloat(rows) * view.cardH + CGFloat(rows - 1) * DockView.GAP
-    window.setFrame(CGRect(x: vf.maxX - w - 16, y: vf.minY + 16, width: w, height: h), display: true)
-    view.frame = CGRect(origin: .zero, size: window.frame.size)
-    view.needsDisplay = true
-  }
-
-  private func hide() {
-    timer?.invalidate(); timer = nil
-    hideAt = nil
-    view.cards = []
-    view.thumbs = [:]
-    window.orderOut(nil)
-  }
-
-  /** a fresh picture of each working agent's window about once a second, and a last one when it finishes */
-  private func refreshPreviews() {
-    guard view.thumbH > 0 else { return }
-    view.previewsAllowed = previews.allowed
-    let now = CACurrentMediaTime()
-    for c in view.cards where c.windowId != 0 {
-      let finished = c.status == "done" || c.status == "failed"
-      if finished && finalShot.contains(c.windowId) { continue }
-      if now - (shotAt[c.windowId] ?? 0) < (finished ? 0.3 : RECORDING ? 0.35 : 1.0) { continue }
-      shotAt[c.windowId] = now
-      if finished { finalShot.insert(c.windowId) }
-      let id = c.windowId
-      previews.capture(id, width: DockView.W - 20) { [weak self] img in
-        guard let self, let img else { return }
-        self.view.thumbs[id] = img
-        self.view.needsDisplay = true
-      }
-    }
-  }
-
-  private func start() {
-    guard timer == nil else { return }
-    let t = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
-      guard let self else { return }
-      if let h = self.hideAt {
-        let left = h - CACurrentMediaTime()
-        if left <= 0 { self.hide(); return }
-        if left < 1 { self.window.alphaValue = left } // fade out over the last second
-      }
-      self.refreshPreviews()
-      self.view.needsDisplay = true
-    }
-    RunLoop.main.add(t, forMode: .common)
-    timer = t
-  }
-}
-
-// MARK: - the buddy next to the cursor
-
-final class BuddyView: NSView {
-  var state = "idle" // idle | listening | thinking | answer | error
-  var text = ""
-  override var isFlipped: Bool { true }
-
-  static let font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
-  static func bubbleSize(_ text: String) -> CGSize {
-    guard !text.isEmpty else { return .zero }
-    let s = NSAttributedString(string: text, attributes: [.font: font])
-    let r = s.boundingRect(with: CGSize(width: 300, height: 400), options: [.usesLineFragmentOrigin])
-    return CGSize(width: ceil(r.width) + 22, height: ceil(r.height) + 14)
-  }
-
-  override func draw(_ dirty: NSRect) {
-    NSColor.clear.setFill()
-    dirty.fill(using: .copy)
-    let t = CACurrentMediaTime()
-    let pulse = state == "listening" ? 1 + 0.25 * sin(t * 8) : 1
-    let colour = state == "listening" ? RUST : state == "error" ? RUST : VIOLET
-    let d = 12 * pulse
-    let dot = CGRect(x: 14 - d / 2, y: 14 - d / 2, width: d, height: d)
-    NSGraphicsContext.saveGraphicsState()
-    let sh = NSShadow(); sh.shadowColor = colour.withAlphaComponent(0.9); sh.shadowBlurRadius = 8; sh.shadowOffset = .zero; sh.set()
-    colour.withAlphaComponent(state == "idle" ? 0.75 : 1).setFill()
-    NSBezierPath(ovalIn: dot).fill()
-    NSGraphicsContext.restoreGraphicsState()
-    NSColor.white.withAlphaComponent(0.9).setStroke()
-    let ring = NSBezierPath(ovalIn: dot); ring.lineWidth = 1.5; ring.stroke()
-
-    var shown = text
-    if state == "thinking" { shown = text + String(repeating: ".", count: Int(t * 3) % 4) }
-    let size = BuddyView.bubbleSize(shown)
-    guard size != .zero else { return }
-    let r = CGRect(x: 28, y: 4, width: size.width, height: size.height)
-    let b = NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10)
-    INK.setFill(); b.fill()
-    colour.withAlphaComponent(0.9).setStroke(); b.lineWidth = 1.2; b.stroke()
-    NSAttributedString(string: shown, attributes: [.font: BuddyView.font, .foregroundColor: NSColor.white]).draw(with: r.insetBy(dx: 11, dy: 7), options: [.usesLineFragmentOrigin])
-  }
-}
-
-final class Buddy {
-  let window: NSPanel
-  let view = BuddyView()
-  var following = true
-  var hiddenWhenIdle = false
-  private var flyTarget: CGPoint? // global top-left point
-
-  init() {
-    window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 40, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.isOpaque = false
-    window.backgroundColor = .clear
-    window.hasShadow = false
-    window.ignoresMouseEvents = true
-    window.level = .screenSaver
-    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    window.sharingType = SHARING
-    window.contentView = view
-    window.orderFrontRegardless()
-  }
-
-  func set(_ state: String, _ text: String = "") {
-    view.state = state
-    view.text = text
-    layout()
-    view.needsDisplay = true
-  }
-
-  private var size: CGSize {
-    let b = BuddyView.bubbleSize(view.state == "thinking" ? view.text + "..." : view.text)
-    return CGSize(width: max(30, 30 + b.width + 4), height: max(30, b.height + 10))
-  }
-
-  /** the dot's centre goes to `p` (global top-left point) */
-  private func frame(dotAt p: CGPoint) -> CGRect {
-    let s = size
-    let c = cocoa(p)
-    return CGRect(x: c.x - 14, y: c.y + 14 - s.height, width: s.width, height: s.height)
-  }
-
-  func layout() {
-    let target = flyTarget ?? { let m = topLeft(NSEvent.mouseLocation); return CGPoint(x: m.x + OFFSET.x, y: m.y + OFFSET.y) }()
-    window.setFrame(frame(dotAt: target), display: true)
-  }
-
-  func fly(to p: CGPoint) {
-    flyTarget = p
-    NSAnimationContext.runAnimationGroup { ctx in
-      ctx.duration = 0.55
-      ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-      window.animator().setFrame(frame(dotAt: p), display: true)
-    }
-  }
-
-  func home() { flyTarget = nil }
-
-  /** called 60 times a second */
-  func tick() {
-    window.alphaValue = hiddenWhenIdle && view.state == "idle" ? 0 : 1
-    if flyTarget == nil { layout() }
-    if view.state == "listening" || view.state == "thinking" { view.needsDisplay = true }
-  }
-}
-
 // MARK: - voice in (the sound goes to Stage, which has it written out by ElevenLabs; the Mac's own recognition runs beside it), voice out
 
 final class Listener {
@@ -800,6 +399,7 @@ final class Listener {
   private var session = 0 // each hold is one session: a late result from the last hold must not act on this one
   /** the sound of the hold, 16 kHz 16 bit mono, a tenth of a second at a time */
   var sound: ((Data) -> Void)?
+  var level: ((CGFloat) -> Void)? // how loud it is, 0 to 1
   /** every piece of sound, whoever it is for: hands-free listens to it */
   var always: ((AVAudioPCMBuffer) -> Void)?
   private var kept: [AVAudioPCMBuffer] = [] // heard before it was clear that the keys are held, not tapped
@@ -878,7 +478,13 @@ final class Listener {
 
   private func pass(_ raw: AVAudioPCMBuffer) {
     guard let sound, let out = convert(raw, to: Self.FORMAT), let p = out.int16ChannelData else { return }
-    piece.append(UnsafeBufferPointer(start: p[0], count: Int(out.frameLength)))
+    let samples = UnsafeBufferPointer(start: p[0], count: Int(out.frameLength))
+    piece.append(samples)
+    if let level, !samples.isEmpty {
+      let power = samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count)
+      let loud = CGFloat(min(1, max(0, (10 * log10(max(power, 1) / (32768 * 32768)) + 55) / 40))) // -55 dB is a quiet room, -15 a loud voice
+      DispatchQueue.main.async { level(loud) }
+    }
     if piece.count >= 3200 { sound(piece); piece = Data() }
   }
 
@@ -1054,8 +660,10 @@ final class KeyPanel: NSPanel {
 }
 
 final class TypeBox: NSObject, NSTextFieldDelegate {
-  private let panel = KeyPanel(contentRect: CGRect(x: 0, y: 0, width: 380, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+  private let panel = KeyPanel(contentRect: CGRect(x: 0, y: 0, width: 600, height: 96), styleMask: [.borderless], backing: .buffered, defer: false)
   private let field = NSTextField()
+  private let bg = NSView()
+  private let hint = NSTextField(labelWithString: "Return to send, Esc to close. Hold ⌃⌥ to say it instead.")
   var submit: ((String) -> Void)?
   var closed: (() -> Void)?
   var isOpen: Bool { panel.isVisible }
@@ -1067,29 +675,35 @@ final class TypeBox: NSObject, NSTextFieldDelegate {
     panel.level = .screenSaver
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.sharingType = SHARING
-    let bg = NSView(frame: panel.contentLayoutRect)
+    bg.frame = panel.contentLayoutRect
     bg.wantsLayer = true
-    bg.layer?.backgroundColor = INK.cgColor
-    bg.layer?.cornerRadius = 12
-    bg.layer?.borderColor = VIOLET.cgColor
-    bg.layer?.borderWidth = 1.5
-    field.frame = CGRect(x: 14, y: 9, width: 352, height: 22)
+    bg.layer?.cornerRadius = 16
+    bg.layer?.borderWidth = 2
+    field.frame = CGRect(x: 20, y: 46, width: 560, height: 32)
     field.isBordered = false
     field.drawsBackground = false
     field.focusRingType = .none
-    field.textColor = .white
-    field.font = NSFont.systemFont(ofSize: 15)
-    field.placeholderAttributedString = NSAttributedString(string: "Ask about your screen, or give the agents a job…", attributes: [.foregroundColor: NSColor.white.withAlphaComponent(0.45), .font: NSFont.systemFont(ofSize: 15)])
+    field.setAccessibilityLabel("Ask Oni")
+    hint.frame = CGRect(x: 20, y: 14, width: 560, height: 24)
+    bg.addSubview(hint)
     field.delegate = self
     bg.addSubview(field)
     panel.contentView = bg
   }
 
   func open(near p: CGPoint) {
+    let look = Look.now
+    bg.layer?.backgroundColor = look.panel.cgColor
+    bg.layer?.borderColor = look.mark.cgColor
+    field.textColor = look.ink
+    field.font = Look.font(21, 450)
+    field.placeholderAttributedString = NSAttributedString(string: "Ask about your screen, or give Oni a job", attributes: [.foregroundColor: look.ink2, .font: Look.font(21)])
+    hint.font = Look.font(15)
+    hint.textColor = look.ink2
     let c = cocoa(CGPoint(x: p.x + 20, y: p.y + 24))
     let screen = NSScreen.screens.first { $0.frame.contains(c) } ?? NSScreen.main
-    var o = CGPoint(x: c.x, y: c.y - 40)
-    if let f = screen?.visibleFrame { o.x = min(max(o.x, f.minX + 8), f.maxX - 388); o.y = min(max(o.y, f.minY + 8), f.maxY - 48) }
+    var o = CGPoint(x: c.x, y: c.y - 96)
+    if let f = screen?.visibleFrame { o.x = min(max(o.x, f.minX + 8), f.maxX - 608); o.y = min(max(o.y, f.minY + 8), f.maxY - 104) }
     panel.setFrameOrigin(o)
     field.stringValue = ""
     NSApp.activate(ignoringOtherApps: true)
@@ -1193,7 +807,7 @@ final class Link: NSObject {
   private func connected(_ port: Int) {
     guard connectedPort != port else { return }
     connectedPort = port
-    onStatus?("connected to Stage on :\(port)")
+    onStatus?("Ready")
   }
 
   private func retry() {
@@ -1201,7 +815,7 @@ final class Link: NSObject {
     socket = nil
     connectedPort = nil
     portIndex += 1
-    onStatus?("looking for Stage (run: bash stage/scripts/start.sh)…")
+    onStatus?("Not connected: Stage starts with Oni")
     DispatchQueue.main.asyncAfter(deadline: .now() + (portIndex % ports.count == 0 ? 2 : 0.2)) { [weak self] in self?.connect() }
   }
 
@@ -1233,7 +847,7 @@ final class Link: NSObject {
 
 // MARK: - the app
 
-final class App: NSObject, NSApplicationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
   let canvas = Canvas()
   let dock = Dock()
   let pulses = Pulses()
@@ -1243,7 +857,7 @@ final class App: NSObject, NSApplicationDelegate {
   let box = TypeBox()
   var link: Link!
   var status: NSStatusItem!
-  var statusLine = NSMenuItem(title: "starting…", action: nil, keyEquivalent: "")
+  var statusLine = NSMenuItem(title: "Starting", action: nil, keyEquivalent: "")
 
   var keysDown = false
   var downAt: CFTimeInterval = 0
@@ -1272,6 +886,8 @@ final class App: NSObject, NSApplicationDelegate {
     link.onStatus = { [weak self] s in self?.statusLine.title = s }
     link.onMessage = { [weak self] m in self?.handle(m) }
     link.connect()
+    listener.level = { [weak self] l in self?.buddy.hear(l) }
+    dock.stop = { [weak self] in self?.link.send(["type": "stop"]) }
     listener.sound = { [weak self] d in self?.link.send(sound: d) }
     if let i = CommandLine.arguments.firstIndex(of: "--room"), i + 1 < CommandLine.arguments.count {
       listener.room = try? AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
@@ -1299,7 +915,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     box.submit = { [weak self] t in self?.ask(t) }
-    box.closed = { [weak self] in self?.previousApp?.activate(); if self?.buddy.view.state == "idle" { self?.buddy.set("idle") } }
+    box.closed = { [weak self] in self?.previousApp?.activate(); if self?.buddy.state == "idle" { self?.buddy.set("idle") } }
     voice.done = { [weak self] in
       guard let self else { return }
       self.buddy.home()
@@ -1311,24 +927,31 @@ final class App: NSObject, NSApplicationDelegate {
     let menu = NSMenu()
     menu.addItem(statusLine)
     menu.addItem(.separator())
-    menu.addItem(NSMenuItem(title: "Ask or give a job…   (tap ⌃⌥)", action: #selector(menuAsk), keyEquivalent: ""))
-    menu.addItem(NSMenuItem(title: "Clear drawings", action: #selector(menuClear), keyEquivalent: ""))
-    menu.addItem(NSMenuItem(title: "Stop the agents", action: #selector(menuStop), keyEquivalent: ""))
-    let previewsItem = NSMenuItem(title: "Show window previews in the agents' widgets", action: #selector(menuPreviews(_:)), keyEquivalent: "")
-    previewsItem.state = UserDefaults.standard.object(forKey: "previews") as? Bool ?? true ? .on : .off
-    dock.showPreviews = previewsItem.state == .on
-    menu.addItem(previewsItem)
-    let wake = NSMenuItem(title: "Listen for “Oni” (until you say “sleep”)", action: #selector(menuWake(_:)), keyEquivalent: "")
-    wake.state = UserDefaults.standard.object(forKey: "wake") as? Bool ?? true ? .on : .off
-    wakeWanted = wake.state == .on
-    menu.addItem(wake)
-    let hide = NSMenuItem(title: "Hide the buddy when idle", action: #selector(menuHide(_:)), keyEquivalent: "")
-    menu.addItem(hide)
+    func item(_ title: String, _ action: Selector?, on: Bool? = nil) -> NSMenuItem {
+      let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+      i.target = action == #selector(NSApplication.terminate(_:)) ? nil : self
+      if let on { i.state = on ? .on : .off }
+      menu.addItem(i)
+      return i
+    }
+    let saved = UserDefaults.standard
+    wakeWanted = saved.object(forKey: "wake") as? Bool ?? true
+    dock.showPreviews = saved.object(forKey: "previews") as? Bool ?? true
+    buddy.dotWhenIdle = saved.bool(forKey: "dot")
+    _ = item("Ask or give a job (tap ⌃⌥)", #selector(menuAsk))
+    stopItem = item("Stop the work", #selector(menuStop))
+    _ = item("Clear the drawings", #selector(menuClear))
     menu.addItem(.separator())
-    menu.addItem(NSMenuItem(title: "Hold ⌃⌥ to talk · tap ⌃⌥ to type", action: nil, keyEquivalent: ""))
-    menu.addItem(NSMenuItem(title: "esc: stop talking (again: clear) · ⌥→ / ⌥←: next / back", action: nil, keyEquivalent: ""))
-    menu.addItem(NSMenuItem(title: "Quit Stage Overlay", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-    for i in menu.items where i.action != nil && i.action != #selector(NSApplication.terminate(_:)) { i.target = self }
+    _ = item("Listen for “Oni” (until you say “sleep”)", #selector(menuWake(_:)), on: wakeWanted)
+    previewsItem = item("Show the window that is worked in", #selector(menuPreviews(_:)), on: dock.showPreviews)
+    _ = item("Show a dot beside the pointer", #selector(menuDot(_:)), on: buddy.dotWhenIdle)
+    dock.picturesChanged = { [weak self] on in self?.keepPreviews(on) }
+    menu.addItem(.separator())
+    _ = item("Hold ⌃⌥ to talk, tap ⌃⌥ to type", nil)
+    _ = item("In a lesson: ⌥→ next, ⌥← back, Esc to quiet it", nil)
+    menu.addItem(.separator())
+    _ = item("Quit Stage Overlay", #selector(NSApplication.terminate(_:)))
+    menu.autoenablesItems = true
     status.menu = menu
 
     Listener.askPermission()
@@ -1343,6 +966,7 @@ final class App: NSObject, NSApplicationDelegate {
   }
 
   private var wakeWanted = false
+  private var stopItem: NSMenuItem?, previewsItem: NSMenuItem?
   @objc func menuWake(_ i: NSMenuItem) {
     wakeWanted.toggle()
     i.state = wakeWanted ? .on : .off
@@ -1383,13 +1007,20 @@ final class App: NSObject, NSApplicationDelegate {
 
   @objc func menuAsk() { begin(); openBox() }
   @objc func menuStop() { link.send(["type": "stop"]) }
-  @objc func menuPreviews(_ item: NSMenuItem) {
-    item.state = item.state == .on ? .off : .on
-    dock.showPreviews = item.state == .on
-    UserDefaults.standard.set(item.state == .on, forKey: "previews")
+  @objc func menuPreviews(_ item: NSMenuItem) { dock.showPreviews.toggle(); keepPreviews(dock.showPreviews) }
+  private func keepPreviews(_ on: Bool) {
+    previewsItem?.state = on ? .on : .off
+    UserDefaults.standard.set(on, forKey: "previews")
+    if on { dock.askForPreviews() }
   }
+  @objc func menuDot(_ i: NSMenuItem) {
+    buddy.dotWhenIdle.toggle()
+    i.state = buddy.dotWhenIdle ? .on : .off
+    UserDefaults.standard.set(buddy.dotWhenIdle, forKey: "dot")
+    if buddy.state == "idle" { buddy.set("idle") }
+  }
+  func validateMenuItem(_ i: NSMenuItem) -> Bool { i !== stopItem || dock.working }
   @objc func menuClear() { link.send(["type": "dismiss"]); lessonOn = false; silence(); canvas.clear(); buddy.home(); buddy.set("idle") }
-  @objc func menuHide(_ i: NSMenuItem) { buddy.hiddenWhenIdle.toggle(); i.state = buddy.hiddenWhenIdle ? .on : .off }
 
   // the hotkey: read the modifier keys 60 times a second (needs no permission)
   func tick() {
@@ -1452,13 +1083,13 @@ final class App: NSObject, NSApplicationDelegate {
     if !unsure { buddy.home(); idleAfter = nil }
     if listener.start(partial: { [weak self] t in
       guard let self else { return }
-      if self.heard.isEmpty && !self.unsure { self.buddy.set("listening", t.isEmpty ? "Listening…" : t) }
+      if self.heard.isEmpty && !self.unsure { self.buddy.set("listening", t) }
       if !t.isEmpty { self.link.send(["type": "partial", "text": t]) } // only used when Stage has no better words
     }) {
-      if !unsure { buddy.set("listening", "Listening…") }
+      if !unsure { buddy.set("listening") }
     } else {
       listening = false
-      buddy.set("error", "I can't hear you yet: allow Microphone and Speech Recognition for Stage Overlay in System Settings › Privacy. Tap ⌃⌥ to type instead.")
+      buddy.set("error", "I can't hear you yet. Allow Microphone and Speech Recognition for Stage Overlay in System Settings, Privacy & Security. You can tap ⌃⌥ to type instead.")
       idleAfter = CACurrentMediaTime() + 6
       keysDown = false
     }
@@ -1467,7 +1098,7 @@ final class App: NSObject, NSApplicationDelegate {
   func stopListening() {
     listening = false
     holdKind = nil
-    if !unsure { buddy.set("thinking", "One moment") }
+    if !unsure { buddy.set("thinking", heard) }
     if !heard.isEmpty { // Stage has the words, and finishes them by itself
       listener.cancel()
       ask(heard, spoken: true)
@@ -1518,12 +1149,12 @@ final class App: NSObject, NSApplicationDelegate {
   private var heard = "" // this hold's words so far, from Stage
   func ask(_ text: String, spoken: Bool = false) {
     guard link.connectedPort != nil else {
-      buddy.set("error", "Stage isn't running. Start it with: bash stage/scripts/start.sh")
+      buddy.set("error", "Stage isn't running. It starts with Oni.")
       idleAfter = CACurrentMediaTime() + 5
       return
     }
     if !text.isEmpty && !unsure { canvas.clear() } // a new question: the old drawings go
-    if !unsure { buddy.set("thinking", text.isEmpty ? "One moment" : "“\(text.prefix(60))” – thinking") }
+    if !unsure { buddy.set("thinking", text) }
     let m = topLeft(NSEvent.mouseLocation)
     link.send(["type": "ask", "text": text, "spoken": spoken, "cursor": ["x": m.x, "y": m.y]])
   }
@@ -1540,7 +1171,7 @@ final class App: NSObject, NSApplicationDelegate {
         if m["unsure"] as? Bool != true { if unsure { unsure = false; silence(); buddy.home(); idleAfter = nil }; buddy.set("listening", t) }
       }
     case "unheard":
-      if hands.awake { buddy.home(); buddy.set("listening", "Listening. Say “sleep” when you're done"); idleAfter = CACurrentMediaTime() + 4 } else { buddy.set("idle") }
+      if hands.awake { buddy.home(); buddy.set("answer", "Still listening. Say “sleep” when you're done."); idleAfter = CACurrentMediaTime() + 4 } else { buddy.set("idle") }
     case "awake":
       unsure = false
       hands.awake = true
@@ -1558,13 +1189,13 @@ final class App: NSObject, NSApplicationDelegate {
     case "answer":
       let say = m["say"] as? String ?? ""
       let shapes = (m["shapes"] as? [[String: Any]] ?? []).compactMap(Shape.init)
-      var text = say
+      var step: (at: Int, of: Int)?
       lessonOn = false
       if let st = m["step"] as? [String: Any], let i = st["index"] as? Int, let n = st["total"] as? Int {
-        text = "Step \(i + 1) of \(n): \(say)\n\n⌥→ next  ·  ⌥← back  ·  esc quiet"
+        step = (i + 1, n)
         lessonOn = true
       }
-      buddy.set("answer", text)
+      buddy.set("answer", say, step: step)
       canvas.show(shapes, fadeMs: (m["fadeMs"] as? NSNumber)?.doubleValue ?? 9000)
       if let first = shapes.first { buddy.fly(to: first.anchor) }
       answerSeq = (m["seq"] as? NSNumber)?.intValue ?? answerSeq + 1
@@ -1598,7 +1229,7 @@ final class App: NSObject, NSApplicationDelegate {
       dock.update(m)
     case "tap":
       let n = { (k: String) -> CGFloat in CGFloat((m[k] as? NSNumber)?.doubleValue ?? 0) }
-      pulses.flash(CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), colour(hex: m["colour"] as? String ?? "#2bb39a"), agent: m["agent"] as? String ?? "")
+      pulses.flash(CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), colour(hex: m["colour"] as? String ?? "#2bb39a"), agent: m["agent"] as? String ?? "", window: (m["windowId"] as? NSNumber)?.uint32Value ?? 0)
     case "clear":
       lessonOn = false; silence(); canvas.clear(); buddy.home(); buddy.set("idle")
     case "error":
@@ -1614,6 +1245,7 @@ final class App: NSObject, NSApplicationDelegate {
   static let delegate = App()
   static func main() {
     let app = NSApplication.shared
+    if let i = CommandLine.arguments.firstIndex(of: "--pictures"), i + 1 < CommandLine.arguments.count { return Pictures.take(CommandLine.arguments[i + 1]) }
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     app.run()

@@ -664,3 +664,10 @@ test("/api/shot: an unknown app, a missing app, a locked screen and a window tha
   expect((await shot("Notes")).json.locked).toBe(true);
   locked = false;
 });
+
+test("the panel's script finds every element that it uses (a missing one stopped the whole page once)", async () => {
+  const page = await Bun.file(join(import.meta.dir, "..", "viewer", "index.html")).text();
+  const used = new Set([...page.matchAll(/\$\("([\w-]+)"\)/g)].map((m) => m[1]!));
+  expect(used.size).toBeGreaterThan(8);
+  expect([...used].filter((id) => !page.includes(`id="${id}"`))).toEqual([]);
+});

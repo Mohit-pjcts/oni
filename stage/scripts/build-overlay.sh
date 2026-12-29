@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Build Stage's overlay (overlay/Overlay.swift: Onstage's voice and drawings, Backstage's agent widgets) into a menu-bar app:
+# Build Stage's overlay (overlay/*.swift: Onstage's voice and drawings, Backstage's card) into a menu-bar app:
 #   overlay/build/Stage Overlay.app
 # A real app bundle is needed so macOS can ask for Microphone + Speech Recognition permission (hold ⌃⌥ to talk), and
 # Screen Recording (the live previews of the agents' windows in their widgets).
 # The bundle is signed ad hoc; after a rebuild macOS may ask for those permissions again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP="overlay/build/Stage Overlay.app"
+APP="${1:-overlay/build/Stage Overlay.app}" # another path: a build to look at, beside the one that runs
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
-swiftc -O -swift-version 5 -parse-as-library overlay/Overlay.swift overlay/Wake.swift -o "$APP/Contents/MacOS/StageOverlay" \
-  -framework AppKit -framework AVFoundation -framework Speech -framework NaturalLanguage -framework ScreenCaptureKit -framework CoreAudio -framework AudioToolbox
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp ../dashboard/src/assets/fonts/commissioner-latin-full-normal.woff2 "$APP/Contents/Resources/commissioner.woff2" # Oni's type (OFL)
+swiftc -O -swift-version 5 -parse-as-library overlay/*.swift -o "$APP/Contents/MacOS/StageOverlay" \
+  -framework AppKit -framework SwiftUI -framework AVFoundation -framework Speech -framework NaturalLanguage -framework ScreenCaptureKit -framework CoreAudio -framework AudioToolbox
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

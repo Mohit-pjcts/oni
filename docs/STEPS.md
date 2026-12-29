@@ -1970,3 +1970,23 @@ address, and its messages, approvals and files were unchanged. That was the seco
   replaced by a test run.
 - On GitHub the tests get the flat map. Its machine has no graphics hardware, so drawing the city took all of its time and seven tests ran out of it.
   The city itself is tested on the Mac: 33 of 33. A slow unit test for the traffic has more time there as well.
+
+## 131. Stage looks like Oni, and its card can be used (2026-12-29)
+
+Mohit asked for a better Stage. What it put on the screen still had the violet of the first dashboard, 11 to 13 point type, answers cut off after one line, and
+nothing to press: a job could only be stopped from the menu bar.
+
+- The card, the bubble beside the pointer, the marks and the box to type in use Oni's colours and type, light or dark with the Mac, at 15 points and up.
+  Marks have an edge instead of a glow, so they can be seen on any page.
+- The card has Stop, Close and Copy answer, shows the answer in full, and can be dragged to another corner. It does not become the front window: a click counts
+  without that. The pointer on it keeps it there.
+- The bubble stands still while there is something to read and stays whole on the screen. The dot that always followed the pointer is off; the menu has it.
+  The bars beside "Listening" move with the voice, so it can be seen that the microphone hears.
+- No ring on the screen for a press in a window that is covered or on another desktop.
+- The panel page had been broken since 24 December: step 125 took out a button and left the line that used it, so the page stopped before it showed any job. It is
+  rewritten, and a test now looks for every element that its script uses.
+- `StageOverlay --pictures` draws every state into files, so the look can be checked while Mohit works on the Mac. Astra reviewed those pictures: smaller window
+  picture that opens on a click, no coloured dots beside the apps (red read as a failure), a stronger current step.
+
+Live: two jobs in Brave with the new card; Terminal stayed the front app from start to end. Stop, Hide window and dragging were tested in a copy off the screen, not by hand.
+The strip in the dashboard stays away: it went when Mohit asked for the morning's version back.

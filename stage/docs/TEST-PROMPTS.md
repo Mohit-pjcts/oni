@@ -64,7 +64,7 @@ Build once with `bash scripts/build-overlay.sh`, then `bun run start`, which als
 
 | # | Say or type | Expected |
 |---|---|---|
-| V1 | "Clear the calculator and compute 128 times 37" | routed to the agents in code; "On it."; a Mint widget bottom right; then "128 times 37 is 4,736." (~14 s) |
-| V2 | "Compute 45 times 12 in Calculator, and in TextEdit write 'Results coming soon', and in Safari find the population of Hong Kong" | three widgets (Mint, Red, Blue) with live steps; "In Calculator: 45 times 12 is 540. TextEdit is done. In Safari: …" |
-| V3 | "In Safari find how tall Lion Rock in Hong Kong is", then "stop" while it works | "Stopping the agents."; the widget turns red "stopped by the user" within ~1.5 s |
+| V1 | "Clear the calculator and compute 128 times 37" | routed to the agents in code; "On it."; a card bottom right; then "128 times 37 is 4,736." (~14 s) |
+| V2 | "Compute 45 times 12 in Calculator, and in TextEdit write 'Results coming soon', and in Safari find the population of Hong Kong" | one card with three jobs with live steps; "In Calculator: 45 times 12 is 540. TextEdit is done. In Safari: …" |
+| V3 | "In Safari find how tall Lion Rock in Hong Kong is", then "stop" while it works | "Stopping the agents."; the card says "Stopped" within ~1.5 s |
 | V4 | "What does the button with the plus and minus do?" (Calculator in front) | routed to explain mode: it rings the ± key and explains it |

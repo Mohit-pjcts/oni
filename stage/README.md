@@ -235,11 +235,13 @@ Hold **Control + Option** and talk, or tap it and type. **Every request goes hot
 
 **The local router (fallback).** A job (it starts with an action, "open", "compute", "write", "find", "organise", "play"…, or names an app as the place: "in Calculator") **starts the agents**; a question about the screen ("how do I…", "what does this do") goes to Onstage. Clear cases are decided by code in 0 ms (`src/router.ts`); an unclear one goes to Oni (about 1 s), and when Oni isn't sure it's treated as a question: explaining never changes anything, acting does.
 
-Backstage says "On it.", a **widget for each agent** appears in the bottom-right corner (its colour, its app, what it is doing right now, a running clock), and when they finish it reads the results out ("In Calculator: 45 times 12 is 540. …") and shows them on the widgets. Say **stop** to stop them (or use the menu-bar icon).
+Backstage says "On it." and a **card** appears in the bottom-right corner: for each app what was asked, what is being done, a clock, and the answer in full (or what went wrong). When it is finished the answer is read out in a sentence or two.
 
-Each widget also shows a **live preview of the window its agent is working in** (about once a second, even when that window is covered by others), in a grid that grows to 2 or 3 columns for 4–9 agents. The previews use ScreenCaptureKit and need **Screen Recording** for Stage Overlay (macOS asks the first time; until then the widget says so). The menu-bar icon can turn previews off.
-
-The widgets never take clicks and are never in screenshots. Results stay for 15 seconds, then the widgets fade. Runs started from the web panel get widgets too.
+* **Stop**, **Close** and **Copy answer** are buttons on the card. Drag the card to any corner of any screen: it stays there from then on.
+* While an app is worked in, the card shows a **picture of its window**, about once a second, even when it is covered. Click the picture to see all of it, **Hide window** to do without. macOS asks once for Screen Recording for Stage Overlay; with three jobs or more at once there are no pictures.
+* An answer leaves after 20 seconds, a failure after a minute, neither while the pointer is on the card.
+* The card never becomes the front window and is never in a screenshot. Rings show where something was pressed only when that window is the one you see there: work in a covered window or on another desktop leaves no mark on yours.
+* Everything wears Oni's colours and type, light or dark with the Mac. `StageOverlay --pictures <folder>` (in `overlay/build/Stage Overlay.app/Contents/MacOS`) draws every state into pictures, with nothing on the screen.
 
 ## Onstage: it sees your screen when you ask, and draws on it
 
@@ -329,7 +331,7 @@ Measured on a 10-file sandbox (October, with the paid classifier):
   * Lookup questions ("tell me…") may use what is already on screen.
 * **Background first, foreground only as a counted fallback.**
   * Some apps refuse background typing, such as Electron text fields like the Claude app, or apps with several windows.
-  * Then the agent retries once with a brief foreground step, and the panel shows "⚠ N foreground steps" on that agent.
+  * Then the agent retries once with a brief foreground step.
   * Disable it with `allowForeground: false`.
 * **Slow apps.** If reading a window runs out of time (for example Notes with hundreds of notes), the agent re-reads only the top levels of the window. That took 3.8 s on Notes, against more than 10 s for a full read.
 * **Websites open without the keyboard.** The planner uses an `open_url` step instead of typing into the address bar.
@@ -353,7 +355,7 @@ Measured on a 10-file sandbox (October, with the paid classifier):
 
 ## Layout
 
-* `overlay/Overlay.swift`: the overlay (hotkey, buddy, drawings, voice, agent widgets); `src/router.ts`: job or question; `src/explain.ts`: capture, the question, snapping to exact frames, lessons; `src/voice.ts`: ElevenLabs voice; `src/results.ts`: agents' answers for widgets and voice
+* `overlay/Overlay.swift`: the overlay (hotkey, drawings, voice), `Cards.swift` the card, `Bubble.swift` the bubble beside the pointer, `Look.swift` colours and type, `Pictures.swift` pictures of all of it; `src/router.ts`: job or question; `src/explain.ts`: capture, the question, snapping to exact frames, lessons; `src/voice.ts`: ElevenLabs voice; `src/results.ts`: agents' answers for widgets and voice
 
 ```
 src/manager.ts    dispatcher (command → tasks) and the agent manager (one coloured agent per app, in parallel)

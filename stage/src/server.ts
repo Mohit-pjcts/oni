@@ -322,7 +322,7 @@ export function startPanel(port = Number(process.env.PORT ?? 3000), token = "", 
   driver.cuaCursors = cuaLook;
   driver.onAction = (n) => {
     if (cuaLook && n.via === "cua") return;
-    toOverlays({ type: "tap", agent: cuaLook ? "" : agentLabel(n.agent), colour: AGENT_COLOURS[n.agent] ?? "#2bb39a", kind: n.kind, via: n.via, x: n.frame.x, y: n.frame.y, w: n.frame.w, h: n.frame.h });
+    toOverlays({ type: "tap", agent: cuaLook ? "" : agentLabel(n.agent), colour: AGENT_COLOURS[n.agent] ?? "#2bb39a", kind: n.kind, via: n.via, x: n.frame.x, y: n.frame.y, w: n.frame.w, h: n.frame.h, windowId: n.windowId ?? 0 }); // no mark where that window cannot be seen
   };
 
   /** the agents' widgets: the latest run's tasks */
