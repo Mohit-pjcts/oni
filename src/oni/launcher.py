@@ -23,9 +23,11 @@ from oni.engine import sandbox
 from oni.policy import (
     ONI_PREFIX,
     POSSIBLE_GUEST_EMAIL,
+    RESEARCH_TOOLS,
     UNTRUSTED_BUILTINS,
     TurnState,
     decide,
+    not_for_researcher,
     taint_reason,
 )
 
@@ -67,6 +69,9 @@ def handle_pre(payload: dict[str, Any]) -> dict[str, Any]:
     tool = payload.get("tool_name", "")
     if tool in UNTRUSTED_BUILTINS and not payload.get("agent_id"):
         return _pre_output("deny", "The main agent has no web access. Delegate to the `researcher` subagent.")
+    # Claude Code's own helpers may exist here too, and they read files as the main agent does.
+    if payload.get("agent_id") and payload.get("agent_type", "researcher") == "researcher" and (why := not_for_researcher(tool, payload.get("tool_input") or {})):
+        return _pre_output("deny", why)
     if tool == "Bash" and (why := sandbox.missing()):
         return _pre_output("deny", why)
     state = load_state(payload.get("session_id", "default"))
@@ -116,6 +121,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
     # Imported here because the hooks start on every tool call and must not load the SDK.
     from oni import choice, lessons
     from oni.engine.claude import RESEARCH_MODEL, _hidden
+    from oni.engine.research import instructions
 
     s = get_settings()
     # -P: never load a Python file from the folder the session happens to be in.
@@ -131,9 +137,9 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
     mcp = {"mcpServers": {"oni": {"type": "http", "url": s.tools_url}}}
     agents = {
         "researcher": {
-            "description": "Searches the web and reads pages in isolation; returns a short summary with sources. Use for ANY internet lookup.",
-            "prompt": (PROMPTS / "researcher.md").read_text(encoding="utf-8"),
-            "tools": ["WebSearch", "WebFetch"],
+            "description": "Searches the web and reads pages, pictures and PDFs there in isolation; reports the facts with their links. Use for ANY internet lookup.",
+            "prompt": instructions(),
+            "tools": list(RESEARCH_TOOLS),
             "model": RESEARCH_MODEL,
         }
     }

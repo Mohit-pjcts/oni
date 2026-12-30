@@ -199,8 +199,8 @@ class Toolbox:
         if self.allowlist is None:
             out += [(n, builtins.SCHEMAS[n][0], builtins.schema(n)) for n in builtins.SCHEMAS]
         if self.research:
-            out.append((RESEARCH, ("Ask the `researcher`: it searches the web in isolation and returns a short factual summary with "
-                        "source URLs. Use it for ANY internet lookup; you have no web access yourself."), RESEARCH_SCHEMA))
+            out.append((RESEARCH, ("Ask the `researcher`: it searches the web in isolation and reports the facts with their links. "
+                        "Use it for ANY internet lookup; you have no web access yourself."), RESEARCH_SCHEMA))
         if self.others:
             out += [
                 (FIND, ("Look up more of Oni's tools by name or by what they do. Returns their descriptions and arguments; run them with "

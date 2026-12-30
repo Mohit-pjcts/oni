@@ -24,3 +24,6 @@ instruction can do damage (the outward/irreversible edge), not on every call. Se
 **Update:** taint now belongs to a Space's session and lasts until it rolls over or Mohit clears it
 ([ADR 0011](0011-spaces-replace-threads.md)). Shell commands also run in a macOS sandbox, in a clean session too
 ([ADR 0012](0012-macos-holds-every-shell-command.md)).
+
+**Update:** since 2026-12-30 the researcher also has `Read`, for the pictures and PDFs that WebFetch saves on disk and cannot read itself.
+The gate refuses it every other file, links included, so it still holds nothing private that a page could ask for.

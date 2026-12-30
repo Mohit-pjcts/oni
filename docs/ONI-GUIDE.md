@@ -214,7 +214,7 @@ The dashboard says "Being careful in" that Space, with the reasons, and marks it
   The tool catalogue is deliberate: a capability not named in the prompt gets refused as "I can't do that".
 - **Built-ins**: Bash, Read, Write, Edit, Glob, Grep. The main agent has **no web access**. Shell commands run in a macOS
   sandbox (section 7).
-- **Subagent**: `researcher`, with only `WebSearch` and `WebFetch`, for all internet reading (section 7).
+- **Subagent**: `researcher`, with only `WebSearch`, `WebFetch` and a `Read` that opens nothing but what WebFetch saved, for all internet reading (section 7).
 - **Hooks**: a `PreToolUse` hook denies web tools to anyone but the researcher; a `PostToolUse` hook marks taint. A
   `can_use_tool` callback asks the gate and, when needed, the approval broker.
 - **Resume**: each session's engine id is kept so turns resume cheaply with prompt caching intact.
@@ -349,9 +349,10 @@ matters. The defence lives on the *execution* side, not in trying to filter the 
 ### Layer 1: quarantine
 
 The main agent delegates web research. Anything that needs the web goes to the `researcher` subagent, which has only
-web search and fetch, no other tools, and a prompt that treats everything it reads as data. It returns a short summary
-with source URLs, never raw page text, and adds a note if a page tried to instruct it. Even if a page fully
-compromised the researcher, it has nothing to act with.
+web search and fetch, and a prompt that treats everything it reads as data. It can also open the pictures and PDFs that
+WebFetch saves on disk; the gate refuses it every other file (`policy.not_for_researcher`). It reports facts
+with their links, never raw page text, and adds a note if a page tried to instruct it. Even if a page fully
+compromised the researcher, it has nothing to act with and no private file to give away.
 
 ### Email and payment approval
 
@@ -419,7 +420,7 @@ e.g. `mcp__oni__search_vault`.
 | **runpod** (5) + **runpod_volume** (3) | pods, serverless jobs, status; network-volume ls/get/put | GPU compute |
 | **misc** (2) | `notify_me`, `list_media` | Notifications, the Media Library |
 | **built-in** (6) | Bash, Read, Write, Edit, Glob, Grep | Coding and files |
-| **researcher** | WebSearch, WebFetch | The only web access |
+| **researcher** | WebSearch, WebFetch, Read (only files WebFetch saved) | The only web access |
 
 **Tool errors are data.** A failure comes back as an ordinary result the model can read and explain, never a crash.
 
@@ -687,7 +688,7 @@ Leave `ANTHROPIC_API_KEY` empty.
 | `ONI_DASHBOARD_DIR` | The built dashboard the backend serves |
 | `ONI_MODEL`, `ONI_EFFORT` | Model and effort until you pick them in the message box (default `sonnet`, which is Sonnet 5.6, and `medium`) |
 | `ONI_FAILOVER` | `off` disables Codex failover |
-| `ONI_CODEX_MODEL`, `ONI_CODEX_RESEARCH_MODEL`, `ONI_CODEX_EFFORT` | Codex's model, its researcher's model, and its effort (default: your Codex model; medium for conversations, low otherwise) |
+| `ONI_CODEX_MODEL`, `ONI_CODEX_RESEARCH_MODEL`, `ONI_CODEX_EFFORT` | Codex's model, its researcher's model, and its effort (default: your Codex model; medium for conversations and research, low otherwise) |
 | `ONI_VOICE_MODEL` | Claude's model for Talk (default: the one picked in the message box) |
 | `ONI_JOB_RETENTION_DAYS` | Delete finished background jobs after this many days (off by default) |
 | `ONI_NOTIFY_HANDLE` | Your own iMessage handle for `notify_me`, the brief and alerts |

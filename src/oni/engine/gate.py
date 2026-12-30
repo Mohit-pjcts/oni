@@ -26,6 +26,7 @@ from oni.policy import (
     TurnState,
     changes_trusted_note,
     decide,
+    not_for_researcher,
     opens_browser,
     taint_reason,
 )
@@ -69,6 +70,8 @@ class Gate:
             return Answer.STOPPED.value
         if self.quarantined(tool, agent):
             return NO_WEB
+        if agent and (why := not_for_researcher(tool, tool_input)):
+            return why
         if tool == "Bash" and (why := sandbox.missing()):
             return why
         decision = decide(tool, tool_input, self.state)

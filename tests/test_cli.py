@@ -59,7 +59,7 @@ def test_launch_command_isolates_and_wires_the_kit(monkeypatch):
     settings = json.loads(argv[argv.index("--settings") + 1])
     assert "oni.cli hook pre" in settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     agents = json.loads(argv[argv.index("--agents") + 1])
-    assert agents["researcher"]["tools"] == ["WebSearch", "WebFetch"]
+    assert agents["researcher"]["tools"] == ["WebSearch", "WebFetch", "Read"]
     assert "You are Oni" in argv[argv.index("--append-system-prompt") + 1]
     assert argv[argv.index("--model") + 1] == "claude-sonnet-5-6" and argv[argv.index("--effort") + 1] == "medium"
     assert argv[-2:] == ["--resume", "x"]  # extra args are appended last
@@ -71,6 +71,9 @@ def test_hooks_deny_web_for_main_agent_and_allow_it_for_subagents():
     assert deny["hookSpecificOutput"]["permissionDecision"] == "deny"
     sub = handle_pre({"session_id": "s1", "tool_name": "WebFetch", "agent_id": "a1", "tool_input": {}})
     assert sub["hookSpecificOutput"]["permissionDecision"] == "allow"
+    reads = {"session_id": "s1", "tool_name": "Read", "agent_id": "a1", "tool_input": {"file_path": "/tmp/notes.txt"}}
+    assert handle_pre(reads | {"agent_type": "researcher"})["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert handle_pre(reads | {"agent_type": "Explore"})["hookSpecificOutput"]["permissionDecision"] == "allow"
 
 
 def test_hook_taint_flow_persists_across_calls():

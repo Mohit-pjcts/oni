@@ -100,12 +100,16 @@ class Guard:
 
     def problem(self, tool: str, tool_input: dict[str, Any] | None, cwd: str | None = None) -> str | None:
         """Why this built-in call must not run, or None. Oni's own tools are not built-ins: their gates stay real."""
+        from oni.policy import saved_from_web
+
         data = tool_input or {}
         here = Path(cwd) if cwd else self.root
         if tool.startswith("mcp__") or tool in HARMLESS:
             return None
         if tool in WEB_TOOLS:
             return None if self.web else "the web is not available in this session"
+        if self.web and tool == "Read" and saved_from_web(str(data.get("file_path") or "")):
+            return None  # a picture or PDF that WebFetch saved for the researcher
         if isinstance(data.get("command"), str):
             return self.shell_problem(data["command"], here)
         if not any(k in data for k in PATH_KEYS):

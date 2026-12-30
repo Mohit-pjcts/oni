@@ -48,7 +48,7 @@ from oni import choice, lessons
 from oni.activity import result_text, vault_touch, worked
 from oni.approvals import ApprovalBroker
 from oni.config import QUICK_START, Settings, engine_env, get_settings
-from oni.engine import sandbox, second_wind
+from oni.engine import research, sandbox, second_wind
 from oni.engine.base import NEW, STOPPED, TurnRequest, follow, record_user, take_carryover
 from oni.engine.gate import Gate
 from oni.engine.live import LiveProcess, LiveProcesses
@@ -56,7 +56,7 @@ from oni.engine.record import TurnRecord, close_books
 from oni.events import Event
 from oni.outage import ENGINE, OUTAGE_KINDS, RATE_LIMIT, failure_kind
 from oni.phone import action_for
-from oni.policy import ONI_PREFIX, TurnState
+from oni.policy import ONI_PREFIX, RESEARCH_TOOLS, TurnState
 from oni.protected import places
 from oni.threads import ThreadStore
 from oni.token_log import claude_use
@@ -73,7 +73,7 @@ PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 BUILTINS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "ToolSearch", "WebSearch", "WebFetch"]
 CLI_ENV = QUICK_START | {
     "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",  # Claude Code's own skills: 2,400 tokens Oni has no use for
-    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",  # the only subagent is the researcher, which has nothing but the web
+    "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",  # the only subagent is the researcher
     "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",  # nothing may outlive its turn (see pre_tool_use)
 }
 
@@ -81,6 +81,7 @@ FILING = "mcp__oni__vault_writeback"
 RESEARCH_MODEL = choice.DEFAULT_MODEL
 BACKGROUND_MODEL = "haiku"
 MAX_TURNS = 40
+MAX_MESSAGE = 64 * 1024 * 1024  # one message of the CLI: a picture or PDF that is read comes whole, and over the SDK's 1 MB the turn died
 STOP_S = 5.0  # how long Claude may take to end a stopped turn by itself before its process is ended
 # The CLI's own words when it never started a call: a tool that does not exist, or arguments that do not fit.
 BACKSTAGE = f"{ONI_PREFIX}backstage"
@@ -275,11 +276,11 @@ class ClaudeEngine:
             agents={
                 "researcher": AgentDefinition(
                     description=(
-                        "Searches the web and reads pages in isolation, then returns a short "
-                        "factual summary with source URLs. Use for ANY internet lookup."
+                        "Searches the web and reads pages, pictures and PDFs there in isolation, then reports the "
+                        "facts with their links. Use for ANY internet lookup."
                     ),
-                    prompt=_prompt("researcher.md"),
-                    tools=["WebSearch", "WebFetch"],
+                    prompt=research.instructions(),
+                    tools=list(RESEARCH_TOOLS),
                     model=RESEARCH_MODEL,
                     effort=choice.DEFAULT_EFFORT,
                     background=False,  # the turn must wait for the answer (see pre_tool_use)
@@ -287,6 +288,7 @@ class ClaudeEngine:
             },
             resume=resume,
             max_turns=MAX_TURNS,
+            max_buffer_size=MAX_MESSAGE,
             cwd=str(scratch),
             env=engine_env() | CLI_ENV | self._shell_env(),
             include_partial_messages=watched,  # nobody watches a background job write

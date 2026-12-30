@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +21,7 @@ OUTPUT_DIRS = protected.OUTPUT_DIRS
 
 # Built-in tools whose output is raw text from the open internet.
 UNTRUSTED_BUILTINS = {"WebFetch", "WebSearch"}
+RESEARCH_TOOLS = ("WebSearch", "WebFetch", "Read")  # Read: only what WebFetch saved, see not_for_researcher
 
 # oni-tools that return text written by other people. Prefix-matched after the MCP
 # namespace (`mcp__oni__`). Vault tools are deliberately absent: the Vault is trusted.
@@ -215,6 +217,23 @@ def _senders(response: Any) -> list[str]:
     return re.findall(r"(?im)^\s*\W*from\W*:\s*(.+)$", text)
 
 
+def saved_from_web(path: str, cwd: str | None = None) -> bool:
+    """True for a picture, PDF or page that WebFetch could not read itself and saved among Claude Code's own files."""
+    if not path:
+        return False
+    found = protected.real(path, cwd)
+    sessions = protected.real(str(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"))
+    return found.is_relative_to(sessions) and found.parent.name == "tool-results" and found.name.startswith("webfetch-")
+
+
+def not_for_researcher(tool_name: str, tool_input: dict[str, Any]) -> str | None:
+    """Why the researcher may not make this call, or None. It reads strangers' pages and can open any address, so a file of
+    Mohit's in its hands could end up in one."""
+    if tool_name in READ_BUILTINS and not (tool_name == "Read" and saved_from_web(str(tool_input.get("file_path") or ""))):
+        return "The researcher can only open files that WebFetch saved (…/tool-results/webfetch-…)."
+    return None
+
+
 def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: Any = None,
                  trusted: TrustedSources | None = None) -> str | None:
     """Why this tool's *result* would taint the session, or None if it would not.
@@ -245,6 +264,8 @@ def taint_reason(tool_name: str, tool_input: dict[str, Any] | None, response: An
         return f"{bare} returned text written by someone else"
     if tool_name == "Bash" and uses_network(tool_input.get("command", "")):
         return "a shell command fetched data from the network"
+    if tool_name in READ_BUILTINS and saved_from_web(str(tool_input.get("file_path") or tool_input.get("path") or "")):
+        return "a file saved from the web was read"
     return None
 
 

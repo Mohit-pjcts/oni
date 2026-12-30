@@ -11,11 +11,13 @@ import logging
 from typing import Any
 from unittest.mock import MagicMock
 
+from oni.policy import RESEARCH_TOOLS
+
 log = logging.getLogger(__name__)
 
 PREFIX = "mcp__oni__"
 BUILTINS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep"]
-SUBAGENTS: list[dict[str, Any]] = [{"id": "researcher", "label": "researcher", "tools": ["WebSearch", "WebFetch"]}]
+SUBAGENTS: list[dict[str, Any]] = [{"id": "researcher", "label": "researcher", "tools": list(RESEARCH_TOOLS)}]
 
 
 class _Recorder:

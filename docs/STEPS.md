@@ -2003,3 +2003,23 @@ so far are of this kind (21 of 27).
 - A log line carries the day of its conversation, not of the writing. That was wrong for every Space whose log waited for the usage limit.
 - One log is written at a time, so catching up on old sessions cannot replace a newer Now, and the dashboard says it once.
 - The first run covers the closed general sessions from before, about 20 short Haiku calls, once.
+
+## 133. A better researcher (2026-12-30)
+
+Mohit asked for it. The seven real research jobs so far showed where it lost: it could not read a picture or PDF although WebFetch had saved the file, it
+guessed page offsets, asked a blocked site again and again, began every follow-up from nothing, and Oni dropped its links or answered from memory.
+
+- It has `Read`, for one kind of file: what WebFetch saved (`policy.not_for_researcher`, links followed). It can open any address, so a private file in its
+  hands could end up in one. The same rule holds in the terminal session. When the main agent reads such a file, the session is now tainted; it was not before.
+- New instructions, with today's date: how deep to go, lookups in batches, the source instead of a search summary, dates and conflicts, and a report that says
+  what was only seen in a search summary and which pages need a browser. It does not try to get around a block.
+- Oni briefs it with what is known and passes on the links of the last report, looks up health, money, law and prices instead of remembering, opens the pages
+  that need a browser with Backstage, and keeps the links in its reply.
+- A picture over 1 MB ended the turn: the SDK's limit for one message is raised to 64 MB.
+- Codex's researcher gets the same instructions and thinks at medium instead of low. It still cannot open a saved file.
+
+Five questions, once each, before and after: motorcycle fees 55 s to 30 s, now read in the official PDF; library hours 81 s to 40 s; weather 16 s both; a supplement
+label 81 s to 90 s, now read from the label itself; iodine 71 s to 98 s and twice the cost, with more and better sources (measured before the last wording change).
+WebFetch still cuts very long pages and `offset` does not reach the rest, so those go to the browser.
+
+Live: the fee question and a follow-up through a separate copy of the backend, 52 s and 24 s. The step from "Needs a browser" to Backstage and Codex's side were not run live.

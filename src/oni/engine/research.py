@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import tomllib
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,12 @@ ARGS = (
 )
 TIME_S = 300
 MAX_SUMMARY = 12_000
+
+
+def instructions() -> str:
+    """The researcher's instructions, with today's date: without it, last year's page looks current."""
+    return PROMPT.read_text(encoding="utf-8").replace("{today}", datetime.now().strftime("%A %-d %B %Y"))
+
 
 Seen = Callable[[dict[str, Any]], Awaitable[None]]  # gets each finished webSearch item
 
@@ -104,14 +111,15 @@ async def _ask(app: AppServer, question: str, seen: Seen | None) -> str:
     _, config = await asyncio.gather(app.check_plan(), app.request("config/read", {"includeLayers": False}))
     servers = (config.get("config") or {}).get("mcp_servers") or {}
     thread = await app.thread({
-        "baseInstructions": PROMPT.read_text(encoding="utf-8"),
-        "developerInstructions": "Your web search opens pages too. Answer with the summary and its source URLs only.",
+        "baseInstructions": instructions(),
+        "developerInstructions": ("Your only tool is the web search, which opens pages too. There is no `Read`: a picture or PDF it cannot "
+                                  "open goes under \"Needs a browser\". Answer with the report only."),
         "sandbox": "read-only", "approvalPolicy": "never",
         # Mohit's own MCP servers would start with a normal thread; this kind needs each one named.
         "config": {"mcp_servers": {name: {"enabled": False} for name in servers}},
     })
     answer = ""
-    async for method, body in app.turn(thread, question, {"userMessage", "agentMessage", "reasoning", "webSearch"}, effort="low"):
+    async for method, body in app.turn(thread, question, {"userMessage", "agentMessage", "reasoning", "webSearch"}, effort="medium"):
         item = body.get("item") or {}
         if method != "item/completed":
             continue

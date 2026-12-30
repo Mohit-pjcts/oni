@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 
 import pytest
 from claude_agent_sdk import (
@@ -18,6 +19,7 @@ from claude_agent_sdk import (
 from oni.approvals import Answer
 from oni.engine.base import TurnRequest
 from oni.lessons import FILE, Lessons
+from oni.policy import taint_reason
 
 from .fakes import FakeClient, collect, make_engine, result
 
@@ -77,7 +79,8 @@ async def test_options_are_isolated_and_bill_the_subscription():
     assert o.setting_sources == [] and o.strict_mcp_config is True
     assert o.env["ANTHROPIC_API_KEY"] == "" and o.env["ANTHROPIC_AUTH_TOKEN"] == ""
     assert o.mcp_servers["oni"]["type"] == "http" and o.mcp_servers["oni"]["url"].endswith("/mcp")
-    assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch"}
+    assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch", "Read"}
+    assert "{today}" not in o.agents["researcher"].prompt and str(datetime.now().year) in o.agents["researcher"].prompt
     assert o.permission_mode == "default" and o.can_use_tool is not None
 
 
@@ -110,6 +113,33 @@ async def test_the_web_reader_is_told_at_once_about_a_site_that_never_opens():
     Lessons(engine.settings.data_dir / FILE).learn("The web reader cannot open `bikes.test`: use Stage for it.", "mistake", "bikes.test")
     await collect(engine, threads.create().id)
     assert outcome["news.test"] == {} and "opened with Stage" in outcome["bikes.test"]["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+async def test_the_researcher_opens_what_webfetch_saved_and_no_other_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    saved = tmp_path / "projects" / "p" / "s" / "tool-results"
+    saved.mkdir(parents=True)
+    (secret := tmp_path / "secret.txt").write_text("private")
+    (saved / "webfetch-1.pdf").write_text("a page")
+    (saved / "bash-2.txt").write_text("what a command of Oni's printed")
+    (saved / "webfetch-3.pdf").symlink_to(secret)
+    outcome = {}
+
+    async def script(options, client):
+        pre = options.hooks["PreToolUse"][0].hooks[0]
+        for name, path in {"saved": saved / "webfetch-1.pdf", "output": saved / "bash-2.txt", "link": saved / "webfetch-3.pdf", "secret": secret,
+                           "up": f"{saved}/webfetch-x/../../../../../secret.txt"}.items():
+            outcome[name] = await pre({"tool_name": "Read", "agent_id": "a1", "tool_input": {"file_path": str(path)}}, "t", None)
+        outcome["grep"] = await pre({"tool_name": "Grep", "agent_id": "a1", "tool_input": {"pattern": "x", "path": str(saved)}}, "t", None)
+        outcome["main"] = await pre({"tool_name": "Read", "tool_input": {"file_path": str(secret)}}, "t", None)
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    assert outcome.pop("saved") == {} and outcome.pop("main") == {}
+    assert len(outcome) == 5 and all(o["hookSpecificOutput"]["permissionDecision"] == "deny" for o in outcome.values())
+    # In the main agent's hands such a file is a stranger's text like any other.
+    assert taint_reason("Read", {"file_path": str(saved / "webfetch-1.pdf")}) and taint_reason("Read", {"file_path": str(secret)}) is None
 
 
 async def test_main_agent_cannot_use_the_web_but_the_researcher_can():

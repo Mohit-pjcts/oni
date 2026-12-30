@@ -54,7 +54,7 @@ flowchart TB
         gate{"Gate<br/>allow, ask or refuse"}
     end
 
-    researcher["Researcher<br/>web search and fetch, nothing else"]
+    researcher["Researcher<br/>web search and pages, no private files"]
     shell["Shell commands<br/>inside a macOS sandbox"]
 
     subgraph tools["oni-tools, an MCP server"]
