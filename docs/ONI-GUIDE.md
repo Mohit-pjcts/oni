@@ -185,6 +185,8 @@ which is the whole point: you never carry a huge window.
   session, newest first). Haiku writes the words; plain code writes the note, so a model can never touch anything else.
   It is written at rollover, after two idle hours (a ten-minute ticker checks), and on archive, and it defers while the
   5-hour window is more than 70% used, or the week more than 90%.
+- **General conversation has one too**, `System/General — Working Log.md`. Its Now keeps at most eight items: what is still open and
+  how you want things done. Answered questions, finished jobs and requests to send something are left out.
 - **The next session** starts from a preamble: Space brief, home note, working folder, Working Log "Now", and the last
   four exchanges. Older detail comes back through `search_conversations` and the Vault.
 
@@ -328,7 +330,7 @@ back* (never tool or web output), skips any session that became tainted, and may
 | Layer | Holds | Lifetime |
 |---|---|---|
 | Session context | The last few messages, verbatim | Until rollover (about 20k tokens) |
-| Working Log | Per-Space "Now" plus a dated log | Rewritten at each rollover; the log is permanent |
+| Working Log | Per-Space (and general) "Now" plus a dated log | Rewritten at each rollover; the log is permanent |
 | Lessons | Up to forty rules Oni wrote for itself, from your corrections and its own mistakes (`lessons.py`) | Until replaced, dropped or no longer needed |
 | Skills | How to do a whole job that worked before, with its script (`skills.py`): Notes in `Life/What Works/Skills` | Permanent; corrected when a step stops working, older text kept |
 | Vault | Facts, decisions, people, projects, courses | Permanent, yours, in git |
@@ -666,7 +668,7 @@ the way list prices weigh them, no price is shown, and what you use outside Oni 
 
 Nothing is deleted by itself. `ONI_JOB_RETENTION_DAYS` can clear out old background jobs; it is off unless you set it.
 
-**What the Vault holds.** Your notes, Space home notes, one Working Log per Space, `Oni — Trusted Sources.md`, the
+**What the Vault holds.** Your notes, Space home notes, one Working Log per Space and one for general conversation, `Oni — Trusted Sources.md`, the
 `Write-back Log.md`, `Inbox`, the profile note an agent reads first (`System/Profile.md`), and the diary
 (`Journal/Diary/`). The Vault is the source of truth for Spaces, trust and memory.
 

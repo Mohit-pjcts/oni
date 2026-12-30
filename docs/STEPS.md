@@ -1990,3 +1990,16 @@ nothing to press: a job could only be stopped from the menu bar.
 
 Live: two jobs in Brave with the new card; Terminal stayed the front app from start to end. Stop, Hide window and dragging were tested in a copy off the screen, not by hand.
 The strip in the dashboard stays away: it went when Mohit asked for the morning's version back.
+
+## 132. General conversation has a Working Log (2026-12-30)
+
+Every Space had one; messages that fit no Space did not. When their session was full, only the last four exchanges went on to the next, and most sessions
+so far are of this kind (21 of 27).
+
+- `System/General — Working Log.md`, written by the same code at the same moments. General is not a Space: it has no home note, and nothing can be filed there.
+- Its instructions differ, because it holds many small things instead of one topic. Three trials with the real model on a copy of the transcripts shaped them:
+  passing states (which window is open) and old items stayed, items got today's date instead of the conversation's, and a request to message someone was kept
+  like a standing order. Now: at most eight items, dated by the conversation, dropped after a week without a deadline, and never a message, call or payment to do.
+- A log line carries the day of its conversation, not of the writing. That was wrong for every Space whose log waited for the usage limit.
+- One log is written at a time, so catching up on old sessions cannot replace a newer Now, and the dashboard says it once.
+- The first run covers the closed general sessions from before, about 20 short Haiku calls, once.

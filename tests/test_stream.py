@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -202,3 +203,37 @@ async def test_idle_sessions_get_logged_once(vault: Path) -> None:
     await stream.log_idle_sessions()
     await stream.log_idle_sessions()
     assert len(calls) == 1 and working_log.read_now(vault, SpaceRegistry(vault).get("Oni")) == "- x"
+
+
+async def test_general_conversation_has_a_working_log_of_its_own(vault: Path) -> None:
+    asked: list[tuple[str, str]] = []
+
+    async def fake_ask(system, prompt):
+        asked.append((system, prompt))
+        return json.dumps({"now": f"- item {len(asked)}", "log": f"Line {len(asked)}."})
+
+    (vault / "System").mkdir(exist_ok=True)
+    (vault / "System/Guide.md").write_text("# Guide\n")
+    (vault / "Subjects").mkdir(exist_ok=True)
+    stream, engine, threads = make(vault, tokens=[30_000, 51_000, 30_000], ask=fake_ask, rollover_tokens=20_000)
+    old = threads.session_for("none")  # one from before general conversation had a log
+    threads.append(old.id, "user", "remind me about the visa")
+    threads.close_session(old.id)
+    threads._conn.execute("UPDATE threads SET updated_at=? WHERE id=?", (datetime(2026, 12, 3, 12).timestamp(), old.id))
+    q = stream.watch()
+    await stream.log_idle_sessions()
+    await stream.log_idle_sessions()
+    note = vault / "System/General — Working Log.md"
+    assert len(asked) == 1 and "2026-12-03: Line 1." in note.read_text()  # dated when it was said, not when it was logged
+    assert "belongs to no topic" in asked[0][0] and "[[" not in note.read_text()
+    assert [(e["type"], e["space"]) for e in [q.get_nowait() for _ in range(q.qsize())]] == [("working_log", "none")]
+
+    for text in ("hello", "and then"):
+        await stream.submit(text)
+        await drain(stream)
+    await asyncio.sleep(0.05)
+    assert threads.open_session("none") is None and "- item 1" in asked[1][1]  # full: closed, and the log goes on from the last one
+    await stream.submit("next day")
+    await drain(stream)
+    assert "Working Log, Now:\n- item 2" in engine.requests[-1].preamble
+    assert SpaceRegistry(vault).get("General") is None  # not a Space: nothing can be filed there

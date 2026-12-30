@@ -124,6 +124,7 @@ class SpaceStream:
         self._session_space: dict[str, str] = {}
         self._relay: asyncio.Task | None = None
         self._log_tasks: set[asyncio.Task] = set()
+        self._logging = asyncio.Lock()  # one Working Log at a time
 
     # ---- watchers -----------------------------------------------------------------------------
 
@@ -498,7 +499,10 @@ class SpaceStream:
             if now := working_log.read_now(self.settings.vault_dir, found):
                 parts.append(f"Working Log, Now:\n{now}")
         else:
-            parts.append("This message is not filed under any Space.")
+            log_note = working_log.general(self.settings.vault_dir)
+            parts.append(f"This message is not filed under any Space. General conversation has a Working Log too: `{log_note.working_log}`.")
+            if now := working_log.read_now(self.settings.vault_dir, log_note):
+                parts.append(f"Working Log, Now:\n{now}")
         recent = [m for m in self.threads.recent_exchanges(space, PREAMBLE_TURNS) if m.id != exclude]
         if any(m.id != exclude for m in self.threads.messages(session.id)):
             recent = []  # the engine gets this session's own transcript, which says more
@@ -582,43 +586,48 @@ class SpaceStream:
     # ---- Working Log ---------------------------------------------------------------------------
 
     def _spawn_log(self, space: str, session: Thread) -> None:
-        found = self.spaces.get(space)
-        if found is None:
-            return
-        self._spawn(self._write_log(found, session))
+        if found := working_log.owner(self.spaces, space):
+            self._spawn(self._log_one(space, found, session))
 
-    async def _write_log(self, space: Space, session: Thread) -> None:
+    async def _log_one(self, space: str, found: Space, session: Thread) -> None:
+        async with self._logging:  # after a catch-up of older sessions, so theirs never replaces this newer Now
+            if await self._write_log(found, session):
+                self.publish("working_log", space, {"note": found.working_log})
+
+    async def _write_log(self, space: Space, session: Thread) -> bool:
         if self.usage.should_defer_background():
-            return  # the idle check picks it up later (logged_at is still behind)
+            return False  # the idle check picks it up later (logged_at is still behind)
         try:
             kwargs = {"ask": self._ask} if self._ask else {}
-            if await working_log.write(self.settings.vault_dir, space, self.threads, self.threads.get(session.id) or session, **kwargs):
-                self.publish("working_log", space.id, {"note": space.working_log})
+            return await working_log.write(self.settings.vault_dir, space, self.threads, self.threads.get(session.id) or session, **kwargs)
         except Exception:
             log.exception("working log for %s failed", space.id)
+            return False
 
     async def log_idle_sessions(self) -> None:
         """Ticker: log sessions idle for two hours, and closed sessions the log has not covered yet."""
-        if self.usage.should_defer_background():
-            return
-        for session in self.threads.sessions():
-            space = session.project_id or NO_SPACE
-            if space == NO_SPACE or space in self._running:
-                continue
-            behind = (session.logged_at or 0) < session.updated_at
-            if (session.closed_at and behind) or (not session.closed_at and working_log.due_idle(session)):
-                found = self.spaces.get(space)
-                if found:
-                    await self._write_log(found, session)
+        written: dict[str, str] = {}
+        async with self._logging:
+            for session in self.threads.sessions():  # oldest first
+                if self.usage.should_defer_background():
+                    break
+                space = session.project_id or NO_SPACE
+                if space in self._running:
+                    continue
+                behind = (session.logged_at or 0) < session.updated_at
+                if ((session.closed_at and behind) or (not session.closed_at and working_log.due_idle(session))) and (
+                        found := working_log.owner(self.spaces, space)) and await self._write_log(found, session):
+                    written[space] = found.working_log
+        for space, note in written.items():  # said once, however many sessions were behind
+            self.publish("working_log", space, {"note": note})
 
     async def close_space(self, space: str) -> None:
         """Archiving: close the open session and log it."""
         session = self.threads.open_session(space)
         if session:
             self.threads.close_session(session.id)
-            found = self.spaces.get(space)
-            if found:
-                await self._write_log(found, session)
+            if found := self.spaces.get(space):
+                await self._log_one(space, found, session)
 
 
 def cut_off_reply(began: bool, tools: list[str]) -> str:

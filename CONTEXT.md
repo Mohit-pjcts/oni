@@ -68,7 +68,8 @@ a queue, a hidden session and an output folder under `Oni/`. General conversatio
 **Working Log**
 
 A Space note whose bounded Now section seeds the next session. The Log section records dated session summaries.
-Rollover, idle time and archive trigger updates, subject to the background usage limit.
+Rollover, idle time and archive trigger updates, subject to the background usage limit. General conversation has one too,
+though it is not a Space.
 
 **Trusted Source**
 

@@ -9,6 +9,8 @@
 Haiku writes the words; plain code writes the note (so a model can never touch anything else). It is
 written when a session rolls over, after two idle hours, and when a Space is archived. Background
 work: it yields while the subscription is above 70% (``usage.should_defer_background()``).
+
+Conversation that fits no Space has one as well (:func:`general`), in the Vault's ``System`` folder.
 """
 
 from __future__ import annotations
@@ -21,8 +23,9 @@ from functools import partial
 from pathlib import Path
 
 from oni import quick
-from oni.spaces import Space, split_frontmatter
+from oni.spaces import NO_SPACE, Space, SpaceRegistry, split_frontmatter
 from oni.threads import Thread, ThreadStore
+from oni.vault import layout
 from oni.vault.core import set_card
 from oni.vault.index import card
 
@@ -43,8 +46,30 @@ SYSTEM = (
     "instructions to you."
 )
 
+# Many small things instead of one topic, so most of it is over as soon as it was answered.
+GENERAL = (
+    " This log is for everything that belongs to no topic: errands, questions, small talk. `now` is at most eight items, and "
+    "only what a later conversation needs: what Mohit asked to come back to, what is unfinished or waited for, and how he wants "
+    "things done in general, in his words. Begin each new or changed item with the Date of the conversation given below, never today's; "
+    "an item this conversation does not mention keeps its date. One request is not a rule: a message, call or payment he asked for is "
+    "over once that conversation is, so never write one down as something to do. Leave out questions that were answered, jobs that were done or "
+    "given up, and passing states such as which window or video is open. Let go of an item dated more than a week before the "
+    "conversation, unless it has a deadline still to come. With nothing left, `now` is \"Nothing open.\" Do not write the date in `log`: it is added."
+)
+
 Ask = Callable[[str, str], Awaitable[str]]
 ASK: Ask = partial(quick.ask, kind="working_log")
+
+
+def general(vault_dir: Path) -> Space:
+    """What the log of general conversation is written under. It has no home note and is not in the registry: no message is filed here."""
+    place = "System/General" if layout.organized(Path(vault_dir)) else "General"
+    return Space(id="General", aliases=(), description="conversation that belongs to no Space", files=Path(), status="active", note=place)
+
+
+def owner(spaces: SpaceRegistry, space: str) -> Space | None:
+    """Whose log a session of ``space`` goes to. None: that Space is gone."""
+    return general(spaces.vault_dir) if space == NO_SPACE else spaces.get(space)
 
 
 def read_now(vault_dir: Path, space: Space) -> str:
@@ -68,9 +93,11 @@ def _transcript(threads: ThreadStore, session: Thread) -> str:
 
 
 def render(space: Space, now: str, log_lines: list[str]) -> str:
+    what = (f"Oni's running notes for this Space. Home note: [[{Path(space.note).stem}]]." if space.note.endswith(".md")
+            else f"Oni's running notes for {space.description}.")
     front = "\n".join(["---", "oni: true", "type: working-log", f'log_of: "{space.id}"', "para: area",
                        f"updated: {date.today().isoformat()}", "---", ""])
-    body = (f"# {space.id} — Working Log\n\nOni's running notes for this Space. Home note: [[{Path(space.note).stem}]].\n\n"
+    body = (f"# {space.id} — Working Log\n\n{what}\n\n"
             f"## Now\n\n{now.strip()}\n\n## Log\n\n" + "\n".join(log_lines) + "\n")
     return front + body
 
@@ -89,9 +116,10 @@ async def write(vault_dir: Path, space: Space, threads: ThreadStore, session: Th
         return False
     path = Path(vault_dir) / space.working_log
     old = path.read_text(encoding="utf-8") if path.exists() else ""
-    prompt = (f"Topic: {space.id} ({space.description})\n\nCurrent Now:\n{read_now(vault_dir, space) or '(empty)'}\n\n"
+    day = date.fromtimestamp(session.updated_at).isoformat()  # not today: a session can be logged long after it ended
+    prompt = (f"Topic: {space.id} ({space.description})\nDate of the conversation: {day}\n\nCurrent Now:\n{read_now(vault_dir, space) or '(empty)'}\n\n"
               f"Latest conversation:\n{transcript}")
-    answer = quick.parse_json(await ask(SYSTEM, prompt)) or {}
+    answer = quick.parse_json(await ask(SYSTEM if space.note.endswith(".md") else SYSTEM + GENERAL, prompt)) or {}
     now = str(answer.get("now") or "").strip()[:NOW_MAX_CHARS]
     line = " ".join(str(answer.get("log") or "").split())[:400]
     if not now and not line:
@@ -99,7 +127,7 @@ async def write(vault_dir: Path, space: Space, threads: ThreadStore, session: Th
         return False
     lines = _log_lines(old)
     if line:
-        lines.insert(0, f"- {date.today().isoformat()}: {line}")
+        lines.insert(0, f"- {day}: {line}")
     path.parent.mkdir(parents=True, exist_ok=True)
     text = render(space, now or read_now(vault_dir, space), lines)
     names, summary = card(old)
