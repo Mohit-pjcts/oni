@@ -19,6 +19,7 @@ from mcp.types import INVALID_PARAMS
 from oni.config import LOOPBACK_HOSTS, get_settings
 from oni.family import end_with_parent
 from oni.media import SPACE_MEDIA
+from oni.policy import WEB_ONI_TOOLS
 from oni.spaces import SpaceRegistry
 from oni.tools import (
     board_tools,
@@ -37,6 +38,7 @@ from oni.tools import (
     stage_tools,
     task_tools,
     vault_tools,
+    web_tools,
 )
 from oni.tools.context import ToolContext
 
@@ -44,7 +46,7 @@ log = logging.getLogger(__name__)
 
 # Modules whose ``register(server, ctx)`` add tools. Capability modules (Codex, ElevenLabs,
 # RunPod) append themselves here as they are built.
-MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools, own_code_tools, skill_tools]
+MODULES = [vault_tools, conversation_tools, misc_tools, codex_tools, elevenlabs_tools, runpod_tools, mac_tools, google_tools, board_tools, schedule_tools, task_tools, stage_tools, phone_tools, runpod_volume_tools, own_code_tools, skill_tools, web_tools]
 
 # Claude Code normally shows the model tool NAMES only, and the model then guesses the arguments of its first call. These
 # are the tools it calls most, so their schemas are always sent. Every one costs (cached) tokens in every session.
@@ -68,15 +70,17 @@ def _header(ctx: Any, name: str) -> str:
 
 async def only_listed_tools(ctx: Any, call_next: Any) -> Any:
     """Show a background job its own few tools instead of all of them (about 26,000 tokens of schemas), and refuse the rest
-    here as well as in the engine's gate."""
+    here as well as in the engine's gate. Who names no tools gets all but the researcher's."""
     allowed = {t.strip() for t in _header(ctx, TOOLS_HEADER).split(",") if t.strip()}
-    if not allowed:
-        return await call_next(ctx)
-    if ctx.method == "tools/call" and (ctx.params or {}).get("name") not in allowed:
-        raise MCPError(INVALID_PARAMS, "that tool is not available to this background job")
+
+    def may(name: Any) -> bool:
+        return name in allowed if allowed else name not in WEB_ONI_TOOLS
+
+    if ctx.method == "tools/call" and not may((ctx.params or {}).get("name")):
+        raise MCPError(INVALID_PARAMS, "that tool is not available to this background job" if allowed else "only the researcher has this tool")
     result = await call_next(ctx)
     if ctx.method == "tools/list":  # middleware sees the answer as it goes over the wire
-        return {**result, "tools": [t for t in result["tools"] if t["name"] in allowed]}
+        return {**result, "tools": [t for t in result["tools"] if may(t["name"])]}
     return result
 
 

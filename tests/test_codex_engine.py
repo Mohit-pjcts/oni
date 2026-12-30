@@ -608,13 +608,13 @@ async def test_the_researcher_can_search_and_do_nothing_else() -> None:
     await turn(rig)
     entry, thread = seen["models"][0], rig.codex.sessions[1].thread
     assert len(seen["models"]) == 1 and entry["shell_type"] == "disabled" and entry["apply_patch_tool_type"] is None
-    assert "error" in seen["tool"] and rig.tools.calls == []  # it has no hands, even if it asks
-    assert "dynamicTools" not in thread and thread["sandbox"] == "read-only" and thread["environments"] == []
+    assert seen["tool"]["result"]["success"] is False and rig.tools.calls == []  # it has no hands, even if it asks
+    assert [t["name"] for t in thread["dynamicTools"]] == ["web_page", "web_news", "web_papers"] and thread["sandbox"] == "read-only" and thread["environments"] == []
     assert thread["config"]["mcp_servers"] == {"notes.app": {"enabled": False}, "browser": {"enabled": False}}
     assert rig.codex.sessions[1].cwd != get_settings().vault_dir and rig.codex.sessions[1].closed
 
 
-@pytest.mark.parametrize("kind", ["commandExecution", "mcpToolCall", "fileChange", "dynamicToolCall"])
+@pytest.mark.parametrize("kind", ["commandExecution", "mcpToolCall", "fileChange"])
 async def test_a_researcher_that_uses_anything_else_is_ended(kind) -> None:
     async def reads(s: Session) -> None:
         s.item(kind, "item/started")
@@ -623,6 +623,18 @@ async def test_a_researcher_that_uses_anything_else_is_ended(kind) -> None:
     rig = Rig(asks_the_web, researcher=reads)
     events = await turn(rig)
     assert "Error" in rig.codex.sessions[0].answer and "summary" not in rig.codex.sessions[0].answer and events[-1].type == "result"
+
+
+async def test_codexs_researcher_reads_pages_through_oni_and_never_this_mac() -> None:
+    said: list[str] = []
+
+    async def reads(s: Session) -> None:
+        said.append(await s.call("web_page", {"url": "http://127.0.0.1:8765/health"}))
+        s.say("nothing there")
+
+    events = await turn(Rig(asks_the_web, researcher=reads))
+    assert "not on the public internet" in said[0]
+    assert [c["name"] for c in of(events, "tool_use")] == ["Agent", "mcp__web__web_page"]
 
 
 async def test_without_a_catalogue_there_is_no_web_and_it_says_so() -> None:

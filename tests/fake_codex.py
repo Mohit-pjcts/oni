@@ -117,7 +117,7 @@ class Session:
             self.thread = params
         elif method == "turn/start":
             self.turn = params
-            script = self.server.script if self.thread.get("isolatedDynamicTools") else self.server.researcher
+            script = self.server.researcher if any("model_catalog_json" in a for a in self.args) else self.server.script
             self._task = asyncio.create_task(self._play(script))
         results: dict[str, Any] = {
             "account/read": {"account": self.server.account},

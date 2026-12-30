@@ -36,7 +36,7 @@ const DOES: Record<string, string> = {
   form_open: "open the form on $site!", form_read: "read the form", form_fill: "fill in the form", form_press: "press a button on the form", form_login: "sign in to the site",
   open_app_on_phone: "open an app on your phone", open_url_on_phone: "open a page on your phone", run_shortcut_on_phone: "run a shortcut on your phone", get_latest_health_snapshot: "check your health data",
   Bash: "run a command: $description!", Read: "read $file!", Write: "write $file!", Edit: "edit $file!", MultiEdit: "edit $file!", NotebookEdit: "edit $file!", Glob: "look for files", Grep: "search files for $pattern",
-  WebSearch: "search the web for $query", WebFetch: "read $site!", Agent: "send the researcher out: $description!", Task: "send the researcher out: $description!", Skill: "open a skill", ToolSearch: "look for the right tool", TodoWrite: "update the plan",
+  WebSearch: "search the web for $query", WebFetch: "read $site!", web_page: "read $site!", web_news: "look for news on $query", web_papers: "look for studies on $query", second_researcher: "ask a second researcher", Agent: "send the researcher out: $description!", Task: "send the researcher out: $description!", Skill: "open a skill", ToolSearch: "look for the right tool", TodoWrite: "update the plan",
 };
 
 const PAST: Record<string, string> = { read: "read", write: "wrote", send: "sent", make: "made", run: "ran", put: "put", get: "got", find: "found", go: "went", take: "took", shut: "shut", hold: "held", sign: "signed", set: "set", draft: "drafted" };

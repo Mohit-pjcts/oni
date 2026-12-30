@@ -44,7 +44,7 @@ from oni.engine.toolbox import FIND, RESEARCH, Mistake, OniTools, Toolbox, ToolS
 from oni.events import Event
 from oni.outage import ENGINE, RATE_LIMIT
 from oni.phone import action_for
-from oni.policy import ONI_PREFIX, TurnState, hard_to_undo
+from oni.policy import ONI_PREFIX, WEB_PREFIX, TurnState, hard_to_undo
 from oni.threads import ThreadStore
 from oni.token_log import codex_use
 from oni.trusted import TrustedLedger
@@ -174,8 +174,8 @@ class _Turn:
             action = item.get("action") if isinstance(item.get("action"), dict) else {}
             url = action.get("url")  # type: ignore[union-attr]
             search = {"id": f"{call_id}_{item.get('id')}", "agent": call_id}
-            await self.emit(Event("tool_use", {**search, "name": "WebFetch" if url else "WebSearch",
-                                               "input": {"url": url} if url else {"query": item.get("query") or ""}}))
+            name = WEB_PREFIX + item["tool"] if item.get("tool") else "WebFetch" if url else "WebSearch"
+            await self.emit(Event("tool_use", {**search, "name": name, "input": item["input"] if item.get("tool") else {"url": url} if url else {"query": item.get("query") or ""}}))
             await self.emit(Event("tool_result", {"id": search["id"], "ok": True, "preview": ""}))
 
         try:

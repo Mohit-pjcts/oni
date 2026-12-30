@@ -11,7 +11,7 @@ import logging
 from typing import Any
 from unittest.mock import MagicMock
 
-from oni.policy import RESEARCH_TOOLS
+from oni.policy import RESEARCH_TOOLS, WEB_ONI_TOOLS, WEB_PREFIX
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,8 @@ def build_agent_graph() -> dict[str, Any]:
         nodes.append({"id": f"box:{box}", "kind": "toolbox", "label": box, "group": box})
         links.append(["oni", f"box:{box}"])
         for name, doc in tools:
+            if name in WEB_ONI_TOOLS:  # the researcher's, below
+                continue
             nodes.append({"id": PREFIX + name, "kind": "tool", "label": name, "group": box, "doc": doc})
             links.append([f"box:{box}", PREFIX + name])
 
@@ -71,6 +73,6 @@ def build_agent_graph() -> dict[str, Any]:
         nodes.append({"id": sub["id"], "kind": "subagent", "label": sub["label"], "group": sub["id"]})
         links.append(["oni", sub["id"]])
         for name in sub["tools"]:
-            nodes.append({"id": f"{sub['id']}:{name}", "kind": "tool", "label": name, "group": sub["id"], "tool_name": name})
+            nodes.append({"id": f"{sub['id']}:{name}", "kind": "tool", "label": name.removeprefix(WEB_PREFIX), "group": sub["id"], "tool_name": name})
             links.append([sub["id"], f"{sub['id']}:{name}"])
     return {"nodes": nodes, "links": links}

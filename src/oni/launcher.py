@@ -24,6 +24,7 @@ from oni.policy import (
     ONI_PREFIX,
     POSSIBLE_GUEST_EMAIL,
     RESEARCH_TOOLS,
+    SECOND_RESEARCHER,
     UNTRUSTED_BUILTINS,
     TurnState,
     decide,
@@ -95,6 +96,10 @@ def handle_post(payload: dict[str, Any]) -> dict[str, Any]:
             state.outside = True
             save_state(state)
         return {}
+    if payload.get("tool_name") == SECOND_RESEARCHER:
+        state = load_state(payload.get("session_id", "default"))
+        state.outside = True
+        save_state(state)
     reason = taint_reason(payload.get("tool_name", ""), payload.get("tool_input"))
     if reason:
         state = load_state(payload.get("session_id", "default"))
@@ -121,7 +126,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
     # Imported here because the hooks start on every tool call and must not load the SDK.
     from oni import choice, lessons
     from oni.engine.claude import RESEARCH_MODEL, _hidden
-    from oni.engine.research import instructions
+    from oni.engine.research import instructions, web_server
 
     s = get_settings()
     # -P: never load a Python file from the folder the session happens to be in.
@@ -140,6 +145,7 @@ def build_command(model: str | None = None, extra_args: list[str] | None = None)
             "description": "Searches the web and reads pages, pictures and PDFs there in isolation; reports the facts with their links. Use for ANY internet lookup.",
             "prompt": instructions(),
             "tools": list(RESEARCH_TOOLS),
+            "mcpServers": [web_server(s.tools_url)],
             "model": RESEARCH_MODEL,
         }
     }

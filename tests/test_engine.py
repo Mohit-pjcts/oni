@@ -18,6 +18,7 @@ from claude_agent_sdk import (
 
 from oni.approvals import Answer
 from oni.engine.base import TurnRequest
+from oni.engine.research import Pace
 from oni.lessons import FILE, Lessons
 from oni.policy import taint_reason
 
@@ -79,7 +80,7 @@ async def test_options_are_isolated_and_bill_the_subscription():
     assert o.setting_sources == [] and o.strict_mcp_config is True
     assert o.env["ANTHROPIC_API_KEY"] == "" and o.env["ANTHROPIC_AUTH_TOKEN"] == ""
     assert o.mcp_servers["oni"]["type"] == "http" and o.mcp_servers["oni"]["url"].endswith("/mcp")
-    assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch", "Read"}
+    assert "researcher" in o.agents and set(o.agents["researcher"].tools) == {"WebSearch", "WebFetch", "Read", "mcp__web__web_page", "mcp__web__web_news", "mcp__web__web_papers"}
     assert "{today}" not in o.agents["researcher"].prompt and str(datetime.now().year) in o.agents["researcher"].prompt
     assert o.permission_mode == "default" and o.can_use_tool is not None
 
@@ -142,12 +143,48 @@ async def test_the_researcher_opens_what_webfetch_saved_and_no_other_file(tmp_pa
     assert taint_reason("Read", {"file_path": str(saved / "webfetch-1.pdf")}) and taint_reason("Read", {"file_path": str(secret)}) is None
 
 
+async def test_a_long_lookup_is_reminded_once_and_then_ended():
+    said, refused = [], []
+
+    async def script(options, client):
+        pre, post = options.hooks["PreToolUse"][0].hooks[0], options.hooks["PostToolUse"][0].hooks[0]
+        for n in range(Pace.LAST[1] + 1):
+            call = {"tool_name": "WebSearch", "agent_id": "a1", "tool_input": {"query": str(n)}}
+            refused.append(await pre(call, "t", None))
+            said.append(await post(call | {"tool_response": "x"}, "t", None))
+        await pre({"tool_name": "Agent", "tool_input": {"prompt": "Compare them thoroughly"}}, "t", None)
+        refused.append(await pre(call, "t", None))
+        refused.append(await pre(call | {"agent_id": "a2"}, "t", None))  # another researcher has its own time
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    assert [i for i, s in enumerate(said, 1) if s] == [Pace.SOON[1]]
+    assert [i for i, r in enumerate(refused, 1) if r] == [Pace.LAST[1] + 1]
+
+
+async def test_a_declined_question_is_sent_on_and_a_report_is_not():
+    outcome = {}
+
+    async def script(options, client):
+        post = options.hooks["PostToolUse"][0].hooks[0]
+        for said in ("The fee is $250. DECLINED: the second part, because", "He declined the offer in 2019 (link)."):
+            outcome[said[:3]] = await post({"tool_name": "Agent", "tool_input": {}, "tool_response": [{"type": "text", "text": said}]}, "t", None)
+        yield result()
+
+    engine, threads, _ = make_engine(script)
+    await collect(engine, threads.create().id)
+    assert "second_researcher" in outcome["The"]["hookSpecificOutput"]["additionalContext"] and outcome["He "] == {}
+
+
 async def test_main_agent_cannot_use_the_web_but_the_researcher_can():
     outcome = {}
 
     async def script(options, client):
         pre = options.hooks["PreToolUse"][0].hooks[0]
         outcome["pre_main"] = await pre({"tool_name": "WebFetch"}, "t", None)
+        outcome["page_main"] = await pre({"tool_name": "mcp__oni__web_page"}, "t", None)
+        outcome["mail_sub"] = await pre({"tool_name": "mcp__oni__send_email", "agent_id": "a1"}, "t", None)
         outcome["pre_sub"] = await pre({"tool_name": "WebFetch", "agent_id": "a1"}, "t", None)
         outcome["perm_main"] = await options.can_use_tool("WebSearch", {}, ctx())
         outcome["perm_sub"] = await options.can_use_tool("WebSearch", {}, ctx("a1"))
@@ -157,6 +194,7 @@ async def test_main_agent_cannot_use_the_web_but_the_researcher_can():
     await collect(engine, threads.create().id)
     assert outcome["pre_main"]["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert outcome["pre_sub"] == {}
+    assert all(outcome[k]["hookSpecificOutput"]["permissionDecision"] == "deny" for k in ("page_main", "mail_sub"))
     assert isinstance(outcome["perm_main"], PermissionResultDeny)
     assert isinstance(outcome["perm_sub"], PermissionResultAllow)
 

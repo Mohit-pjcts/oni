@@ -2023,3 +2023,20 @@ label 81 s to 90 s, now read from the label itself; iodine 71 s to 98 s and twic
 WebFetch still cuts very long pages and `offset` does not reach the rest, so those go to the browser.
 
 Live: the fee question and a follow-up through a separate copy of the backend, 52 s and 24 s. The step from "Needs a browser" to Backstage and Codex's side were not run live.
+
+## 134. The researcher gets its own web tools, and a second one when it declines (2026-12-30)
+
+Mohit asked for more tools, for current answers, and for a way on when Claude says no.
+
+- `oni.webread`, served by oni-tools to the researcher only: `web_page` reads a page, PDF or picture whole (WebFetch lost more than half of a long page),
+  searches in all of it, says when a word is not there, gives its dates, and can run the page's script in Chrome without a window and with an empty profile.
+  `web_news` reads two news indexes, newest first; `web_papers` Europe PMC and Crossref. All free, no new dependency.
+- It runs on this Mac, so it reaches only public addresses: checked after the name lookup, on redirects, and for the browser through a small proxy. A test server
+  on this Mac got no request from a page that tried. A site that refuses is reported, not tricked.
+- Declining: the instructions name what is an ordinary subject; a part it still declines is marked `DECLINED:`, and code then tells Oni to ask `second_researcher` (Codex,
+  another search engine) once. That one decides for itself; if both decline, Oni says so.
+- Codex's researcher has the same three readers.
+- More tools made it slower (40 lookups for the week's news), so code ends an ordinary lookup after 100 seconds or 30 lookups; "thorough" gets 240 and 60.
+
+Live, on a separate copy: news 130 s; the supplement question 158 s, before the last limit, with the doctor's advice now found first-hand; both of Codex's researchers. A real refusal was not provoked, only its handling tested.
+Claude's five-hour limit was reached during the last run, and Codex took over by itself.

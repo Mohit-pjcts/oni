@@ -1,11 +1,11 @@
 """The researcher when Codex is the engine: a second, throwaway Codex session that can search the web and nothing else.
 
-Quarantine works because the reader of a stranger's page has no hands. So this session must hold no other tool, and Codex
+Quarantine works because the reader of a stranger's page has no hands. So this session must hold nothing that acts, and Codex
 gives its models a shell, a patch tool and more by itself. Switching features off removes only some of them: the rest hang
 on the *model's* entry in Codex's catalogue. The session therefore starts with a catalogue of one model whose entry has
 them removed. Checked on codex-cli 0.179.0 by recording the request it sends: one tool is left, the web search, which runs
-at OpenAI. Should another ever appear, using it ends the session (:meth:`AppServer.turn`), and every request the session
-makes of Oni is refused. If the catalogue cannot be made there is no web, and Oni says so.
+at OpenAI. Oni adds its three readers of the public web (:mod:`oni.webread`). Should another tool ever appear, using it ends the
+session (:meth:`AppServer.turn`), and every other request the session makes of Oni is refused. If the catalogue cannot be made there is no web, and Oni says so.
 """
 
 from __future__ import annotations
@@ -13,17 +13,21 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
 import tomllib
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from oni import webread
 from oni.config import BILLING_KEYS
 from oni.engine.app_server import CODEX_BILLING_KEYS, REPLY_S, AppServer, CodexError, Launch
 from oni.engine.builtins import cut
+from oni.policy import WEB_ONI_TOOLS
 
 PROMPT = Path(__file__).resolve().parent.parent / "prompts" / "researcher.md"
 ONLY_SEARCH: dict[str, Any] = {
@@ -44,7 +48,57 @@ def instructions() -> str:
     return PROMPT.read_text(encoding="utf-8").replace("{today}", datetime.now().strftime("%A %-d %B %Y"))
 
 
-Seen = Callable[[dict[str, Any]], Awaitable[None]]  # gets each finished webSearch item
+def web_server(tools_url: str) -> dict[str, Any]:
+    """The Claude researcher's own connection to oni-tools: it shows the web tools, which nobody else is shown."""
+    return {"web": {"type": "http", "url": tools_url, "headers": {"X-Oni-Tools": ",".join(WEB_ONI_TOOLS)}}}
+
+
+# The word the instructions ask for, or the CLI's own when the service itself stopped the answer.
+_DECLINED = re.compile(r"\bDECLINED:|unable to respond to this request|violates? our usage policy", re.IGNORECASE)
+
+
+def declined(report: str) -> bool:
+    return bool(_DECLINED.search(report))
+
+
+class Pace:
+    """Keeps a lookup from going on for minutes: a reminder to report after a while, and an end. Mohit is waiting, and a model that can always
+    open one more page does (40 lookups and 150 seconds for "what is new at HKU", with the main stories found after 25)."""
+
+    SOON, LAST, THOROUGH = (50.0, 14), (100.0, 30), (240.0, 60)  # seconds and lookups
+
+    def __init__(self) -> None:
+        self._began: dict[str, float] = {}
+        self._calls: dict[str, int] = {}
+        self._told: set[str] = set()
+        self._last = self.LAST
+
+    def brief(self, question: str) -> None:
+        """A question that asks for thorough work gets the time for it."""
+        if re.search(r"\bthorough|\bin depth\b|\bin-depth\b", question, re.IGNORECASE):
+            self._last = self.THOROUGH
+
+    def over(self, agent: str) -> str | None:
+        """Count one lookup. Why it may not run any more, or None."""
+        now = time.monotonic()
+        spent, self._calls[agent] = now - self._began.setdefault(agent, now), self._calls.get(agent, 0) + 1
+        if spent > self._last[0] or self._calls[agent] > self._last[1]:
+            return "No more lookups: the time for this question is up. Write your report now with what you have, and name what is open."
+        return None
+
+    def remind(self, agent: str) -> str | None:
+        spent, calls = time.monotonic() - self._began.get(agent, time.monotonic()), self._calls.get(agent, 0)
+        if agent in self._told or (spent < self.SOON[0] and calls < self.SOON[1]):
+            return None
+        self._told.add(agent)
+        return (f"{calls} lookups in {spent:.0f} seconds so far, and Mohit is waiting. If you can answer the main question, write the report now and name what is "
+                "open under \"Not settled\". Go on only for what the answer still hangs on, or if thorough work was asked for.")
+
+
+ASK_ANOTHER = ("The researcher declined at least part of this. If Mohit's question is still open, ask `second_researcher` (a tool of yours; load it "
+               "if needed) that part once, in plain words. If it declines as well, tell him plainly what neither would answer.")
+
+Seen = Callable[[dict[str, Any]], Awaitable[None]]  # gets each lookup: a finished webSearch item, or a call of one of the readers
 
 
 async def bundled_models() -> list[dict[str, Any]]:
@@ -107,19 +161,70 @@ async def research(question: str, *, launch: Launch | None = None, models: Calla
             raise CodexError(f"the web lookup took longer than {TIME_S // 60} minutes") from None
 
 
+def _tool(name: str, description: str, required: str, **others: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "function", "name": name, "description": description, "inputSchema": {
+        "type": "object", "properties": {required: {"type": "string"}, **others}, "required": [required], "additionalProperties": False}}
+
+
+READERS = [
+    _tool("web_page", "Read a web page, PDF, picture or data address (JSON, RSS) whole, with its dates. `find`: only the places with these words, searched in all of it. "
+          "`part`: the next 20,000 characters. `links`: its links and pictures. `script`: open it in a browser first, for a page that is empty or shows placeholders.", "url",
+          find={"type": "array", "items": {"type": "string"}}, part={"type": "integer"}, links={"type": "boolean"}, script={"type": "boolean"}),
+    _tool("web_news", "The newest news reports on something, newest first, each with its date.", "query", days={"type": "integer"}),
+    _tool("web_papers", "Studies and reviews with abstract, kind, date and citations. A few plain English words. `since`: a year.", "query", since={"type": "integer"}),
+]
+
+
+async def use_reader(name: Any, args: Any) -> dict[str, Any]:
+    """One call of Codex's researcher. There are three tools it may ask Oni for; anything else gets a no."""
+    args = args if isinstance(args, dict) else {}
+    try:
+        if name == "web_page":
+            got = await webread.read(str(args.get("url") or ""), [str(w) for w in args.get("find") or []], int(args.get("part") or 1),
+                                     bool(args.get("links")), bool(args.get("script")))
+            if not isinstance(got, str):
+                return {"success": True, "contentItems": [{"type": "inputImage", "imageUrl": webread.data_url(got)}]}
+        elif name == "web_news":
+            got = await webread.news(str(args.get("query") or ""), int(args.get("days") or 7))
+        elif name == "web_papers":
+            got = await webread.papers(str(args.get("query") or ""), int(args.get("since") or 0))
+        else:
+            return {"success": False, "contentItems": [{"type": "inputText", "text": "The researcher does not have that tool."}]}
+    except (webread.WebError, TypeError, ValueError) as exc:
+        return {"success": False, "contentItems": [{"type": "inputText", "text": f"Error: {exc}"}]}
+    return {"success": True, "contentItems": [{"type": "inputText", "text": got}]}
+
+
 async def _ask(app: AppServer, question: str, seen: Seen | None) -> str:
     _, config = await asyncio.gather(app.check_plan(), app.request("config/read", {"includeLayers": False}))
     servers = (config.get("config") or {}).get("mcp_servers") or {}
     thread = await app.thread({
         "baseInstructions": instructions(),
-        "developerInstructions": ("Your only tool is the web search, which opens pages too. There is no `Read`: a picture or PDF it cannot "
-                                  "open goes under \"Needs a browser\". Answer with the report only."),
+        "isolatedDynamicTools": True, "dynamicTools": READERS,
+        "developerInstructions": ("Your tools are the web search and `web_page`, `web_news` and `web_papers`. There is no `WebFetch` and no `Read`: "
+                                  "`web_page` shows you pictures and reads PDFs. Answer with the report only."),
         "sandbox": "read-only", "approvalPolicy": "never",
         # Mohit's own MCP servers would start with a normal thread; this kind needs each one named.
         "config": {"mcp_servers": {name: {"enabled": False} for name in servers}},
     })
-    answer = ""
-    async for method, body in app.turn(thread, question, {"userMessage", "agentMessage", "reasoning", "webSearch"}, effort="medium"):
+    answer, pace = "", Pace()
+    pace.brief(question)
+
+    async def on_tool(params: dict[str, Any]) -> dict[str, Any]:
+        name, args = params.get("tool"), params.get("arguments")
+        if isinstance(args, str):
+            args = json.loads(args)
+        if seen and name in WEB_ONI_TOOLS:
+            await seen({"id": params.get("callId"), "tool": name, "input": args})
+        if why := pace.over("codex"):
+            return {"success": False, "contentItems": [{"type": "inputText", "text": why}]}
+        reply = await use_reader(name, args)
+        if hint := pace.remind("codex"):
+            reply["contentItems"].append({"type": "inputText", "text": hint})
+        return reply
+
+    app.on_tool = on_tool
+    async for method, body in app.turn(thread, question, {"userMessage", "agentMessage", "reasoning", "webSearch", "dynamicToolCall"}, effort="medium"):
         item = body.get("item") or {}
         if method != "item/completed":
             continue

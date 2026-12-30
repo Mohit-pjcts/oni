@@ -4,6 +4,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from oni.media import MediaLibrary
+from oni.policy import WEB_ONI_TOOLS
 from oni.tools.server import ALWAYS_LOADED, build_server
 
 from .helpers import call, make_ctx
@@ -78,7 +79,12 @@ def test_a_background_job_sees_and_reaches_only_its_own_tools(tmp_path):
     assert "not available" in over_http(ctx, "tools/call", call, **{"X-Oni-Tools": "search_vault"})["error"]["message"]
     assert not (ctx.settings.vault_dir / "Sneaky.md").exists()
     assert over_http(ctx, "tools/list", **{"X-Oni-Tools": "none"})["result"]["tools"] == []
-    assert len(over_http(ctx, "tools/list")["result"]["tools"]) > 90  # everyone else sees them all
+    everyone = {t["name"] for t in over_http(ctx, "tools/list")["result"]["tools"]}
+    assert len(everyone) > 90 and "second_researcher" in everyone and not everyone & set(WEB_ONI_TOOLS)  # raw web text is the researcher's alone
+    page = {"name": "web_page", "arguments": {"url": "https://x.test"}}
+    assert "only the researcher" in over_http(ctx, "tools/call", page)["error"]["message"]
+    shown = over_http(ctx, "tools/list", **{"X-Oni-Tools": ",".join(WEB_ONI_TOOLS)})["result"]["tools"]
+    assert {t["name"] for t in shown} == set(WEB_ONI_TOOLS)
 
 
 async def test_filing_a_fact_reminds_the_model_that_it_still_owes_an_answer(tmp_path):

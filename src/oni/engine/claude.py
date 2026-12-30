@@ -198,6 +198,8 @@ class ClaudeEngine:
         state.cwd = str(scratch.resolve())
         gate = Gate(state, self.approvals, self.threads, emit, TrustedLedger(self.settings.vault_dir))
 
+        pace = research.Pace()
+
         async def pre_tool_use(input_data, tool_use_id, context):
             tool, tool_input = input_data.get("tool_name", ""), input_data.get("tool_input") or {}
             state.cwd = input_data.get("cwd") or state.cwd  # a `cd` in the shell moves it
@@ -208,6 +210,10 @@ class ClaudeEngine:
             # do it once the researcher reports back"). Subagents must run in the foreground so the turn waits.
             if not why and tool in ("Agent", "Task") and tool_input.get("run_in_background"):
                 why = "Do not run subagents in the background: call it again without run_in_background and wait for its result in this turn."
+            if tool in ("Agent", "Task"):
+                pace.brief(str(tool_input.get("prompt") or ""))
+            if not why and input_data.get("agent_id") and tool in RESEARCH_TOOLS:
+                why = pace.over(input_data["agent_id"])
             if not why and tool == "WebFetch":
                 why = lessons.refuses(self.settings.data_dir, tool_input.get("url"))
             if not why:
@@ -217,21 +223,25 @@ class ClaudeEngine:
             state.never_ran.add(tool_use_id or "")
             return _deny(why)
 
-        def advice(event: str, tool: str, output: Any) -> dict[str, Any]:
+        def advice(event: str, tool: str, output: Any, agent: str | None = None) -> dict[str, Any]:
             hint = sandbox.hint(str(output)) if tool == "Bash" else None
+            if tool in ("Agent", "Task") and research.declined(str(output)):
+                hint = research.ASK_ANOTHER
+            elif agent:
+                hint = pace.remind(agent)
             return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": hint}} if hint else {}
 
         async def post_tool_use(input_data, tool_use_id, context):
             tool, response = input_data.get("tool_name", ""), input_data.get("tool_response")
             await gate.after(tool, input_data.get("tool_input"), response, input_data.get("agent_id"))
-            return advice("PostToolUse", tool, response)
+            return advice("PostToolUse", tool, response, input_data.get("agent_id"))
 
         async def post_tool_use_failure(input_data, tool_use_id, context):
             tool, error = input_data.get("tool_name", ""), str(input_data.get("error") or "")
             if (tool_use_id or "") in state.never_ran or _NEVER_STARTED.match(error):
                 return {}
             await gate.after(tool, input_data.get("tool_input"), error, input_data.get("agent_id"), ok=False)
-            return advice("PostToolUseFailure", tool, error)
+            return advice("PostToolUseFailure", tool, error, input_data.get("agent_id"))
 
         async def stop(input_data, tool_use_id, context):
             more = second_wind.nudge(state, str(input_data.get("last_assistant_message") or ""))
@@ -281,6 +291,7 @@ class ClaudeEngine:
                     ),
                     prompt=research.instructions(),
                     tools=list(RESEARCH_TOOLS),
+                    mcpServers=[research.web_server(self.settings.tools_url)],
                     model=RESEARCH_MODEL,
                     effort=choice.DEFAULT_EFFORT,
                     background=False,  # the turn must wait for the answer (see pre_tool_use)

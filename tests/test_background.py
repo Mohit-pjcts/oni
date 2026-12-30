@@ -386,7 +386,7 @@ async def test_an_interactive_turn_gets_the_built_ins_oni_uses_and_no_question_c
     engine, _, _ = make_engine(lambda *a: None)
     options = engine.build_options(state(), lambda e: None, None, "sonnet")
     assert {"Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "ToolSearch"} <= set(options.tools)
-    assert set(options.agents["researcher"].tools) <= set(options.tools)  # or the researcher would have none
+    assert {t for t in options.agents["researcher"].tools if not t.startswith("mcp__")} <= set(options.tools)  # or the researcher would have none
     assert not {"AskUserQuestion", "Skill", "CronCreate"} & set(options.tools)
     assert "X-Oni-Tools" not in options.mcp_servers["oni"]["headers"]
     assert options.env["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS"] == "1" and options.env["ANTHROPIC_API_KEY"] == ""

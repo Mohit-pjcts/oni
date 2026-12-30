@@ -46,5 +46,5 @@ export function placeOf(name: string, input: unknown, text: string, agent: strin
   if (short === "search_vault") notes = [...new Set([...text.matchAll(HIT)].map((m) => m[1]))].slice(0, 6);
   else if (/vault_note$|^vault_writeback$/.test(short)) notes = [text.match(/^\[([^\]\n]+\.md)\]/)?.[1] ?? (s("note") || s("title"))].filter(Boolean);
   else if (/^(Read|Write|Edit|MultiEdit)$/.test(short) && s("file_path").endsWith(".md")) notes = [s("file_path")];
-  return { notes, tool: agent && (short === "WebSearch" || short === "WebFetch") ? `researcher:${short}` : /^(Agent|Task)$/.test(short) ? "researcher" : name };
+  return { notes, tool: agent && /^(WebSearch|WebFetch|web_page|web_news|web_papers)$/.test(short) ? `researcher:${short}` : /^(Agent|Task)$/.test(short) ? "researcher" : name };
 }

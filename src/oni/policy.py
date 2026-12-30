@@ -20,8 +20,11 @@ OUTPUT_DIRS = protected.OUTPUT_DIRS
 # --- what counts as untrusted content -------------------------------------------------
 
 # Built-in tools whose output is raw text from the open internet.
-UNTRUSTED_BUILTINS = {"WebFetch", "WebSearch"}
-RESEARCH_TOOLS = ("WebSearch", "WebFetch", "Read")  # Read: only what WebFetch saved, see not_for_researcher
+WEB_ONI_TOOLS = ("web_page", "web_news", "web_papers")  # served by oni-tools, but only to the researcher
+WEB_PREFIX = "mcp__web__"  # the researcher's own connection to them
+UNTRUSTED_BUILTINS = {"WebFetch", "WebSearch", *(p + t for t in WEB_ONI_TOOLS for p in ("mcp__oni__", WEB_PREFIX))}
+RESEARCH_TOOLS = ("WebSearch", *(WEB_PREFIX + t for t in WEB_ONI_TOOLS), "WebFetch", "Read")  # Read: only what WebFetch saved, see not_for_researcher
+SECOND_RESEARCHER = "mcp__oni__second_researcher"  # returns a report, like the researcher
 
 # oni-tools that return text written by other people. Prefix-matched after the MCP
 # namespace (`mcp__oni__`). Vault tools are deliberately absent: the Vault is trusted.
@@ -229,7 +232,9 @@ def saved_from_web(path: str, cwd: str | None = None) -> bool:
 def not_for_researcher(tool_name: str, tool_input: dict[str, Any]) -> str | None:
     """Why the researcher may not make this call, or None. It reads strangers' pages and can open any address, so a file of
     Mohit's in its hands could end up in one."""
-    if tool_name in READ_BUILTINS and not (tool_name == "Read" and saved_from_web(str(tool_input.get("file_path") or ""))):
+    if tool_name not in (*RESEARCH_TOOLS, "ToolSearch"):
+        return "The researcher can only read the web."
+    if tool_name == "Read" and not saved_from_web(str(tool_input.get("file_path") or "")):
         return "The researcher can only open files that WebFetch saved (…/tool-results/webfetch-…)."
     return None
 

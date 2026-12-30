@@ -27,7 +27,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from oni.engine import builtins
 from oni.engine.builtins import Output, cut
-from oni.policy import ONI_PREFIX
+from oni.policy import ONI_PREFIX, SECOND_RESEARCHER
 
 log = logging.getLogger(__name__)
 
@@ -185,7 +185,8 @@ class Toolbox:
 
     def __init__(self, oni: list[OniTool], allowlist: tuple[str, ...] | None = None, research: bool = True) -> None:
         self.allowlist = allowlist
-        self.oni = {t.name: t for t in oni if allowlist is None or t.name in allowlist}
+        # The second researcher is Codex's: here that is the first one already.
+        self.oni = {t.name: t for t in oni if (t.name != SECOND_RESEARCHER.removeprefix(ONI_PREFIX) if allowlist is None else t.name in allowlist)}
         self.research = research and allowlist is None
         self.direct = list(self.oni) if allowlist is not None else [n for n in EVERYDAY if n in self.oni]
 

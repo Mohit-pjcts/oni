@@ -59,7 +59,7 @@ def test_launch_command_isolates_and_wires_the_kit(monkeypatch):
     settings = json.loads(argv[argv.index("--settings") + 1])
     assert "oni.cli hook pre" in settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     agents = json.loads(argv[argv.index("--agents") + 1])
-    assert agents["researcher"]["tools"] == ["WebSearch", "WebFetch", "Read"]
+    assert agents["researcher"]["mcpServers"][0]["web"]["headers"] == {"X-Oni-Tools": "web_page,web_news,web_papers"}
     assert "You are Oni" in argv[argv.index("--append-system-prompt") + 1]
     assert argv[argv.index("--model") + 1] == "claude-sonnet-5-6" and argv[argv.index("--effort") + 1] == "medium"
     assert argv[-2:] == ["--resume", "x"]  # extra args are appended last

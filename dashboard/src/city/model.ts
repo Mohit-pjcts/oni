@@ -43,7 +43,7 @@ export function buildCity(vault: VaultGraphData | null, agents: AgentGraphData |
   const find = (p: Place) => {
     const hits = p.notes.map(findNote).filter((i): i is number => i !== undefined);
     if (hits.length) return hits;
-    if (/^(researcher|WebSearch|WebFetch)/.test(p.tool)) return [web];
+    if (/^(researcher|WebSearch|WebFetch|mcp__web__)/.test(p.tool)) return [web];
     return [tools.get(p.tool) ?? tools.get(shortTool(p.tool)) ?? (/^mcp__/.test(p.tool) ? desk : files)];
   };
   return {

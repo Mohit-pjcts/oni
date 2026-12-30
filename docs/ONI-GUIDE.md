@@ -214,7 +214,7 @@ The dashboard says "Being careful in" that Space, with the reasons, and marks it
   The tool catalogue is deliberate: a capability not named in the prompt gets refused as "I can't do that".
 - **Built-ins**: Bash, Read, Write, Edit, Glob, Grep. The main agent has **no web access**. Shell commands run in a macOS
   sandbox (section 7).
-- **Subagent**: `researcher`, with only `WebSearch`, `WebFetch` and a `Read` that opens nothing but what WebFetch saved, for all internet reading (section 7).
+- **Subagent**: `researcher`, with web search, Oni's page, news and paper readers (`oni.webread`), `WebFetch` and a `Read` that opens nothing but what WebFetch saved, for all internet reading (section 7).
 - **Hooks**: a `PreToolUse` hook denies web tools to anyone but the researcher; a `PostToolUse` hook marks taint. A
   `can_use_tool` callback asks the gate and, when needed, the approval broker.
 - **Resume**: each session's engine id is kept so turns resume cheaply with prompt caching intact.
@@ -420,7 +420,7 @@ e.g. `mcp__oni__search_vault`.
 | **runpod** (5) + **runpod_volume** (3) | pods, serverless jobs, status; network-volume ls/get/put | GPU compute |
 | **misc** (2) | `notify_me`, `list_media` | Notifications, the Media Library |
 | **built-in** (6) | Bash, Read, Write, Edit, Glob, Grep | Coding and files |
-| **researcher** | WebSearch, WebFetch, Read (only files WebFetch saved) | The only web access |
+| **researcher** | WebSearch, `web_page`, `web_news`, `web_papers`, WebFetch, Read (only files WebFetch saved) | The only web access |
 
 **Tool errors are data.** A failure comes back as an ordinary result the model can read and explain, never a crash.
 

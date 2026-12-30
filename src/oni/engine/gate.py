@@ -20,6 +20,7 @@ from oni.policy import (
     ONI_PREFIX,
     POSSIBLE_GUEST_EMAIL,
     QUIET_WEB,
+    SECOND_RESEARCHER,
     UNTRUSTED_BUILTINS,
     WRITE_BUILTINS,
     Decision,
@@ -142,6 +143,8 @@ class Gate:
                 self.read_outside()
             return
         self.state.tried.append(tool)
+        if tool == SECOND_RESEARCHER:
+            self.read_outside()
         if "delivery unknown" in str(response).lower():
             self.state.leave_it = True
         if ok and changes_trusted_note(tool, tool_input or {}, self.state.cwd):  # only possible with Mohit's click
