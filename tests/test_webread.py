@@ -53,6 +53,13 @@ def test_a_page_becomes_text_with_its_dates_links_and_own_data():
     assert ("how to care", "https://kites.test/care") in page.links and ("picture: Label", "https://kites.test/a/label.png") in page.links
 
 
+def test_a_page_of_links_shows_them_even_when_a_word_was_searched():
+    page = Page("https://x.test", text="Fees", links=[("Table of fees, November", "https://x.test/11.pdf"), ("Home", "https://x.test/")])
+    assert "https://x.test/11.pdf" in describe(page, ["motorcycle"], 1, False)
+    page.text = "word " * 2000
+    assert "https://x.test/11.pdf" in (said := describe(page, ["fees"], 1, False)) and "Home" not in said
+
+
 def test_find_searches_all_of_a_long_page_and_says_what_is_missing():
     page = Page("https://x.test", text="a" * 50_000 + " the Fee is 250 " + "b" * 50_000)
     found = describe(page, ["fee", "refund"], 1, False)

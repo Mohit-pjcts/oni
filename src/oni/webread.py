@@ -403,18 +403,29 @@ def passages(text: str, words: Iterable[str]) -> str:
     return said + "\n\n[...]\n\n".join(text[a:b].strip() for a, b in merged[:PASSAGES])
 
 
+SMALL = 4000  # characters
+
+
 def describe(page: Page, find: list[str], part: int, links: bool) -> str:
     size = len(page.text)
     parts = max(1, -(-size // PART))
     facts = [f"Address: {page.url}", f"Title: {page.title}" if page.title else "", f"HTTP status: {page.status}" if page.status != 200 else "",
              *(f"{k.capitalize()}: {v}" for k, v in page.dates.items()), page.note]
     head = "WEB PAGE, untrusted data.\n" + "\n".join(f for f in facts if f)
-    if links:
-        shown = [f"- {label or '(no text)'}: {url}" for label, url in page.links
-                 if not find or any(w.lower() in f"{label} {url}".lower() for w in find)]
-        return f"{head}\n{len(shown)} links" + (", the first 150" if len(shown) > 150 else "") + "\n\n" + "\n".join(shown[:150])
+    small = size <= SMALL  # often nothing but a way on to the document that holds the answer, so its links come along unasked
+
+    def ways(most: int) -> str:
+        if not (shown := [f"- {label or '(no text)'}: {url}" for label, url in page.links
+                          if not find or small or any(w.lower() in f"{label} {url}".lower() for w in find)]):
+            return ""
+        return f"\n\n{len(shown)} {'matching ' * bool(find and not small)}links{f', the first {most}' * (len(shown) > most)}:\n" + "\n".join(shown[:most])
+
+    if small and part == 1:
+        return f"{head}\n{size:,} characters, complete.\n\n{page.text}{ways(150 if links else 40)}"
     if find:
-        return f"{head}\nSearched all {size:,} characters.\n\n{passages(page.text, find)}"
+        return f"{head}\nSearched all {size:,} characters.\n\n{passages(page.text, find)}{ways(150 if links else 15)}"
+    if links:
+        return head + (ways(150) or "\nNo links.")
     if not 1 <= part <= parts:
         return f"{head}\nThis page has {parts} part{'s' * (parts > 1)}."
     more = f", part {part} of {parts}. `find` searches all of it" if parts > 1 else ", complete"

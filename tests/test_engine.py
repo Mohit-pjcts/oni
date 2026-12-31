@@ -143,12 +143,13 @@ async def test_the_researcher_opens_what_webfetch_saved_and_no_other_file(tmp_pa
     assert taint_reason("Read", {"file_path": str(saved / "webfetch-1.pdf")}) and taint_reason("Read", {"file_path": str(secret)}) is None
 
 
-async def test_a_long_lookup_is_reminded_once_and_then_ended():
+async def test_a_long_lookup_is_reminded_and_then_ended():
     said, refused = [], []
+    (_, soon), (_, last) = Pace.ORDINARY
 
     async def script(options, client):
         pre, post = options.hooks["PreToolUse"][0].hooks[0], options.hooks["PostToolUse"][0].hooks[0]
-        for n in range(Pace.LAST[1] + 1):
+        for n in range(last + 1):
             call = {"tool_name": "WebSearch", "agent_id": "a1", "tool_input": {"query": str(n)}}
             refused.append(await pre(call, "t", None))
             said.append(await post(call | {"tool_response": "x"}, "t", None))
@@ -159,8 +160,16 @@ async def test_a_long_lookup_is_reminded_once_and_then_ended():
 
     engine, threads, _ = make_engine(script)
     await collect(engine, threads.create().id)
-    assert [i for i, s in enumerate(said, 1) if s] == [Pace.SOON[1]]
-    assert [i for i, r in enumerate(refused, 1) if r] == [Pace.LAST[1] + 1]
+    assert [i for i, s in enumerate(said, 1) if s] == [soon, 2 * soon]
+    assert [i for i, r in enumerate(refused, 1) if r] == [last + 1]
+
+
+def test_a_quick_fact_is_reminded_early_unless_another_question_needs_longer():
+    pace = Pace()
+    pace.brief("One quick fact: the fee")
+    assert [bool(pace.over("a") or pace.remind("a")) for _ in range(4)] == [False, False, True, False]
+    pace.brief("Compare the three thoroughly")
+    assert not any(pace.over("b") or pace.remind("b") for _ in range(20))
 
 
 async def test_a_declined_question_is_sent_on_and_a_report_is_not():

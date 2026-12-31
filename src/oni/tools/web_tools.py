@@ -46,9 +46,9 @@ def register(server: MCPServer, ctx: ToolContext) -> None:
 
     @server.tool()
     async def second_researcher(question: str) -> str:
-        """Ask another researcher, on Codex, with another search engine: when the `researcher` DECLINED a question or part of one, came
-        back with nothing, or when something important deserves a second opinion. It sees only `question`, so brief it as fully.
-        It decides for itself what it answers: ask once, in plain words. Takes one to five minutes."""
+        """Ask another researcher, on Codex, with another search engine: when the `researcher` DECLINED a question or part of one, or
+        when Mohit asks for a second opinion. Not for a detail that the first one could not find: name that as open. It sees only `question`,
+        so brief it as fully. It decides for itself what it answers: ask once, in plain words. Takes one to three minutes."""
         try:
             return await research(question)
         except CodexError as exc:

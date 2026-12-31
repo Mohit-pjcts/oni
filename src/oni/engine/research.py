@@ -62,37 +62,43 @@ def declined(report: str) -> bool:
 
 
 class Pace:
-    """Keeps a lookup from going on for minutes: a reminder to report after a while, and an end. Mohit is waiting, and a model that can always
-    open one more page does (40 lookups and 150 seconds for "what is new at HKU", with the main stories found after 25)."""
+    """Keeps a lookup from going on for minutes: reminders to report, and an end. Mohit is waiting, and a model that can always open one more
+    page does: it had a fee after 19 seconds and went on for 60."""
 
-    SOON, LAST, THOROUGH = (50.0, 14), (100.0, 30), (240.0, 60)  # seconds and lookups
+    # When to remind (and again after as much), and when to end: seconds and lookups.
+    QUICK, ORDINARY, THOROUGH = ((12.0, 3), (80.0, 26)), ((40.0, 12), (80.0, 26)), ((90.0, 25), (240.0, 60))
 
     def __init__(self) -> None:
         self._began: dict[str, float] = {}
         self._calls: dict[str, int] = {}
-        self._told: set[str] = set()
-        self._last = self.LAST
+        self._told: dict[str, int] = {}
+        self._briefs = [self.QUICK]
 
     def brief(self, question: str) -> None:
-        """A question that asks for thorough work gets the time for it."""
-        if re.search(r"\bthorough|\bin depth\b|\bin-depth\b", question, re.IGNORECASE):
-            self._last = self.THOROUGH
+        """How deep to go stands in the question. Of several in one turn, the one that needs most time counts."""
+        thorough, quick = (re.search(p, question, re.IGNORECASE) for p in (r"\bthorough|\bin[ -]depth\b", r"\bquick facts?\b"))
+        self._briefs.append(self.THOROUGH if thorough else self.QUICK if quick else self.ORDINARY)
+
+    def _limits(self) -> tuple[tuple[float, int], tuple[float, int]]:
+        return max(self._briefs) if len(self._briefs) > 1 else self.ORDINARY
 
     def over(self, agent: str) -> str | None:
         """Count one lookup. Why it may not run any more, or None."""
-        now = time.monotonic()
+        now, last = time.monotonic(), self._limits()[1]
         spent, self._calls[agent] = now - self._began.setdefault(agent, now), self._calls.get(agent, 0) + 1
-        if spent > self._last[0] or self._calls[agent] > self._last[1]:
+        if spent > last[0] or self._calls[agent] > last[1]:
             return "No more lookups: the time for this question is up. Write your report now with what you have, and name what is open."
         return None
 
     def remind(self, agent: str) -> str | None:
         spent, calls = time.monotonic() - self._began.get(agent, time.monotonic()), self._calls.get(agent, 0)
-        if agent in self._told or (spent < self.SOON[0] and calls < self.SOON[1]):
+        soon = self._limits()[0]
+        due = int(max(spent / soon[0], calls / soon[1]))
+        if due <= self._told.get(agent, 0):
             return None
-        self._told.add(agent)
-        return (f"{calls} lookups in {spent:.0f} seconds so far, and Mohit is waiting. If you can answer the main question, write the report now and name what is "
-                "open under \"Not settled\". Go on only for what the answer still hangs on, or if thorough work was asked for.")
+        self._told[agent] = due
+        return (f"{calls} lookups in {spent:.0f} seconds so far, and Mohit is waiting. Is the question itself answered from a page you trust? Then write the report "
+                "now: no second proof of a plain fact, no extras, and what is open goes under \"Not settled\". Go on only for a part that has no answer yet.")
 
 
 ASK_ANOTHER = ("The researcher declined at least part of this. If Mohit's question is still open, ask `second_researcher` (a tool of yours; load it "

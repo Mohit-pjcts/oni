@@ -2040,3 +2040,21 @@ Mohit asked for more tools, for current answers, and for a way on when Claude sa
 
 Live, on a separate copy: news 130 s; the supplement question 158 s, before the last limit, with the doctor's advice now found first-hand; both of Codex's researchers. A real refusal was not provoked, only its handling tested.
 Claude's five-hour limit was reached during the last run, and Codex took over by itself.
+
+## 135. Ordinary lookups take half the time (2026-12-31)
+
+Timed with a separate copy of the backend, same questions before and after:
+
+| Question | Before | After |
+|---|---|---|
+| A government fee | 84 s | 31 and 36 s |
+| This week's news about HKU | 121 s | 45 s |
+| Label and cautions of a supplement | 100 s | 99 s (one run went to 152, one to 195) |
+| "Thoroughly compare", with studies | not timed | 202 s |
+
+- Loading pages was never slow (about 2 s, many at once). The time goes into rounds, about 10 s each, so the changes save rounds.
+- Oni's brief added points nobody asked for (forms, deadlines, offices). It now passes the question as asked.
+- `Pace` reminds at 12 s for "one quick fact" and 40 s otherwise, again after each such stretch, and ends an ordinary lookup at 80 s or 26 lookups. "Thorough" keeps 240 and 60.
+- `web_page` shows the links of a small page, and links that match the searched words, without being asked: index pages looked empty before.
+- `second_researcher` is for a declined question or when Mohit asks for a second opinion, not for a missing detail (that cost 84 s).
+- Open: the fee came from the February edition though a November one exists (same amount). The researcher is told to look for a newer edition and to name the one it used; it did the second, not the first.
